@@ -154,7 +154,7 @@ func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg config
 	}
 
 	c.agent = a
-	a.SetServers(cfg.servers)
+	cfg.configureAgent(a)
 
 	defer func() { c.session.Close() }()
 

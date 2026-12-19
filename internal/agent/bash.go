@@ -39,10 +39,7 @@ func (a *Agent) bash(parent context.Context, command string) (string, error) {
 
 	cmd := exec.CommandContext(ctx, "bash", "--noprofile", "--norc", "-c", command)
 
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LANG=C.UTF-8"}
-	if a.outputDir != "" {
-		cmd.Env = append(cmd.Env, "TOKI_OUTPUT="+a.outputDir)
-	}
+	cmd.Env = a.bashEnv.build(os.Environ(), a.outputDir)
 
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

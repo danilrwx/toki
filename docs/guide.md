@@ -239,6 +239,23 @@ tk skills remove docs
 
 Use a trusted SSH, HTTPS or local Git repository with `skills/<name>/SKILL.md`. Omit names to install all skills. Repeat `--skill` or use `/skills` in chat. Toki copies committed files without running package scripts. `skills update` refreshes installed skills only; local changes block updates and removal. Local sources follow local HEAD. No background sync.
 
+## Bash environment
+
+Configure inheritance from the process that launched `tk` in `~/.config/toki/config.yaml`. This applies only to agent Bash commands, not MCP, Git plugin management or provider authentication. Restart `tk` after editing.
+
+```yaml
+bash:
+  inherit: minimal
+  allow: [USER, TMPDIR, GOPATH, GOCACHE, 'LC_*']
+  deny: [LC_ALL]
+```
+
+- `minimal` (default): `PATH`, `HOME`, nonempty `SSH_AUTH_SOCK` and `LANG=C.UTF-8`. Allow `LANG` to inherit the parent locale instead. Deny `SSH_AUTH_SOCK` to omit the agent socket.
+- `none`: inherit only variables matched by `allow`. For example, `bash: {inherit: none, allow: [PATH, HOME]}`.
+- `all`: inherit the entire parent environment except `deny`. This can expose credentials and enable startup code such as `BASH_ENV`. Prefer explicit allowlists.
+
+Rules are case-sensitive names, prefixes (`'GO*'`) or suffixes (`'*_TOKEN'`); quote wildcards in YAML. `deny` wins over `allow`. No values are configured here. Toki always supplies its own session `TOKI_OUTPUT`, never the parent value. Bash itself may initialize variables such as `PWD` and `PATH`. This is not a sandbox: commands can still read files, access the network and use inherited agent sockets.
+
 ## Local data and limits
 
 | Path | Contents |
@@ -253,6 +270,8 @@ Use a trusted SSH, HTTPS or local Git repository with `skills/<name>/SKILL.md`. 
 Session directories are private and session files use mode `0600`. Data persists until you delete it. Treat it as sensitive. `$TOKI_OUTPUT` points to the current session's output directory inside Bash.
 
 Toki shortens selected **complete, successful** outputs, including repeated log lines, passing Go and TAP tests, and exact sequential patterns in some diffs and resource listings. A shortened result points to its original file. Read that file for literal JSON, YAML or patches. A trailing ` # raw` bypasses folding, not hard limits.
+
+When the same Bash command succeeds again with an identical result of at least 1 KiB, only the later copy is abbreviated in model requests. Commands still execute, the journal retains the result, and ` # raw` bypasses this optimization. Changed results are sent normally.
 
 Commands run in separate Bash processes. The default limits are 60 seconds and 48,000 bytes of combined output per command, 12 calls per model response and 128 model requests per turn in the interactive TUI (24 in print mode and plain text fallback). The last request is reserved for a text answer or progress report. Exceeding the output limit stops the command; a complete original is not available in that case.
 

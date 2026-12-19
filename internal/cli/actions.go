@@ -126,7 +126,7 @@ func (c *chat) switchModel(alias string, m agent.Model) error {
 func (c *chat) open(next *agent.Session, a *agent.Agent) {
 	c.session.Close()
 	c.session, c.agent = next, a
-	a.SetServers(c.cfg.servers)
+	c.cfg.configureAgent(a)
 	c.transcript = transcript{view: c.view}
 	c.view.SetContent("")
 	c.view.GotoTop()

@@ -370,6 +370,8 @@ func (a *Agent) Branch(fork bool, instructions string) (*Session, *Agent, error)
 	next.Effort = s.Effort
 
 	child.remote = a.remote.Fresh()
+
+	child.bashEnv = a.bashEnv
 	if !fork {
 		return next, child, nil
 	}
