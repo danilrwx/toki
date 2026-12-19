@@ -5,7 +5,6 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"image/gif"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -53,68 +52,38 @@ func face(t *testing.T, style string, size int) font.Face {
 	return result
 }
 
-// Fade the artwork on the right of the GIF's first frame into the terminal.
-func backdrop(t *testing.T, small bool) *image.RGBA {
-	data, err := os.ReadFile("../../docs/toki-readme.gif")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	art, err := gif.Decode(bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	const width, height = 1580, 850
-
-	img := image.NewRGBA(image.Rect(0, 0, width, height))
-	draw.Draw(img, img.Bounds(), image.NewUniform(background), image.Point{}, draw.Src)
-
-	scale, alpha := 1.03, 0.62
-	if small {
-		scale, alpha = 0.73, 0.13
-	}
-
-	w, h := int(640*scale), int(416*scale)
-	for y := range h {
-		for x := range w {
-			mix := min(1, float64(x)/(float64(w)*0.46)) * min(1, float64(y)/85) * alpha
-			blend := func(v uint32, b uint8) uint8 { return uint8(float64(b)*(1-mix) + float64(v>>8)*mix + 0.5) }
-			r, g, b, _ := art.At(440+int(float64(x)/scale), int(float64(y)/scale)).RGBA()
-			img.SetRGBA(width-w+x, height-h+y, color.RGBA{blend(r, background.R), blend(g, background.G), blend(b, background.B), 255})
-		}
-	}
-
-	return img
+type frame struct {
+	raw     string
+	columns int
 }
 
-func render(t *testing.T, raw, title string, size int) []byte {
+// Draw exactly the tmux grid. No titles, cropping, wallpaper or reflow.
+func render(t *testing.T, pane frame) []byte {
 	t.Helper()
-	img := backdrop(t, size == 23)
-	text := func(x, y int, face font.Face, fg color.RGBA, s string) {
-		d := font.Drawer{Dst: img, Src: image.NewUniform(fg), Face: face, Dot: fixed.P(x, y)}
-		d.DrawString(s)
-	}
-	text(52, 63, face(t, "-Bold", 25), green, "tk")
-	text(101, 63, face(t, "-Bold", 23), gold, "/  "+title)
-	draw.Draw(img, image.Rect(53, 91, 1527, 93), image.NewUniform(color.RGBA{49, 65, 76, 255}), image.Point{}, draw.Src)
 
-	normal, strong := face(t, "", size), face(t, "-Bold", size)
+	const cellW, cellH, padding = 18, 36, 24
+
+	normal, strong := face(t, "", 30), face(t, "-Bold", 30)
+	raw := pane.raw
 	raw = elapsed.ReplaceAllString(raw, "1s (↑")
 	raw = age.ReplaceAllString(raw, "3s ago")
 	raw = working.ReplaceAllString(raw, "Working (1s)")
 
-	lines := strings.Split(strings.Trim(raw, "\n"), "\n")
+	lines := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")
 	if len(lines) < 2 {
-		t.Fatal("empty capture: " + title)
+		t.Fatal("empty capture")
 	}
 
-	dy := min(41, 680/(len(lines)-1))
-	y := 471 - (len(lines)-1)*dy/2
-	active, fg, dim := normal, cream, false
+	img := image.NewRGBA(image.Rect(0, 0, pane.columns*cellW+2*padding, len(lines)*cellH+2*padding))
+	fill := func(box image.Rectangle, ink color.RGBA) {
+		draw.Draw(img, box, image.NewUniform(ink), image.Point{}, draw.Src)
+	}
+	fill(img.Bounds(), background)
 
-	for _, line := range lines {
-		x := 52
+	active, fg, dim, inverse := normal, cream, false, false
+
+	for row, line := range lines {
+		x, y := padding, padding+row*cellH
 
 		for len(line) > 0 {
 			chunk, rest, esc := strings.Cut(line, "\x1b[")
@@ -122,12 +91,18 @@ func render(t *testing.T, raw, title string, size int) []byte {
 				ink := fg
 				if dim {
 					ink = muted
-				} else if ch == '┃' || ch == '•' {
-					ink = gold
 				}
 
-				text(x, y, active, ink, string(ch))
-				x += (size*6 + 5) / 10
+				if inverse {
+					fill(image.Rect(x, y, x+cellW, y+cellH), gold)
+
+					ink = background
+				}
+
+				d := font.Drawer{Dst: img, Src: image.NewUniform(ink), Face: active, Dot: fixed.P(x, y+28)}
+				d.DrawString(string(ch))
+
+				x += cellW
 			}
 
 			if !esc {
@@ -144,7 +119,7 @@ func render(t *testing.T, raw, title string, size int) []byte {
 			for _, code := range strings.Split(codes, ";") {
 				switch code {
 				case "0":
-					active, fg, dim = normal, cream, false
+					active, fg, dim, inverse = normal, cream, false, false
 				case "1":
 					active = strong
 				case "2":
@@ -153,18 +128,17 @@ func render(t *testing.T, raw, title string, size int) []byte {
 					fg = green
 				case "39":
 					fg = cream
-				case "7": // Ignore cursor blink.
+				case "7":
+					inverse = true
 				default:
 					t.Fatalf("unhandled SGR %q", code)
 				}
 			}
 		}
 
-		if x > img.Bounds().Dx()-25 {
-			t.Fatal("line too wide: " + title)
+		if x > img.Bounds().Dx()-padding {
+			t.Fatal("line too wide")
 		}
-
-		y += dy
 	}
 
 	var buf bytes.Buffer

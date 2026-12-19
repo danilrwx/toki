@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -91,23 +92,15 @@ func TestGallery(t *testing.T) {
 		}
 	}
 
-	frames := map[string]string{}
+	frames := map[string]frame{}
 	for _, queue := range []bool{false, true} {
 		capture(t, server.URL, queue, frames)
 	}
 
-	for _, shot := range []struct {
-		name, title string
-		size        int
-	}{
-		{"chat", "Inspect commands", 26},
-		{"settings", "Quick settings", 27},
-		{"queue", "Steer and queue", 28},
-		{"cache", "Cache diagnostics", 23},
-	} {
-		file := filepath.Join(out, shot.name+".png")
+	for _, name := range []string{"chat", "settings", "queue", "cache"} {
+		file := filepath.Join(out, name+".png")
 
-		data := render(t, frames[shot.name], shot.title, shot.size)
+		data := render(t, frames[name])
 		if *update {
 			if err := os.WriteFile(file, data, 0o644); err != nil {
 				t.Fatal(err)
@@ -118,7 +111,7 @@ func TestGallery(t *testing.T) {
 	}
 }
 
-func capture(t *testing.T, url string, queue bool, frames map[string]string) {
+func capture(t *testing.T, url string, queue bool, frames map[string]frame) {
 	t.Helper()
 	dir := t.TempDir()
 	write := func(name, text string) {
@@ -167,10 +160,16 @@ providers:
 
 	defer func() { _ = run("kill-server").Run() }()
 
-	tmux("new-session", "-d", "-x", "74", "-y", "21", "./tk", "--config", "config.yaml")
+	width := 74
+	tmux("new-session", "-d", "-x", strconv.Itoa(width), "-y", "21", "./tk", "--config", "config.yaml")
+
+	resize := func(cols, rows int) {
+		width = cols
+		tmux("resize-window", "-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows))
+	}
 
 	keys := func(args ...string) { tmux(append([]string{"send-keys"}, args...)...) }
-	wait := func(markers ...string) string {
+	wait := func(markers ...string) frame {
 		t.Helper()
 
 		var text string
@@ -187,14 +186,14 @@ providers:
 				}
 			}
 
-			if ok {
-				return raw
+			if ok && strings.Contains(raw, "\x1b[7m") {
+				return frame{raw, width}
 			}
 		}
 
 		t.Fatalf("waiting for %q:\n%s", markers, text)
 
-		return ""
+		return frame{}
 	}
 	wait("local-mock · reasoning")
 	keys("Fix the off-by-one error in the retry limit.", "Enter")
@@ -209,7 +208,6 @@ providers:
 	}
 
 	if queue {
-		tmux("resize-window", "-x", "74", "-y", "15")
 		keys("Check the timeout path too. Start with the retry policy.", "Enter")
 		wait("Working")
 		keys("Add a regression test for zero retries.", "C-q", "Run the full test suite.", "C-q", "Keep the public API unchanged.")
@@ -223,14 +221,16 @@ providers:
 
 	frames["chat"] = wait("sed -i", "Fix the off-by-one")
 
-	tmux("resize-window", "-x", "74", "-y", "17")
-	keys("C-o", "/settings", "Enter", "Down", "Down", "Down", "Down", "Down")
+	keys("C-o", "C-l")
+	resize(74, 11)
+	keys("/settings", "Enter", "Down", "Down", "Down", "Down")
 
-	frames["settings"] = wait("❯ Cache keepalive", "Bash environment")
+	frames["settings"] = wait("❯ Cache retention", "Keepalive delay")
 
 	keys("Escape")
-	tmux("resize-window", "-x", "95", "-y", "16")
+	resize(95, 13)
+	wait("local-mock · reasoning")
 	keys("/cache", "Enter")
 
-	frames["cache"] = wait("Session alerts", "history append-only")
+	frames["cache"] = wait("Retention · provider default", "Session alerts", "key stable · history append-only")
 }

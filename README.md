@@ -108,13 +108,28 @@ In print mode, the answer goes to **stdout** and commands go to **stderr**. Pipe
 
 ## Gallery
 
-Click a screenshot to enlarge it. These are terminal captures from a local demo, styled to match the animation above. The model responses, token counts and prices are simulated. [Regenerate the gallery](docs/guide.md#readme-screenshots).
+These are `tk` sessions captured in tmux, rendered with a dark terminal palette. The [local demo](docs/guide.md#readme-screenshots) runs real shell commands with simulated model responses, token counts and prices.
 
-| Inspect commands · Ctrl+O | Steer · Enter · Queue · Ctrl+Q |
-|:---:|:---:|
-| [![Expanded Bash commands and a retry limit fix](docs/screenshots/chat.png)](docs/screenshots/chat.png) | [![Two queued tasks and a draft correction](docs/screenshots/queue.png)](docs/screenshots/queue.png) |
-| **Quick settings · `/settings`** | **Cache diagnostics · `/cache`** |
-| [![Mouse, command display and cache settings](docs/screenshots/settings.png)](docs/screenshots/settings.png) | [![Cache reuse, session totals and a refresh estimate](docs/screenshots/cache.png)](docs/screenshots/cache.png) |
+**Inspect commands** · Press Ctrl+O to see exactly what ran.
+
+![Toki inspecting retry.py, fixing the boundary condition and rerunning the test](docs/screenshots/chat.png)
+
+**Steer and queue** · Ctrl+Q queues a follow-up. Enter redirects the current task.
+
+![Two tasks queued while a correction is being typed](docs/screenshots/queue.png)
+
+<details>
+<summary><strong>Quick settings and cache diagnostics</strong></summary>
+
+**`/settings`** · Filter the list, then press Enter to change a setting.
+
+![Quick settings with cache retention selected](docs/screenshots/settings.png)
+
+**`/cache`** · Check reuse, refresh estimates and prefix changes.
+
+![The last request and session totals with and without cache reads](docs/screenshots/cache.png)
+
+</details>
 
 ## Take the wheel
 
