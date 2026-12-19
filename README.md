@@ -10,10 +10,10 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#take-the-wheel">Controls</a> ·
+  <a href="docs/guide.md#terminal">Controls</a> ·
   <a href="#gallery">Gallery</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
-  <a href="#count-what-you-send">Token usage</a> ·
+  <a href="docs/guide.md#usage-and-cache">Token usage</a> ·
   <a href="docs/providers.md#built-in-connections">Providers</a> ·
   <a href="docs/guide.md">Field guide</a>
 </p>
@@ -114,7 +114,7 @@ Press **Ctrl+O** to see what ran. The follow-up in the editor is ready to send w
 
 ![Toki inspecting retry.py, fixing the boundary condition and rerunning the test](docs/screenshots/terminal-chat.png)
 
-**Steer and queue** · Ctrl+Q queues a follow-up. Enter redirects the current task.
+**While Toki works**, paste a screenshot with **Ctrl+V** and type a note. Press **Enter** to steer the current task or **Ctrl+Q** to queue the next one.
 
 ![Two tasks queued while a correction is being typed](docs/screenshots/terminal-queue.png)
 
@@ -131,33 +131,9 @@ Press **Ctrl+O** to see what ran. The follow-up in the editor is ready to send w
 
 </details>
 
-## Take the wheel
+[All shortcuts](docs/guide.md#terminal) · [Sessions and branches](docs/guide.md#sessions) · [Usage and cache](docs/guide.md#usage-and-cache)
 
-You ask Toki to fix a flaky test. Halfway through, you remember the public API is frozen.
-
-| While Toki works | What happens |
-|---|---|
-| Type `Keep the public API unchanged` → **Enter** | The running command finishes. Toki skips the rest of the batch and takes the correction. |
-| Type `Now check the race detector` → **Ctrl+Q** | The next task waits until the current answer is saved. |
-| **Alt+↑** | Pull pending messages back into the editor. |
-| **Ctrl+O** | Expand the Bash summary into the exact commands. |
-| **Esc** | Stop the turn. Changes already made stay on disk. |
-
-### Try the other idea
-
-**`/fork`** copies the conversation without calling the model. **Tab** on an empty prompt lets you branch from an earlier message and edit it. Both branches share your working tree, so use a Git worktree if you need separate files.
-
-Ready to move from debugging to shipping? Type `/handoff Write release notes for this fix`. Toki spends one model request drafting a focused brief. Edit it before you send it to the new chat.
-
-[All shortcuts](docs/guide.md#terminal) · [Sessions and branches](docs/guide.md#sessions)
-
-## Count what you send
-
-`/usage` separates the last turn from the session total. `/cache` shows the last measured hit rate, changes to the prompt prefix and the overhead of automatic cache refreshes. Missing provider counters appear as `—`, not zero.
-
-In one [750-line log experiment](docs/guide.md#cache-example), the model recovered two exact values after the file was deleted. Across all five requests it used **32,841 tokens total** and **8,427 without cache reads**. The first read still counted in full. These are token counts, not a billing estimate or a guaranteed hit rate.
-
-### A small prompt, even with a big toolbox
+## A small prompt, even with a big toolbox
 
 - **`@`** inserts a file path. **`@@`** links another chat through a local snapshot. Neither pastes the contents into your prompt.
 - **Bash** folds repetitive output and keeps the original of shortened results on disk. Hard output limits still apply.

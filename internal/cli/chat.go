@@ -59,7 +59,7 @@ type chat struct {
 	transcript
 	inputState
 	startPrompt       int
-	queue             []string
+	queue             []agent.Input
 	generating        bool
 	warned            time.Time
 	instructions      string
@@ -267,17 +267,24 @@ func (c *chat) showDelivered() {
 }
 
 func (c *chat) editPending() {
-	texts := c.steer.Take()
-	if len(texts)+len(c.queue) == 0 {
+	updates := c.steer.Take()
+	if len(updates)+len(c.queue) == 0 {
 		return
 	}
 
-	c.pending = c.pending[:len(c.pending)-len(texts)]
-	c.history = c.history[:len(c.history)-len(texts)]
+	c.pending = c.pending[:len(c.pending)-len(updates)]
+	c.history = c.history[:len(c.history)-len(updates)]
 	c.pos = len(c.history)
-	texts = append(texts, c.queue...)
+
+	var texts, images []string
+	for _, msg := range append(updates, c.queue...) {
+		texts = append(texts, msg.Text)
+		images = append(images, msg.Images...)
+	}
 
 	c.queue = nil
+
+	c.images = append(images, c.images...)
 	if draft := c.editor.Value(); draft != "" {
 		texts = append(texts, c.expand(draft))
 	}
@@ -469,9 +476,12 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.err != nil {
 			c.add("! Clipboard: " + m.err.Error())
 		} else if m.image != "" {
-			if c.cancel != nil || c.picker != "" || c.session.Alias == "" || strings.HasPrefix(strings.TrimSpace(c.editor.Value()), "/") {
-				c.add("Paste screenshots in an idle chat")
-			} else if len(c.images) >= 4 {
+			input := strings.TrimSpace(c.editor.Value())
+
+			command, _, _ := strings.Cut(input, " ")
+			if c.picker != "" || c.session.Alias == "" || (strings.HasPrefix(command, "/") && command != "/queue") {
+				c.add("Paste screenshots into a message, not a command")
+			} else if len(c.images) >= maxImages {
 				c.add("Up to 4 images per message")
 			} else {
 				c.images = append(c.images, m.image)
@@ -566,6 +576,13 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return cmd
 	}
 
+	if key == "esc" && len(c.images) > 0 {
+		c.images[len(c.images)-1] = ""
+		c.images = c.images[:len(c.images)-1]
+
+		return nil
+	}
+
 	if c.cancel != nil && (key == "esc" || key == "ctrl+c") {
 		c.stopping = true
 		c.cancel()
@@ -589,6 +606,10 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 
 		return nil
 	case "ctrl+q", "ctrl+enter":
+		if c.pasting || !c.validImages() {
+			return nil
+		}
+
 		if !strings.HasPrefix(strings.TrimSpace(value), "/") {
 			c.enqueue(value)
 		} else if strings.HasPrefix(value, "/queue ") {
@@ -603,9 +624,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		}
 
 		if len(c.images) > 0 {
-			c.images[len(c.images)-1] = ""
-			c.images = c.images[:len(c.images)-1]
-
+			c.images = nil
 			return nil
 		}
 
@@ -715,7 +734,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 
 		return nil
 	case "enter":
-		if c.pasting {
+		if c.pasting || !c.validImages() {
 			return nil
 		}
 
@@ -729,13 +748,21 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		}
 
 		if c.editIndex == 0 && strings.HasPrefix(strings.TrimSpace(value), "/") {
-			if len(c.images) > 0 && strings.TrimSpace(value) != "/paste" {
-				c.add("Send the images first or press Esc to remove them")
-				return nil
+			command := strings.TrimSpace(value)
+			if len(c.menu) > 0 {
+				command = c.menu[c.selected].value
 			}
 
-			if c.cancel != nil && !strings.HasPrefix(value, "/queue ") && value != "/queue" && (len(c.menu) <= 0 || c.menu[c.selected].value != "/queue") {
-				return nil
+			name, _, _ := strings.Cut(command, " ")
+			if name != "/paste" && name != "/queue" {
+				if len(c.images) > 0 {
+					c.add("Send the images first or press Esc to remove them")
+					return nil
+				}
+
+				if c.cancel != nil {
+					return nil
+				}
 			}
 
 			return c.execute(strings.TrimSpace(value))
@@ -747,7 +774,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		}
 
 		if len(c.images) > 0 && strings.TrimSpace(value) == "" {
-			value = "Describe the attached screenshot(s)."
+			value = imagePrompt
 		}
 
 		display := value
@@ -758,17 +785,21 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		}
 
 		if c.editIndex != 0 {
+			images := c.images
 			if err := c.forkForEdit(); err != nil {
 				c.add("! " + err.Error())
 				return nil
 			}
+
+			c.images = images
 		}
 
 		if c.cancel != nil {
-			if c.steer.Push(value) {
+			if c.steer.Push(value, c.images...) {
 				c.history = append(c.history, value)
 				c.pos = len(c.history)
-				c.pending = append(c.pending, value)
+				c.pending = append(c.pending, imageLabel(len(c.images))+value)
+				c.images = nil
 				c.pastes = nil
 				c.setInput("")
 			} else {

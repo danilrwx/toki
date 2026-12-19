@@ -5,11 +5,16 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/danilrwx/toki/internal/agent"
 )
 
 func (c *chat) enqueue(text string) {
 	if c.cancel == nil || c.stopping || c.generating {
 		return
+	}
+
+	if strings.TrimSpace(text) == "" && len(c.images) > 0 {
+		text = imagePrompt
 	}
 
 	if strings.TrimSpace(text) == "" {
@@ -22,7 +27,8 @@ func (c *chat) enqueue(text string) {
 		return
 	}
 
-	c.queue = append(c.queue, c.expand(text))
+	c.queue = append(c.queue, agent.Input{Text: c.expand(text), Images: c.images})
+	c.images = nil
 	c.pastes = nil
 	c.setInput("")
 	c.pos = len(c.history)
@@ -42,20 +48,21 @@ func (c *chat) continueWork(ok bool) tea.Cmd {
 		return nil
 	}
 
-	if c.steer.Len() > 0 {
-		cmd := c.runTurn(strings.Join(c.steer.Take(), "\n"))
+	if first, ok := c.steer.Next(); ok {
+		cmd := c.runTurn(first.Text, first.Images...)
 		c.showDelivered()
 
 		return cmd
 	}
 
 	next := c.queue[0]
+	c.queue[0] = agent.Input{}
 	c.queue = c.queue[1:]
-	c.history = append(c.history, next)
+	c.history = append(c.history, next.Text)
 	c.pos = len(c.history)
-	c.message(inputPrompt, previewPrompt(next))
+	c.message(inputPrompt, imageLabel(len(next.Images))+previewPrompt(next.Text))
 
-	return c.runTurn(next)
+	return c.runTurn(next.Text, next.Images...)
 }
 
 // Bubble Tea v1 exposes unrecognized CSI sequences as a printable byte list.
