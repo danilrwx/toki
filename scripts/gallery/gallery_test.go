@@ -98,7 +98,7 @@ func TestGallery(t *testing.T) {
 	}
 
 	for _, name := range []string{"chat", "settings", "queue", "cache"} {
-		file := filepath.Join(out, name+".png")
+		file := filepath.Join(out, "terminal-"+name+".png")
 
 		data := render(t, frames[name])
 		if *update {
@@ -121,14 +121,14 @@ func capture(t *testing.T, url string, queue bool, frames map[string]frame) {
 	}
 	write("retry.py", "def exhausted(attempt, limit):\n    return attempt > limit\n")
 	write("test_retry.py", "from retry import exhausted\nassert not exhausted(2, 3)\nassert exhausted(3, 3)\nassert exhausted(4, 3)\n")
-	write("config.yaml", `default: openai-api/local-mock
+	write("config.yaml", `default: openai-api/gpt-5.4
 providers:
   openai-api:
     api: openai-responses
     auth: none
     base_url: `+url+`/v1
     models:
-      local-mock: {prices: {input: 1, cached: 0.1, output: 4}}
+      gpt-5.4: {reasoning_effort: medium, prices: {input: 1, cached: 0.1, output: 4}}
 `)
 
 	exe, err := filepath.Abs(*binary)
@@ -195,7 +195,7 @@ providers:
 
 		return frame{}
 	}
-	wait("local-mock · reasoning")
+	wait("gpt-5.4 · reasoning")
 	keys("Fix the off-by-one error in the retry limit.", "Enter")
 	wait("now passes", "↓260")
 
@@ -217,10 +217,12 @@ providers:
 		return
 	}
 
-	keys("C-o")
+	const draft = "Add a test for limit = 0. Keep the public API unchanged."
+	keys("C-o", draft)
+	frames["chat"] = wait("sed -i", "Fix the off-by-one", "┃ "+draft, "gpt-5.4 · reasoning medium")
 
-	frames["chat"] = wait("sed -i", "Fix the off-by-one")
-
+	keys("Escape")
+	wait("┃  ")
 	keys("C-o", "C-l")
 	resize(74, 11)
 	keys("/settings", "Enter", "Down", "Down", "Down", "Down")
@@ -229,7 +231,7 @@ providers:
 
 	keys("Escape")
 	resize(95, 13)
-	wait("local-mock · reasoning")
+	wait("gpt-5.4 · reasoning")
 	keys("/cache", "Enter")
 
 	frames["cache"] = wait("Retention · provider default", "Session alerts", "key stable · history append-only")

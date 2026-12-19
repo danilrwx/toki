@@ -108,26 +108,26 @@ In print mode, the answer goes to **stdout** and commands go to **stderr**. Pipe
 
 ## Gallery
 
-These are `tk` sessions captured in tmux, rendered with a dark terminal palette. The [local demo](docs/guide.md#readme-screenshots) runs real shell commands with simulated model responses, token counts and prices.
+These are `tk` sessions captured in tmux, rendered with a dark terminal palette. The [local demo](docs/guide.md#readme-screenshots) runs real shell commands. `gpt-5.4` is a demo label; responses, token counts and prices come from a local mock.
 
-**Inspect commands** · Press Ctrl+O to see exactly what ran.
+Press **Ctrl+O** to see what ran. The follow-up in the editor is ready to send with **Enter**.
 
-![Toki inspecting retry.py, fixing the boundary condition and rerunning the test](docs/screenshots/chat.png)
+![Toki inspecting retry.py, fixing the boundary condition and rerunning the test](docs/screenshots/terminal-chat.png)
 
 **Steer and queue** · Ctrl+Q queues a follow-up. Enter redirects the current task.
 
-![Two tasks queued while a correction is being typed](docs/screenshots/queue.png)
+![Two tasks queued while a correction is being typed](docs/screenshots/terminal-queue.png)
 
 <details>
 <summary><strong>Quick settings and cache diagnostics</strong></summary>
 
 **`/settings`** · Filter the list, then press Enter to change a setting.
 
-![Quick settings with cache retention selected](docs/screenshots/settings.png)
+![Quick settings with cache retention selected](docs/screenshots/terminal-settings.png)
 
 **`/cache`** · Check reuse, refresh estimates and prefix changes.
 
-![The last request and session totals with and without cache reads](docs/screenshots/cache.png)
+![The last request and session totals with and without cache reads](docs/screenshots/terminal-cache.png)
 
 </details>
 
