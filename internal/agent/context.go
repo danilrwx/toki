@@ -34,9 +34,39 @@ func (a *Agent) AddSkill(text string) {
 
 // Keep provider-only corrections and extraction prompts out of the transcript.
 func (a *Agent) context(extra string) []message {
-	history := slices.Clip(a.session.Messages)
+	history := requestHistory(a.session.Messages)
 	if extra != "" {
 		history = append(history, message{Role: "user", Content: extra})
+	}
+
+	return history
+}
+
+// Only shorten later results. The projection of any prefix must stay the same
+// after appending messages, including after a fork or a process restart.
+func requestHistory(messages []message) []message {
+	history := slices.Clip(messages)
+	last := make(map[string]string)
+	copied := false
+
+	for i, m := range messages {
+		if m.Role != "tool" || m.Command == "" || strings.HasSuffix(m.Command, " # raw") {
+			continue
+		}
+
+		previous := last[m.Command]
+
+		last[m.Command] = m.Content
+		if len(m.Content) < 1024 || !strings.HasPrefix(m.Content, "exit 0\n") || previous != m.Content {
+			continue
+		}
+
+		if !copied {
+			history = slices.Clone(messages)
+			copied = true
+		}
+
+		history[i].Content = "exit 0\n[Output byte-for-byte identical to the previous result of this same Bash command.]"
 	}
 
 	return history
