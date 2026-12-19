@@ -16,6 +16,7 @@ type choice struct{ value, detail string }
 var commands = []choice{
 	{"/help", "Commands and shortcuts"},
 	{"/model", "Choose a model"},
+	{"/settings", "Model, UI, cache and Bash environment"},
 	{"/login", "Sign in to a provider"},
 	{"/logout", "Remove a saved credential"},
 	{"/skills", "Attach a skill"},
@@ -89,6 +90,9 @@ func (c *chat) suggest() {
 	var choices []choice
 
 	switch name {
+	case "/settings":
+		c.settingsMenu(q)
+		return
 	case "/mcp":
 		for id, s := range c.cfg.servers {
 			if strings.HasPrefix(s.URL, "https://") && len(s.Headers) == 0 {
@@ -210,6 +214,10 @@ func (c *chat) execute(text string) tea.Cmd {
 
 	name, arg, _ := strings.Cut(strings.TrimSpace(text), " ")
 
+	if name == "/settings" {
+		return c.settings(arg)
+	}
+
 	if name == "/mcp" {
 		return c.mcpMenu(arg)
 	}
@@ -271,19 +279,7 @@ func (c *chat) execute(text string) tea.Cmd {
 	}
 
 	if arg == "" && (name == "/model" || name == "/skills" || name == "/effort") {
-		c.setInput(name + " ")
-
-		if len(c.menu) == 0 {
-			c.restoreDraft()
-
-			if name == "/model" {
-				c.add("No models · use /login or /model provider/id")
-			} else {
-				c.add("No installed skills. Use tk skills install REPO.")
-			}
-		}
-
-		return nil
+		return c.executePicker(name)
 	}
 
 	c.restoreDraft()
@@ -297,15 +293,7 @@ func (c *chat) execute(text string) tea.Cmd {
 	case "/paste":
 		return c.pasteClipboard()
 	case "/mouse":
-		c.view.MouseWheelEnabled = !c.view.MouseWheelEnabled
-		if c.view.MouseWheelEnabled {
-			c.add("Wheel on · Shift+drag to select")
-			return tea.EnableMouseCellMotion
-		}
-
-		c.add("Native selection · PgUp/PgDn to scroll")
-
-		return tea.DisableMouse
+		return c.toggleMouse()
 	case "/effort":
 		if !slices.Contains(c.efforts(), arg) {
 			c.add("! Unknown effort")
@@ -368,4 +356,32 @@ func (c *chat) execute(text string) tea.Cmd {
 	}
 
 	return nil
+}
+
+func (c *chat) executePicker(name string) tea.Cmd {
+	c.setInput(name + " ")
+
+	if len(c.menu) == 0 {
+		c.restoreDraft()
+
+		if name == "/model" {
+			c.add("No models · use /login or /model provider/id")
+		} else {
+			c.add("No installed skills. Use tk skills install REPO.")
+		}
+	}
+
+	return nil
+}
+
+func (c *chat) toggleMouse() tea.Cmd {
+	c.view.MouseWheelEnabled = !c.view.MouseWheelEnabled
+	if c.view.MouseWheelEnabled {
+		c.add("Wheel on · Shift+drag to select")
+		return tea.EnableMouseCellMotion
+	}
+
+	c.add("Native selection · PgUp/PgDn to scroll")
+
+	return tea.DisableMouse
 }

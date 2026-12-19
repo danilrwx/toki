@@ -63,6 +63,7 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Edit an earlier request in a new branch | Tab on empty input → ↑/↓ → `e` → edit → Enter |
 | Inspect MCP servers, tools and OAuth logins | `/mcp` |
 | Sign in / forget a local login | `/login` / `/logout` |
+| Open quick settings | `/settings` |
 | Choose a model / reasoning level | Ctrl+P or `/model` / `/effort` |
 | Show exact Bash commands instead of summaries | Ctrl+O or `/bash` |
 | Clear the display but keep the conversation | Ctrl+L or `/clear`; Ctrl+O reveals hidden history |
@@ -71,6 +72,8 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Copy text to clipboard | Left drag (with wheel scrolling enabled) |
 | Select text for native copy | Shift+drag, or `/mouse` then drag |
 | Cancel the active turn / quit while idle | Esc / Ctrl+D on empty input or `/exit` |
+
+**Quick settings.** `/settings` shows current values. Type to filter, use ↑/↓ and Enter to choose, and Esc to go back. Model and effort use the normal session commands. Mouse and Bash display toggle directly. Retention, keepalive, refresh delay and Bash inheritance apply to this running Toki process, not to `config.yaml`. `keepalive` can incur charges; `environment all` may expose credentials. Existing `allow` and `deny` rules still apply.
 
 **Screenshots.** In an idle chat with a vision model, press Ctrl+V or use `/paste` if your terminal intercepts the shortcut. Wait for `[Image]`, add a question and press Enter. With no question Toki asks for a description. Esc removes the last attachment. Up to four PNG or JPEG images per message (8 MiB and 40 megapixels each). Linux and OpenBSD need `wl-paste` or `xclip` with access to the image; a remote shell needs a clipboard bridge. macOS uses the system pasteboard. Images go to the provider when you send, stay in the local session and are replayed with its history. `@@` references only export text.
 
@@ -163,15 +166,15 @@ For inputs of at least 4,000 tokens, Toki warns if reuse goes from nonzero to ze
 
 ```yaml
 cache:
-  retention: 24h       # default; also in-memory or auto (omit the request field)
-  keepalive: true      # default; false prevents background model requests
+  retention: auto      # default: omit the field; optional: in-memory or 24h
+  keepalive: true      # default: smart refresh; false disables background model requests
   # after: 4m          # override refresh delay (1m to <24h)
   # warn_after: 0s     # disable local reminders
 ```
 
-OpenAI Responses requests ask for `prompt_cache_retention` by default, including ChatGPT. This is a request, not a confirmed TTL. Extended retention may affect data handling. If a model rejects it, use `auto`; Toki does not silently retry. Local warnings default to 24h for extended retention and 5m otherwise. A model's `cache_warn_after` overrides `warn_after`.
+OpenAI Responses (including ChatGPT) omits `prompt_cache_retention` unless `24h` or `in-memory` is selected. This is a request, not a confirmed TTL. Extended retention may affect data handling. If a model rejects it, use `auto`; Toki does not silently retry. Local warnings default to 24h for extended retention and 5m otherwise. A model's `cache_warn_after` overrides `warn_after`.
 
-**Keepalive may use quota or incur charges.** In an open interactive chat, after a successful tool-enabled turn, Toki can send the context once more with tools disabled and output capped at 16 tokens. It waits 23h for `24h`, 4m otherwise, and skips missed windows, active work and drafts. No periodic retry, no refresh on resume alone. Esc cancels an active refresh. The answer is discarded, and reported usage is included in session totals, separately itemized in `/cache`.
+**Keepalive may use quota or incur charges.** With `keepalive: true` in an open interactive chat, after a successful tool-enabled turn, Toki can send the context once more with tools disabled and output capped at 16 tokens. It waits 23h for `24h`, 4m otherwise, and skips missed windows, active work and drafts. No periodic retry, no refresh on resume alone. Esc cancels an active refresh. The answer is discarded, and reported usage is included in session totals, separately itemized in `/cache`.
 
 The estimate assumes one future cold request and reuse of the last cached portion. Toki requires at least 4,000 input tokens, a previous hit and potential savings above twice the estimated refresh cost. API models require configured input, cached and output prices; ChatGPT without prices uses tokens excluding cache reads. This is a heuristic: a refresh always adds total tokens, may miss, and may not extend the cache. `/cache` shows the plan and the age of observed hits, not a guaranteed expiry.
 

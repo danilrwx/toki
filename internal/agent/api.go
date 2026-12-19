@@ -209,6 +209,26 @@ func (a *Agent) complete(ctx context.Context, history []message, mode requestMod
 	}
 	defer func() { _ = res.Body.Close() }()
 
+	if res.StatusCode == http.StatusBadRequest && (mode == cacheRefresh || body["prompt_cache_retention"] != nil) {
+		// Never print provider bodies: they may echo private request data.
+		var failure struct {
+			Error struct{ Param, Message string }
+		}
+		if json.NewDecoder(io.LimitReader(res.Body, 16<<10)).Decode(&failure) == nil {
+			for _, field := range []string{"prompt_cache_retention", "max_output_tokens", "tool_choice"} {
+				if body[field] == nil || (failure.Error.Param != field && !strings.Contains(failure.Error.Message, field)) {
+					continue
+				}
+
+				if field == "prompt_cache_retention" {
+					return message{}, errors.New("provider HTTP 400 (prompt_cache_retention): set cache.retention to auto")
+				}
+
+				return message{}, fmt.Errorf("provider HTTP 400 (%s): set cache.keepalive to false", field)
+			}
+		}
+	}
+
 	if res.StatusCode != http.StatusOK {
 		return message{}, fmt.Errorf("provider HTTP %d", res.StatusCode)
 	}

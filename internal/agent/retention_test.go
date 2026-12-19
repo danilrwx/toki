@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -40,6 +41,8 @@ func TestRetentionAndRefresh(t *testing.T) {
 
 	cached := 0.1
 	a := New(Model{ID: "test", URL: server.URL, Responses: true, NoAuth: true, Provider: "openai-api", Prices: &Prices{Input: 1, Output: 4, Cached: &cached}}, io.Discard, "")
+	on := true
+	a.SetCachePolicy(CachePolicy{Retention: "24h", Keepalive: &on})
 	s := a.session
 	s.cacheKey = "session"
 
@@ -84,8 +87,14 @@ func TestCachePlan(t *testing.T) {
 	now := time.Now()
 	a := New(Model{Responses: true, ChatGPT: true, URL: "https://api.openai.com/v1/responses"}, io.Discard, "")
 	a.canRefresh = true
+
 	a.session.Cache = CacheSample{Input: 10000, Read: 9000, At: now.Add(-4 * time.Minute)}
-	a.SetCachePolicy(CachePolicy{Retention: "in-memory"})
+	if ok, _ := a.CachePlan(now); !ok || a.Retention() != "auto" {
+		t.Fatal("expected smart keepalive without forced retention")
+	}
+
+	on := true
+	a.SetCachePolicy(CachePolicy{Retention: "in-memory", Keepalive: &on})
 
 	if ok, reason := a.CachePlan(now); !ok {
 		t.Fatal(reason)
@@ -106,5 +115,39 @@ func TestCachePlan(t *testing.T) {
 
 	if ok, _ := a.CachePlan(now); ok {
 		t.Fatal("disabled")
+	}
+}
+
+func TestRetentionCompatibility(t *testing.T) {
+	var calls atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+
+		if _, ok := body["prompt_cache_retention"]; ok {
+			http.Error(w, `{"error":{"param":"prompt_cache_retention","message":"private fixture"}}`, 400)
+			return
+		}
+
+		_, _ = io.WriteString(w, `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]}}`+"\n\n")
+	}))
+	defer server.Close()
+
+	a := New(Model{ID: "test", URL: server.URL, Responses: true, NoAuth: true, Provider: "openai-api"}, io.Discard, "")
+	if _, err := a.Turn(t.Context(), "task"); err != nil {
+		t.Fatal(err)
+	}
+
+	a.SetCachePolicy(CachePolicy{Retention: "24h"})
+
+	_, err := a.Turn(t.Context(), "task")
+	if err == nil || !strings.Contains(err.Error(), "auto") || strings.Contains(err.Error(), "private fixture") || calls.Load() != 2 {
+		t.Fatal("expected safe diagnostic without retry")
 	}
 }
