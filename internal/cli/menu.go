@@ -32,6 +32,7 @@ var commands = []choice{
 	{"/cache", "Last hit rate, misses and drops"},
 	{"/effort", "Choose reasoning effort"},
 	{"/mouse", "Toggle wheel scrolling / native selection"},
+	{"/paste", "Paste screenshot or text · Ctrl+V"},
 	{"/exit", "Quit"},
 }
 
@@ -293,6 +294,8 @@ func (c *chat) execute(text string) tea.Cmd {
 	}
 
 	switch name {
+	case "/paste":
+		return c.pasteClipboard()
 	case "/mouse":
 		c.view.MouseWheelEnabled = !c.view.MouseWheelEnabled
 		if c.view.MouseWheelEnabled {

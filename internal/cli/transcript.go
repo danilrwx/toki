@@ -61,7 +61,7 @@ func (c *transcript) reflow() {
 
 		prefix, text := item.prefix, item.text
 		if len(item.calls) > 0 {
-			prefix = "↳"
+			prefix = "•"
 
 			text = fmt.Sprintf("Bash ×%d", len(item.calls))
 			if c.expanded {
@@ -85,7 +85,7 @@ func (c *transcript) reflow() {
 			indent = inputPrompt
 		case "!":
 			indent = warning.Render("!") + " "
-		case "↳", "·":
+		case "•", "·":
 			indent = dim.Render(prefix) + " "
 		}
 
@@ -97,7 +97,7 @@ func (c *transcript) reflow() {
 		}
 
 		text = strings.ReplaceAll(text, "\n", "\n"+continuation)
-		if prefix == "↳" || prefix == "·" || prefix == "stats" {
+		if prefix == "•" || prefix == "·" || prefix == "stats" {
 			text = dim.Render(text)
 		}
 

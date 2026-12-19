@@ -14,9 +14,19 @@ type chatMessage struct {
 }
 
 func (m generation) chatBody(history []message) map[string]any {
-	messages := make([]chatMessage, len(history))
+	messages := make([]any, len(history))
 	for i, h := range history {
-		messages[i] = chatMessage{h.Role, h.Content, h.Calls, h.CallID}
+		if h.Role != "user" || len(h.Images) == 0 {
+			messages[i] = chatMessage{h.Role, h.Content, h.Calls, h.CallID}
+			continue
+		}
+
+		parts := []map[string]any{{"type": "text", "text": h.Content}}
+		for _, url := range h.Images {
+			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": url}})
+		}
+
+		messages[i] = map[string]any{"role": "user", "content": parts}
 	}
 
 	body := map[string]any{"model": m.ID, "messages": messages}

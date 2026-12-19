@@ -1,0 +1,141 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"os"
+	"os/exec"
+	"runtime"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+const imageLimit = 8 << 20
+
+type clipboardResult struct {
+	text, image string
+	err         error
+}
+
+func imageLabel(n int) string {
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return "[Image] "
+	default:
+		return fmt.Sprintf("[Images ×%d] ", n)
+	}
+}
+
+func (c *chat) pasteClipboard() tea.Cmd {
+	if c.pasting {
+		return nil
+	}
+
+	c.pasting = true
+	ctx := c.ctx
+
+	return func() tea.Msg { return readClipboard(ctx) }
+}
+
+// Probe explicit image targets even without DISPLAY: remote clipboard bridges
+// can expose wl-paste or xclip without running a local display server.
+func readClipboard(parent context.Context) clipboardResult {
+	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
+	defer cancel()
+
+	images := [][]string{
+		{"wl-paste", "--no-newline", "--type", "image/png"},
+		{"xclip", "-selection", "clipboard", "-out", "-target", "image/png"},
+		{"wl-paste", "--no-newline", "--type", "image/jpeg"},
+		{"xclip", "-selection", "clipboard", "-out", "-target", "image/jpeg"},
+	}
+	texts := [][]string{
+		{"wl-paste", "--no-newline", "--type", "text"},
+		{"xclip", "-selection", "clipboard", "-out"},
+		{"xsel", "--output", "--clipboard"},
+		{"termux-clipboard-get"},
+		{"powershell.exe", "Get-Clipboard"},
+	}
+
+	if runtime.GOOS == "darwin" {
+		const script = `ObjC.import('AppKit');
+ const p = $.NSPasteboard.generalPasteboard;
+ const d = p.dataForType($.NSPasteboardTypePNG) || p.dataForType('public.jpeg');
+ if (d) $.NSFileHandle.fileHandleWithStandardOutput.writeData(d);`
+
+		images = [][]string{{"osascript", "-l", "JavaScript", "-e", script}}
+		texts = [][]string{{"pbpaste"}}
+	}
+
+	for i, args := range append(images, texts...) {
+		data, err := clipboardBytes(ctx, args)
+		if ctx.Err() != nil {
+			return clipboardResult{err: ctx.Err()}
+		}
+
+		if len(data) > imageLimit {
+			return clipboardResult{err: errors.New("clipboard item exceeds 8 MiB")}
+		}
+
+		if err != nil || len(data) == 0 {
+			continue
+		}
+
+		if i >= len(images) {
+			if utf8.Valid(data) && bytes.IndexByte(data, 0) < 0 {
+				return clipboardResult{text: string(data)}
+			}
+
+			continue
+		}
+
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+		if err != nil || (format != "png" && format != "jpeg") || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > 40_000_000 {
+			return clipboardResult{err: errors.New("invalid or oversized screenshot (PNG or JPEG, max 40 MP)")}
+		}
+
+		return clipboardResult{image: "data:image/" + format + ";base64," + base64.StdEncoding.EncodeToString(data)}
+	}
+
+	return clipboardResult{err: errors.New("no text or screenshot available")}
+}
+
+func clipboardBytes(ctx context.Context, args []string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+
+	for _, k := range []string{"PATH", "HOME", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY", "TMPDIR"} {
+		if v, ok := os.LookupEnv(k); ok {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+	}
+
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+
+	data, err := io.ReadAll(io.LimitReader(out, imageLimit+1))
+	if err != nil || len(data) > imageLimit {
+		_ = cmd.Cancel()
+	}
+
+	return data, errors.Join(err, cmd.Wait())
+}

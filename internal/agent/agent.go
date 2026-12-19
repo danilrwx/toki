@@ -48,16 +48,16 @@ func (a *Agent) Usage() Usage {
 }
 
 func (a *Agent) Turn(ctx context.Context, input string) (string, error) {
-	return a.turn(ctx, input, nil, printRequests)
+	return a.turn(ctx, input, nil, printRequests, nil)
 }
 
 // TurnWithSteering checks for new instructions between commands. The caller
 // owns the buffered queue and handles any messages left after the final reply.
-func (a *Agent) TurnWithSteering(ctx context.Context, input string, steer *Steering) (string, error) {
-	return a.turn(ctx, input, steer, chatRequests)
+func (a *Agent) TurnWithSteering(ctx context.Context, input string, steer *Steering, images ...string) (string, error) {
+	return a.turn(ctx, input, steer, chatRequests, images)
 }
 
-func (a *Agent) turn(ctx context.Context, input string, steer *Steering, maxRequests int) (answer string, turnErr error) {
+func (a *Agent) turn(ctx context.Context, input string, steer *Steering, maxRequests int, images []string) (answer string, turnErr error) {
 	s := a.session
 
 	remote := a.remote
@@ -93,7 +93,7 @@ func (a *Agent) turn(ctx context.Context, input string, steer *Steering, maxRequ
 		s.Messages = append(s.Messages, message{Role: "system", Content: skill})
 	}
 
-	s.Messages = append(s.Messages, message{Role: "user", Content: input})
+	s.Messages = append(s.Messages, message{Role: "user", Content: input, Images: images})
 
 	var correction string
 

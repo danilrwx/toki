@@ -40,6 +40,7 @@ type Prices struct {
 }
 
 type message struct {
+	Images           []string          `json:"images,omitempty"`
 	Items            []json.RawMessage `json:"response_items,omitempty"`
 	Command          string            `json:"-"`
 	cached           *int

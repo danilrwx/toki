@@ -160,7 +160,7 @@ func TestChatRoles(t *testing.T) {
 	c.add("! error")
 
 	view := ansi.Strip(c.View())
-	for _, want := range []string{"┃ проверь", "↳ Bash ×1", "  ответ", "  ещё", "! error"} {
+	for _, want := range []string{"┃ проверь", "• Bash ×1", "  ответ", "  ещё", "! error"} {
 		if !strings.Contains(view, want) {
 			t.Fatal(view)
 		}
