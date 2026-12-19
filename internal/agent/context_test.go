@@ -1,0 +1,109 @@
+package agent
+
+import (
+	"encoding/json"
+	"io"
+	"strings"
+	"testing"
+)
+
+func TestRequestHistory(t *testing.T) {
+	text := "exit 0\n" + strings.Repeat("sample\n", 200)
+	result := message{Role: "tool", CallID: "first", Command: "cat file", Content: text}
+	repeat := result
+	repeat.CallID = "next"
+	changed := result
+	changed.Content += "changed"
+	failed := result
+	failed.Content = "exit 1\n" + text
+	raw := result
+	raw.Command += " # raw"
+	other := result
+	other.Command = "cat other"
+	mcp := result
+	mcp.Command = ""
+	short := result
+	short.Content = "exit 0\nok"
+	messages := []message{result, repeat, changed, result, failed, failed, result, other, raw, raw, mcp, mcp, short, short}
+
+	history := requestHistory(messages)
+	for i, m := range history {
+		if i == 1 {
+			if m.CallID != "next" || !strings.Contains(m.Content, "identical") || messages[i].Content != text {
+				t.Fatal("wrong result or modified journal")
+			}
+		} else if m.Content != messages[i].Content {
+			t.Fatalf("unexpected abbreviation at %d", i)
+		}
+	}
+}
+
+func TestRepeatPrefixAfterResume(t *testing.T) {
+	home := t.TempDir()
+	t.Chdir(home)
+
+	model := Model{ID: "test", URL: "https://example.test"}
+	open := func(resume bool) *Agent {
+		t.Helper()
+
+		s, err := OpenSession(home, resume)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(s.Close)
+
+		a, err := s.Start(model, "test", io.Discard, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return a
+	}
+	a := open(false)
+	s := a.session
+	s.Messages = append(s.Messages, message{Role: "user", Content: "check"})
+
+	var c call
+
+	c.ID, c.Type, c.Function.Name, c.Function.Arguments = "id", "function", "bash", `{"command":"cat file"}`
+	text := "exit 0\n" + strings.Repeat("x", 2048)
+	add := func() {
+		s.Messages = append(s.Messages, message{Role: "assistant", Calls: []call{c}}, message{Role: "tool", Command: "cat file", CallID: c.ID, Content: text})
+	}
+	add()
+
+	first := a.context("")
+
+	add()
+
+	s.Messages = append(s.Messages, message{Role: "assistant", Content: "done"})
+	if err := s.save(); err != nil {
+		t.Fatal(err)
+	}
+
+	before := a.context("")
+
+	s.Close()
+
+	resumed := open(true)
+
+	after := resumed.context("")
+	if !strings.Contains(after[len(after)-2].Content, "identical") || resumed.session.Messages[len(after)-2].Content != text {
+		t.Fatal("lost result on resume")
+	}
+
+	for _, body := range []func([]message) map[string]any{a.model.chatBody, a.model.responsesBody} {
+		wire := func(msgs []message) string {
+			b, err := json.Marshal(body(msgs))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			return string(b)
+		}
+		if wire(first) != wire(after[:len(first)]) || wire(before) != wire(after) {
+			t.Fatal("unstable prefix")
+		}
+	}
+}
