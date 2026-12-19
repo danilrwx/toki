@@ -20,6 +20,8 @@ func TestIdleCacheRefresh(t *testing.T) {
 	c := testChat(t)
 	rate := 0.1
 	c.agent = agent.New(agent.Model{ID: "test", URL: srv.URL, NoAuth: true, Provider: "openai-api", Responses: true, Prices: &agent.Prices{Input: 1, Output: 4, Cached: &rate}}, io.Discard, "")
+	on := true
+	c.agent.SetCachePolicy(agent.CachePolicy{Retention: "24h", Keepalive: &on})
 	c.session = c.agent.Session()
 
 	c.session.Alias = "main"

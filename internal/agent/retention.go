@@ -17,6 +17,8 @@ type CachePolicy struct {
 	WarnAfter *time.Duration `yaml:"warn_after"`
 }
 
+func (p CachePolicy) KeepaliveEnabled() bool { return p.Keepalive == nil || *p.Keepalive }
+
 func (p CachePolicy) Validate() error {
 	switch p.Retention {
 	case "", "24h", "in-memory", "auto":
@@ -44,10 +46,18 @@ func (a *Agent) Retention() string {
 	}
 
 	if a.policy.Retention == "" {
-		return "24h"
+		return "auto"
 	}
 
 	return a.policy.Retention
+}
+
+func (p CachePolicy) DefaultDelay() time.Duration {
+	if p.Retention == "24h" {
+		return 23 * time.Hour
+	}
+
+	return 4 * time.Minute
 }
 
 const refreshOutput = 16
@@ -57,7 +67,7 @@ const refreshOutput = 16
 // Require a 2x margin: the provider does not promise a hit or a next turn.
 func (a *Agent) CachePlan(now time.Time) (bool, string) {
 	p := a.policy
-	if p.Keepalive != nil && !*p.Keepalive {
+	if !p.KeepaliveEnabled() {
 		return false, "off"
 	}
 
@@ -68,10 +78,7 @@ func (a *Agent) CachePlan(now time.Time) (bool, string) {
 
 	after := p.After
 	if after == 0 {
-		after = 4 * time.Minute
-		if retention == "24h" {
-			after = 23 * time.Hour
-		}
+		after = p.DefaultDelay()
 	}
 
 	if !a.canRefresh || len(a.pendingSkills) > 0 {

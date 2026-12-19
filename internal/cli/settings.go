@@ -1,0 +1,190 @@
+package cli
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+const settingsPrefix = "/settings "
+
+var settingLabels = map[string]string{
+	"model": "Model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
+}
+
+func settingDuration(d time.Duration) string {
+	if d == 0 {
+		return "auto"
+	}
+
+	if d%time.Hour == 0 {
+		return strings.TrimSuffix(d.String(), "0m0s")
+	}
+
+	if d%time.Minute == 0 {
+		return strings.TrimSuffix(d.String(), "0s")
+	}
+
+	return d.String()
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+
+	return "off"
+}
+
+// Keep settings in the normal command picker, including its search and scroll.
+func (c *chat) settingsMenu(query string) {
+	cache := c.cfg.Cache
+	retention := cmp.Or(cache.Retention, "auto")
+	inherit := cmp.Or(c.cfg.Bash.Inherit, "minimal")
+	delay := settingDuration(cache.After)
+	keep := onOff(cache.KeepaliveEnabled())
+
+	keepLabel := keep
+	if keep == "on" {
+		keepLabel += " · smart"
+	}
+
+	autoDelay := settingDuration(cache.DefaultDelay())
+
+	delayLabel := delay
+	if delay == "auto" {
+		delayLabel += " (" + autoDelay + ")"
+	}
+
+	if keep == "off" {
+		delayLabel += " · inactive"
+	}
+
+	items := []choice{
+		{"model", c.session.Alias},
+		{"effort", c.currentEffort()},
+		{"mouse", onOff(c.view.MouseWheelEnabled)},
+		{"bash", onOff(c.expanded)},
+		{"retention", retention},
+		{"keepalive", keepLabel},
+		{"after", delayLabel},
+		{"environment", inherit},
+	}
+	name, q, sub := strings.Cut(query, " ")
+	current := ""
+
+	prefix := settingsPrefix
+	if sub {
+		prefix += name + " "
+		query = q
+
+		switch name {
+		case "retention":
+			current = retention
+			items = []choice{{"auto", "Provider default"}, {"in-memory", "Request in-memory caching"}, {"24h", "Request extended retention"}}
+		case "keepalive":
+			current = keep
+			items = []choice{{"off", "No background requests"}, {"on", "Smart · may use quota or incur charges"}}
+		case "after":
+			current = delay
+
+			items = []choice{{"auto", autoDelay + " idle · based on retention"}}
+			for _, d := range []string{"4m", "10m", "30m", "1h", "23h"} {
+				items = append(items, choice{d, "Idle before one refresh attempt"})
+			}
+		case "environment":
+			current = inherit
+			items = []choice{{"minimal", "Standard variables + allow"}, {"none", "Only allowlisted variables"}, {"all", "Inherit even secrets unless denied"}}
+		default:
+			return
+		}
+	}
+
+	if !sub {
+		for i := range items {
+			items[i].detail = settingLabels[items[i].value] + "  " + items[i].detail
+		}
+	}
+
+	for _, item := range filter(items, query) {
+		if !sub {
+			item.detail = strings.TrimPrefix(item.detail, settingLabels[item.value]+"  ")
+		}
+
+		if item.value == current {
+			item.detail = "✓ " + item.detail
+
+			if query == "" {
+				c.selected = len(c.menu)
+			}
+		}
+
+		c.menu = append(c.menu, choice{prefix + item.value, strings.Map(clean, item.detail)})
+	}
+}
+
+func (c *chat) settings(arg string) tea.Cmd {
+	name, value, sub := strings.Cut(arg, " ")
+	if arg == "" {
+		c.setInput(settingsPrefix)
+		return nil
+	}
+	// Only apply explicit menu choices, never arbitrary strings from the editor.
+	if !slices.ContainsFunc(c.menu, func(item choice) bool { return item.value == settingsPrefix+arg }) {
+		return nil
+	}
+
+	var cmd tea.Cmd
+
+	if !sub {
+		switch name {
+		case "model", "effort":
+			return c.executePicker("/" + name)
+		case "mouse":
+			cmd = c.toggleMouse()
+		case "bash":
+			c.toggleBash()
+		default:
+			c.setInput(settingsPrefix + name + " ")
+			return nil
+		}
+	} else {
+		switch name {
+		case "environment":
+			c.cfg.Bash.Inherit = value
+			c.agent.SetBashEnv(c.cfg.Bash)
+		case "retention":
+			c.cfg.Cache.Retention = value
+		case "keepalive":
+			enabled := value == "on"
+			c.cfg.Cache.Keepalive = &enabled
+		case "after":
+			if value == "auto" {
+				value = "0s"
+			}
+
+			c.cfg.Cache.After, _ = time.ParseDuration(value)
+		}
+
+		c.agent.SetCachePolicy(c.cfg.Cache)
+		c.warned = time.Time{}
+	}
+
+	c.settingsBack(name)
+
+	return cmd
+}
+
+func (c *chat) settingsBack(name string) {
+	c.setInput(settingsPrefix)
+
+	for i, item := range c.menu {
+		if item.value == settingsPrefix+name {
+			c.selected = i
+			break
+		}
+	}
+}

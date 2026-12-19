@@ -67,6 +67,15 @@ func (c *chat) View() string {
 		start := min(max(0, c.selected-n/2), len(c.menu)-n)
 		for i, item := range c.menu[start : start+n] {
 			label := strings.Map(clean, item.value)
+			if strings.HasPrefix(label, settingsPrefix) {
+				key, option, sub := strings.Cut(strings.TrimPrefix(label, settingsPrefix), " ")
+
+				label = settingLabels[key]
+				if sub {
+					label = option
+				}
+			}
+
 			if c.picker != "" || strings.HasPrefix(c.mention, "@@") || strings.HasPrefix(item.value, "/resume ") {
 				label = item.detail
 				item.detail = ""
@@ -129,6 +138,8 @@ func (c *chat) View() string {
 		default:
 			rows = append(rows, label, "")
 		}
+	} else if strings.HasPrefix(c.editor.Value(), settingsPrefix) {
+		spacer = dim.Render(ansi.Truncate("Settings · ↑↓ select · Enter apply · Esc back · no YAML writes", c.width, "…"))
 	} else if c.picker != "" {
 		spacer = dim.Render(ansi.Truncate(c.picker+" · ↑↓ select · Enter edit · Esc cancel", c.width, "…"))
 	} else if c.editIndex != 0 {

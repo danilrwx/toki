@@ -597,6 +597,11 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 
 		return nil
 	case "esc", "ctrl+c":
+		if name, _, ok := strings.Cut(strings.TrimPrefix(value, settingsPrefix), " "); ok && strings.HasPrefix(value, settingsPrefix) && key == "esc" && c.editIndex == 0 {
+			c.settingsBack(name)
+			return nil
+		}
+
 		if len(c.images) > 0 {
 			c.images[len(c.images)-1] = ""
 			c.images = c.images[:len(c.images)-1]
@@ -689,6 +694,14 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 
 		if c.mention != "" && len(c.menu) > 0 {
 			c.completeFile()
+			return nil
+		}
+
+		if strings.HasPrefix(value, settingsPrefix) {
+			if len(c.menu) > 0 {
+				c.setInput(c.menu[c.selected].value)
+			}
+
 			return nil
 		}
 
