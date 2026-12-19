@@ -29,7 +29,7 @@ mkdir -p "$output"
 make build VERSION="$version" OUTPUT="$work/tk"
 cp README.md "$work/"
 mkdir "$work/docs"
-cp docs/providers.md "$work/docs/"
+cp docs/guide.md docs/providers.md docs/toki-readme.gif "$work/docs/"
 go mod vendor -o "$work/vendor"
 (
     goroot=$(go env GOROOT)
@@ -43,4 +43,4 @@ go mod vendor -o "$work/vendor"
             cat "$file"
         done
 ) > "$work/THIRD_PARTY_LICENSES"
-tar -czf "$output/toki_${GOOS}_${target#*/}.tar.gz" -C "$work" tk README.md docs/providers.md THIRD_PARTY_LICENSES
+tar -czf "$output/toki_${GOOS}_${target#*/}.tar.gz" -C "$work" tk README.md docs/guide.md docs/providers.md docs/toki-readme.gif THIRD_PARTY_LICENSES
