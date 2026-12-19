@@ -67,9 +67,12 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Show exact Bash commands instead of summaries | Ctrl+O or `/bash` |
 | Clear the display but keep the conversation | Ctrl+L or `/clear`; Ctrl+O reveals hidden history |
 | Scroll / jump to the beginning or end | Wheel or PgUp/PgDn / Ctrl+Home or Ctrl+End |
+| Paste a screenshot or text | Ctrl+V or `/paste` |
 | Copy text to clipboard | Left drag (with wheel scrolling enabled) |
 | Select text for native copy | Shift+drag, or `/mouse` then drag |
 | Cancel the active turn / quit while idle | Esc / Ctrl+D on empty input or `/exit` |
+
+**Screenshots.** In an idle chat with a vision model, press Ctrl+V or use `/paste` if your terminal intercepts the shortcut. Wait for `[Image]`, add a question and press Enter. With no question Toki asks for a description. Esc removes the last attachment. Up to four PNG or JPEG images per message (8 MiB and 40 megapixels each). Linux and OpenBSD need `wl-paste` or `xclip` with access to the image; a remote shell needs a clipboard bridge. macOS uses the system pasteboard. Images go to the provider when you send, stay in the local session and are replayed with its history. `@@` references only export text.
 
 **While Toki works**, choose when your next message should take effect:
 

@@ -44,6 +44,8 @@ type inputState struct {
 	mention       string
 	files         []choice
 	pastes        []string
+	images        []string
+	pasting       bool
 	pasteID       int
 	historyLoaded bool
 	editor        textarea.Model
@@ -177,7 +179,7 @@ func (c *chat) showHistory() {
 		switch msg.Role {
 		case "user":
 			c.history = append(c.history, msg.Content)
-			c.thread = append(c.thread, entry{prefix: inputPrompt, text: strings.Map(clean, previewPrompt(msg.Content))})
+			c.thread = append(c.thread, entry{prefix: inputPrompt, text: strings.Map(clean, imageLabel(len(msg.Images))+previewPrompt(msg.Content))})
 		case "assistant":
 			if msg.Content != "" {
 				c.thread = append(c.thread, entry{text: strings.Map(clean, msg.Content)})
@@ -316,12 +318,14 @@ func (c *chat) send(text string) tea.Cmd {
 	c.history = append(c.history, text)
 	c.pos = len(c.history)
 	c.view.GotoBottom()
-	c.message(inputPrompt, previewPrompt(text))
+	images := c.images
+	c.images = nil
+	c.message(inputPrompt, imageLabel(len(images))+previewPrompt(text))
 
-	return tea.Batch(pulse(), c.runTurn(text))
+	return tea.Batch(pulse(), c.runTurn(text, images...))
 }
 
-func (c *chat) runTurn(text string) tea.Cmd {
+func (c *chat) runTurn(text string, images ...string) tea.Cmd {
 	ctx, cancel := context.WithCancel(c.ctx)
 	c.startPrompt = c.session.PromptTokens
 	c.cancel = cancel
@@ -333,7 +337,7 @@ func (c *chat) runTurn(text string) tea.Cmd {
 	return func() tea.Msg {
 		start := time.Now()
 
-		answer, err := c.agent.TurnWithSteering(ctx, text, &c.steer)
+		answer, err := c.agent.TurnWithSteering(ctx, text, &c.steer, images...)
 		if err == nil {
 			err = ctx.Err()
 		}
@@ -412,7 +416,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case toolLine:
 		c.ranTool = true
 		if strings.HasPrefix(string(m), "MCP ") {
-			c.message("↳", string(m))
+			c.message("•", string(m))
 
 			break
 		}
@@ -442,6 +446,21 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				c.view, cmd = c.view.Update(m)
 			}
+		}
+	case clipboardResult:
+		c.pasting = false
+		if m.err != nil {
+			c.add("! Clipboard: " + m.err.Error())
+		} else if m.image != "" {
+			if c.cancel != nil || c.picker != "" || c.session.Alias == "" || strings.HasPrefix(strings.TrimSpace(c.editor.Value()), "/") {
+				c.add("Paste screenshots in an idle chat")
+			} else if len(c.images) >= 4 {
+				c.add("Up to 4 images per message")
+			} else {
+				c.images = append(c.images, m.image)
+			}
+		} else {
+			cmd = c.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(m.text), Paste: true})
 		}
 	case pasteError:
 		c.add("! Clipboard: " + m.err.Error())
@@ -561,6 +580,13 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 
 		return nil
 	case "esc", "ctrl+c":
+		if len(c.images) > 0 {
+			c.images[len(c.images)-1] = ""
+			c.images = c.images[:len(c.images)-1]
+
+			return nil
+		}
+
 		if c.editIndex != 0 {
 			c.editIndex = 0
 			c.setInput("")
@@ -582,7 +608,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 
 		return nil
 	case "ctrl+v":
-		return readClipboard
+		return c.pasteClipboard()
 	case "ctrl+l":
 		return c.clearScreen()
 	case "ctrl+o":
@@ -593,6 +619,11 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 			return tea.Quit
 		}
 	case "ctrl+p":
+		if len(c.images) > 0 {
+			c.add("Esc removes the last image before switching models")
+			return nil
+		}
+
 		if c.cancel == nil && c.editIndex == 0 && !strings.HasPrefix(value, "/") {
 			c.draft = value
 			c.setInput("/model ")
@@ -654,6 +685,10 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 
 		return nil
 	case "enter":
+		if c.pasting {
+			return nil
+		}
+
 		if c.mention != "" && len(c.menu) > 0 {
 			c.completeFile()
 			return nil
@@ -664,6 +699,11 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		}
 
 		if c.editIndex == 0 && strings.HasPrefix(strings.TrimSpace(value), "/") {
+			if len(c.images) > 0 && strings.TrimSpace(value) != "/paste" {
+				c.add("Send the images first or press Esc to remove them")
+				return nil
+			}
+
 			if c.cancel != nil && !strings.HasPrefix(value, "/queue ") && value != "/queue" && (len(c.menu) <= 0 || c.menu[c.selected].value != "/queue") {
 				return nil
 			}
@@ -674,6 +714,10 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		if c.session.Alias == "" {
 			c.add("Choose a model with Ctrl+P or /login first")
 			return nil
+		}
+
+		if len(c.images) > 0 && strings.TrimSpace(value) == "" {
+			value = "Describe the attached screenshot(s)."
 		}
 
 		display := value
@@ -707,9 +751,11 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		c.setInput("")
 		c.pastes = nil
 
+		label := imageLabel(len(c.images))
+
 		cmd := c.send(value)
 		if display != value {
-			c.thread[len(c.thread)-1].text = strings.Map(clean, display)
+			c.thread[len(c.thread)-1].text = label + strings.Map(clean, display)
 			c.reflow()
 		}
 

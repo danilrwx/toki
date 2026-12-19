@@ -105,7 +105,7 @@ func (c *chat) View() string {
 		}
 
 		if h > count {
-			rows = append(rows, dim.Render(ansi.Truncate("↳ Alt+↑ to edit all queued messages", c.width, "…")))
+			rows = append(rows, dim.Render(ansi.Truncate("• Alt+↑ to edit all queued messages", c.width, "…")))
 		}
 	}
 
@@ -137,6 +137,12 @@ func (c *chat) View() string {
 		spacer = dim.Render(ansi.Truncate("Goal · Enter generates a draft (1 request)", c.width, "…"))
 	} else if (strings.HasPrefix(c.editor.Value(), "/") || c.mention != "") && len(c.menu) == 0 {
 		spacer = dim.Render("No matches")
+	}
+
+	if c.pasting {
+		spacer = dim.Render("Pasting…")
+	} else if len(c.images) > 0 {
+		spacer = dim.Render(ansi.Truncate(imageLabel(len(c.images))+"· Esc removes last", c.width, "…"))
 	}
 
 	rows = append(rows, c.editor.View(), spacer, dim.Render(ansi.Truncate(c.status(), c.width, "…")))

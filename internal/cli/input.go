@@ -9,9 +9,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/atotto/clipboard"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 // Prefer exact matches, then prefixes, substrings and ordered subsequences.
@@ -139,15 +136,6 @@ func (c *chat) completeFile() {
 }
 
 type pasteError struct{ err error }
-
-func readClipboard() tea.Msg {
-	s, err := clipboard.ReadAll()
-	if err != nil {
-		return pasteError{err}
-	}
-
-	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s), Paste: true}
-}
 
 func (c *chat) foldPaste(text string) string {
 	if utf8.RuneCountInString(text) <= 1000 {
