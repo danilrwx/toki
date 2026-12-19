@@ -102,7 +102,8 @@ func (c *chat) View() string {
 				text = c.pending[i]
 			} else {
 				label = "Queued: "
-				text = c.queue[i-len(c.pending)]
+				queued := c.queue[i-len(c.pending)]
+				text = imageLabel(len(queued.Images)) + queued.Text
 			}
 
 			if i == count-1 && count < total {

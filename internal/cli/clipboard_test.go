@@ -177,3 +177,175 @@ func TestClipboardText(t *testing.T) {
 		t.Fatal(c.View())
 	}
 }
+
+func TestImagesWhileWorking(t *testing.T) {
+	const (
+		steerImage  = "data:image/png;base64,QQ=="
+		queuedImage = "data:image/png;base64,Qg=="
+	)
+
+	for _, responses := range []bool{false, true} {
+		t.Run(map[bool]string{true: "responses", false: "chat"}[responses], func(t *testing.T) {
+			c := testChat(t)
+
+			started, release := make(chan struct{}), make(chan struct{})
+
+			var count atomic.Int32
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := count.Add(1)
+
+				raw, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+
+				field := "messages"
+				if responses {
+					field = "input"
+				}
+
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(raw, &fields); err != nil {
+					t.Error(err)
+					return
+				}
+
+				var msgs []json.RawMessage
+				if err := json.Unmarshal(fields[field], &msgs); err != nil {
+					t.Error(err)
+					return
+				}
+
+				if n == 1 {
+					close(started)
+
+					select {
+					case <-release:
+					case <-r.Context().Done():
+						return
+					}
+
+					if responses {
+						_, _ = io.WriteString(w, `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"function_call","call_id":"a","name":"bash","arguments":"{\"command\":\"echo stale\"}"}]}}`+"\n\n")
+					} else {
+						_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"bash","arguments":"{\"command\":\"echo stale\"}"}}]}}]}`)
+					}
+
+					return
+				}
+
+				last := string(msgs[len(msgs)-1])
+				if n == 2 && (!strings.Contains(last, steerImage) || !strings.Contains(last, "check this") || strings.Contains(string(raw), queuedImage) || !strings.Contains(string(raw), "Skipped:")) {
+					t.Error("steering payload")
+				}
+
+				if n == 3 && (!strings.Contains(last, queuedImage) || !strings.Contains(last, imagePrompt) || strings.Contains(last, steerImage)) {
+					t.Error("queued payload")
+				}
+
+				if strings.Count(string(raw), steerImage) != 1 {
+					t.Error("missing or duplicated steering image")
+				}
+
+				if responses {
+					_, _ = io.WriteString(w, `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]}}`+"\n\n")
+				} else {
+					_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}`)
+				}
+			}))
+			defer server.Close()
+
+			c.agent = agent.New(agent.Model{ID: "vision", URL: server.URL, Responses: responses, NoAuth: true}, io.Discard, "")
+			c.session = c.agent.Session()
+			c.session.Alias = "main"
+
+			start := c.runTurn("start")
+			defer c.cancel()
+
+			done := make(chan tea.Msg, 1)
+			go func() { done <- start() }()
+
+			select {
+			case <-started:
+			case <-done:
+				t.Fatal("turn ended before mock request")
+			}
+
+			c.setInput("/paste")
+
+			if c.key(tea.KeyMsg{Type: tea.KeyEnter}) == nil || !c.pasting {
+				t.Fatal("paste command blocked")
+			}
+
+			c.Update(clipboardResult{image: steerImage})
+			c.setInput("check this")
+			c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+			if c.key(tea.KeyMsg{Type: tea.KeyCtrlV}) == nil || !c.pasting {
+				t.Fatal("Ctrl+V blocked")
+			}
+
+			c.key(tea.KeyMsg{Type: tea.KeyCtrlQ})
+
+			if len(c.queue) != 0 || c.editor.Value() != "" {
+				t.Fatal("queued before clipboard finished")
+			}
+
+			c.Update(clipboardResult{image: queuedImage})
+			c.key(tea.KeyMsg{Type: tea.KeyCtrlQ})
+
+			if len(c.images) != 0 || !strings.Contains(c.View(), "Queued: [Image]") || strings.Contains(c.View(), "base64") {
+				t.Fatal("bad queue preview")
+			}
+
+			close(release)
+
+			for msg := <-done; ; {
+				reply := msg.(result)
+				if reply.err != nil {
+					t.Fatal(reply.err)
+				}
+
+				_, cmd := c.Update(reply)
+				if cmd == nil {
+					break
+				}
+
+				msg = cmd()
+			}
+
+			if count.Load() != 3 {
+				t.Fatal(count.Load())
+			}
+		})
+	}
+}
+
+func TestPendingImageRecovery(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.send("start")
+	defer c.cancel()
+
+	c.Update(clipboardResult{image: "first"})
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if c.stopping || len(c.images) != 0 {
+		t.Fatal("Esc cancelled turn instead of removing image")
+	}
+
+	c.Update(clipboardResult{image: "first"})
+	c.setInput("one")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+	c.Update(clipboardResult{image: "second"})
+	c.setInput("/queue two")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+	c.Update(clipboardResult{image: "draft"})
+	c.key(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
+
+	if strings.Join(c.images, ",") != "first,second,draft" || c.editor.Value() != "one\ntwo" {
+		t.Fatal("pending attachments not restored")
+	}
+}

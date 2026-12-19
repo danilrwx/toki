@@ -104,10 +104,10 @@ func (a *Agent) turn(ctx context.Context, input string, steer *Steering, maxRequ
 	repaired := false
 
 	for step := 1; ; step++ {
-		for _, text := range steer.Take() {
+		for _, update := range steer.Take() {
 			correction = ""
 
-			s.Messages = append(s.Messages, message{Role: "user", Content: text})
+			s.Messages = append(s.Messages, message{Role: "user", Content: update.Text, Images: update.Images})
 		}
 
 		// Reserve the last request for an answer, not an unexecutable batch.
@@ -171,8 +171,8 @@ func (a *Agent) turn(ctx context.Context, input string, steer *Steering, maxRequ
 					s.Messages = append(s.Messages, message{Role: "tool", CallID: pending.ID, Content: "Skipped: user changed instructions."})
 				}
 
-				for _, text := range updates {
-					s.Messages = append(s.Messages, message{Role: "user", Content: text})
+				for _, update := range updates {
+					s.Messages = append(s.Messages, message{Role: "user", Content: update.Text, Images: update.Images})
 				}
 
 				break

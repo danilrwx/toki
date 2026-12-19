@@ -2,13 +2,19 @@ package agent
 
 import "sync"
 
+// Input keeps attachments with the user message they describe.
+type Input struct {
+	Text   string
+	Images []string
+}
+
 // Steering hands a batch to either the agent or the editor, never both.
 type Steering struct {
 	mu      sync.Mutex
-	pending []string
+	pending []Input
 }
 
-func (q *Steering) Push(text string) bool {
+func (q *Steering) Push(text string, images ...string) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
@@ -16,7 +22,7 @@ func (q *Steering) Push(text string) bool {
 		return false
 	}
 
-	q.pending = append(q.pending, text)
+	q.pending = append(q.pending, Input{Text: text, Images: images})
 
 	return true
 }
@@ -28,7 +34,7 @@ func (q *Steering) Len() int {
 	return len(q.pending)
 }
 
-func (q *Steering) Take() []string {
+func (q *Steering) Take() []Input {
 	if q == nil {
 		return nil
 	}
@@ -40,4 +46,21 @@ func (q *Steering) Take() []string {
 	q.pending = nil
 
 	return items
+}
+
+// Next starts a follow-up when steering arrived after the final response.
+// Leave remaining messages for the agent to consume individually.
+func (q *Steering) Next() (Input, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if len(q.pending) == 0 {
+		return Input{}, false
+	}
+
+	first := q.pending[0]
+	q.pending[0] = Input{}
+	q.pending = q.pending[1:]
+
+	return first, true
 }

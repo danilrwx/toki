@@ -20,6 +20,22 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
+const (
+	maxImages   = 4
+	imagePrompt = "Describe the attached screenshot(s)."
+)
+
+// Restoring several queued messages can combine more than four attachments.
+func (c *chat) validImages() bool {
+	if len(c.images) <= maxImages {
+		return true
+	}
+
+	c.add("Up to 4 images per message · Esc removes last")
+
+	return false
+}
+
 const imageLimit = 8 << 20
 
 type clipboardResult struct {
