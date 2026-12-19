@@ -1,142 +1,119 @@
+<!--
+Copyright 2026 Daniil Antoshin
+SPDX-License-Identifier: Apache-2.0
+-->
+
 <h1 align="center">Toki</h1>
 
 <p align="center"><strong>A coding agent that respects your tokens.</strong></p>
-<p align="center">One agent. One binary. No unnecessary context.</p>
+<p align="center">Find the bug, patch the code, and run the tests from your terminal.<br>Use your ChatGPT account, an API key, or a local model.</p>
 
 <p align="center">
-  <img src="docs/toki-readme.gif" width="900" alt="Toki running in the terminal, showing Bash activity and token usage">
+  <a href="#quick-start"><strong>Get started</strong></a> ·
+  <a href="docs/providers.md#built-in-connections">Choose a model</a> ·
+  <a href="docs/benchmarks.md#agent-comparison">Compare with Pi and Codex</a> ·
+  <a href="docs/guide.md">Docs</a>
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="docs/guide.md#terminal">Controls</a> ·
-  <a href="#gallery">Gallery</a> ·
-  <a href="#benchmarks">Benchmarks</a> ·
-  <a href="docs/guide.md#usage-and-cache">Token usage</a> ·
-  <a href="docs/providers.md#built-in-connections">Providers</a> ·
-  <a href="docs/guide.md">Field guide</a>
+  <img src="docs/toki-readme.gif" width="900" alt="Toki, a coding agent for your terminal">
 </p>
 
-## Why Toki?
+## Quick start
 
-You run a test suite, change one line, and run it again. The model needs to know **what changed**. It rarely needs another copy of the same thousand lines.
-
-- **Send less, keep the evidence.** Toki folds repetitive Bash output and saves the original locally for inspection. Run the same command again and it still executes. If a large, successful result is byte-for-byte identical, the model gets a short note instead of another copy. Earlier messages stay in place so the provider can reuse the prompt prefix.
-- **See what each turn costs in tokens.** `↑324/2.3K ↓156` means 324 uncached input tokens out of 2.3K input, plus 156 output. That’s about **2.5K total** and **480 without cache reads**, including intermediate tool requests. A cache hit reduces the second number, not the first.
-- **Keep control of the work.** Inspect the exact commands, redirect a running task, or branch from an earlier message. Sessions stay on disk. Resume with `tk -r` instead of explaining the problem again.
-
-> [!WARNING]
-> Toki runs Bash and MCP tools **without confirmation or a sandbox**, even with `-p`. Use an isolated workspace. Your model provider receives prompts, selected skills and tool results. Sessions are saved locally, including piped input.
-
-## Benchmarks
-
-We replayed **16 tasks** through the real Toki, stock Pi and Codex CLIs. A local mock issued the same shell commands to each agent, including a migration across eight modules and a 4,160-record data merge. Each agent made 147 requests.
-
-| Agent | Estimated total tokens | Excluding simulated cache reads |
-|---|---:|---:|
-| **Toki** | **696,534** | **106,326** |
-| Pi | 1,183,645 | 145,437 |
-| Codex CLI | 2,299,353 | 266,073 |
-
-This measures **context overhead, not coding ability**. The second column of numbers models prefix reuse, not a provider bill. Repetitive logs account for much of the difference: excluding both log tasks, Toki used 5.4% fewer tokens than Pi after simulated reads. Pi used fewer on four individual tasks, including the migration.
-
-[Per-task results and reproduction](docs/benchmarks.md#agent-comparison) · [Raw CSV](benchmarks/results.csv) · [Output filtering](docs/benchmarks.md#tool-output-size) · [FreeHand and related research](docs/benchmarks.md#research-and-limits)
-
-## Install
-
-**Shell installer** · Linux, macOS and OpenBSD
+**Linux, macOS, OpenBSD** · One binary. No `sudo`. Requires Bash.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/danilrwx/toki/master/scripts/install.sh | sh
 ```
 
-The [installer](scripts/install.sh) verifies the latest release archive against `SHA256SUMS` and installs `tk` in `~/.local/bin` without `sudo`. Set `TOKI_INSTALL_DIR` to change the destination. [Download an archive](https://github.com/danilrwx/toki/releases/latest) if you prefer to install manually.
-
-**Go install** · Go 1.27.3 or later
-
-```sh
-go install github.com/danilrwx/toki/cmd/tk@latest
-```
-
-Make sure the install directory is on your `PATH` (`$GOBIN` or usually `~/go/bin` for Go). Both methods require Bash at runtime.
-
-## Quick start
+From your project directory, sign in with ChatGPT and start Toki:
 
 ```sh
 tk login openai
 tk
 ```
 
-Open the sign-in link on the same machine, then pick a model with **Ctrl+P**. `openai` uses your ChatGPT login. `openai-api` uses separately billed API credits. Toki never switches between them automatically.
+Pick a model with **Ctrl+P**. No OpenAI API key needed. The [installer](scripts/install.sh) puts `tk` in `~/.local/bin`; add it to your `PATH` if needed.
 
 <details>
-<summary><strong>Prefer an API key, a local model or a source build?</strong></summary>
+<summary>Use an API key, a local model, or a different install method</summary>
 
 ```sh
-tk login openrouter   # hidden key prompt, or set OPENROUTER_API_KEY
-tk models ollama      # list models from a running local server
-tk providers          # inspect all connections without contacting them
+tk login openai-api   # separately billed OpenAI API
+tk login openrouter   # enter your key at the hidden prompt
+tk models ollama      # list models on your local server
+tk providers          # list available connections
 ```
 
-Choose a model that supports function calls. Toki speaks OpenAI Chat Completions and Responses. See the [provider list](docs/providers.md#built-in-connections) for Gemini, Anthropic, DeepSeek, Groq, LM Studio and more.
+Pick a model that supports tool calls. See [all providers](docs/providers.md#built-in-connections) and [configuration examples](docs/guide.md#models).
+
+[Download a binary](https://github.com/danilrwx/toki/releases/latest) or install with Go 1.27.3+:
 
 ```sh
-git clone https://github.com/danilrwx/toki.git
-cd toki
-make build
-./tk --version
+go install github.com/danilrwx/toki/cmd/tk@latest
 ```
 
 </details>
 
-For one-off commands, pass `--model provider/id` or set `default` in `~/.config/toki/config.yaml`. For example, if your account has access:
+> [!WARNING]
+> Toki runs commands without confirmation or a sandbox. Use an isolated workspace. Your model provider receives prompts, selected skills and tool results. Session history stays on disk.
 
-```yaml
-default: openai/gpt-6.3-astra
+## Give it a bug
+
+Try this on a branch with a failing test:
+
+```text
+Reproduce the failure. Make the smallest fix you can, then rerun the test.
+Show me the diff and tell me what you couldn't verify.
 ```
 
-### From a pipeline to a conversation
+Press **Ctrl+O** to see every command behind the fix.
 
-```sh
-git diff --staged | tk -p 'What could break in production?'
+![Toki inspecting a retry loop, fixing an off-by-one error and rerunning the test](docs/screenshots/terminal-chat.png)
+
+### Catch a mistake mid-run? Just type.
+
+Send `Keep the public API unchanged` with **Enter** to redirect the work. Paste a screenshot with **Ctrl+V** to show what broke. Use **Ctrl+Q** for a follow-up that should wait its turn.
+
+![Toki working through a fix with two tasks queued and a correction in the editor](docs/screenshots/terminal-queue.png)
+
+Close the terminal and come back tomorrow. **`tk -r`** picks up the last conversation in this project. Want to try another approach? **`/fork`** branches the conversation without another model request. Both chats share your working tree.
+
+## Keep the failure. Skip the noise.
+
+When a worker prints the same line 500 times, this is what the model sees:
+
+```text
+waiting for worker
+[498 identical lines omitted]
+waiting for worker
+worker ready
 ```
 
-Found something worth fixing? Run **`tk -r`** in the same directory. The review is already in the chat. Ask Toki to write a failing test, watch it run, then steer the fix without pasting the diff again.
+Toki also gives the model a path to the original output. In this [reproducible example](docs/benchmarks.md#tool-output-size), **9,520 bytes became 131**, including that path. A file with 500 distinct rows went through unchanged.
 
-In print mode, the answer goes to **stdout** and commands go to **stderr**. Pipe the answer into another tool or save it as Markdown.
-
-## Gallery
-
-These are `tk` sessions captured in tmux, rendered with a dark terminal palette. The [local demo](docs/guide.md#readme-screenshots) runs real shell commands. `gpt-5.4` is a demo label; responses, token counts and prices come from a local mock.
-
-Press **Ctrl+O** to see what ran. The follow-up in the editor is ready to send with **Enter**.
-
-![Toki inspecting retry.py, fixing the boundary condition and rerunning the test](docs/screenshots/terminal-chat.png)
-
-**While Toki works**, paste a screenshot with **Ctrl+V** and type a note. Press **Enter** to steer the current task or **Ctrl+Q** to queue the next one.
-
-![Two tasks queued while a correction is being typed](docs/screenshots/terminal-queue.png)
+Across [16 scripted tasks](docs/benchmarks.md#agent-comparison), Toki used **41% fewer estimated tokens than Pi and 70% fewer than Codex CLI**. All three ran the same commands against a local mock. That measures context overhead, not coding quality or your bill. [See the results with and without simulated cache reads →](docs/benchmarks.md#results)
 
 <details>
-<summary><strong>Quick settings and cache diagnostics</strong></summary>
+<summary><strong>See where your tokens go</strong></summary>
 
-**`/settings`** · Filter the list, then press Enter to change a setting.
+Every turn shows uncached input, total input and output, including tool round trips. Open `/usage` for session totals or `/cache` to investigate a miss.
 
-![Quick settings with cache retention selected](docs/screenshots/terminal-settings.png)
+![Cache reuse and session totals](docs/screenshots/terminal-cache.png)
 
-**`/cache`** · Check reuse, refresh estimates and prefix changes.
+Use `/settings` to adjust caching, reasoning effort and the Bash environment. Automatic cache refreshes can use quota or incur charges.
 
-![The last request and session totals with and without cache reads](docs/screenshots/terminal-cache.png)
+![Quick settings in the terminal](docs/screenshots/terminal-settings.png)
 
 </details>
 
-[All shortcuts](docs/guide.md#terminal) · [Sessions and branches](docs/guide.md#sessions) · [Usage and cache](docs/guide.md#usage-and-cache)
+<sub>Terminal screenshots use a [local demo](docs/guide.md#readme-screenshots) with real shell commands and simulated model responses, usage and prices.</sub>
 
-## A small prompt, even with a big toolbox
+---
 
-- **`@`** inserts a file path. **`@@`** links another chat through a local snapshot. Neither pastes the contents into your prompt.
-- **Bash** folds repetitive output and keeps the original of shortened results on disk. Hard output limits still apply.
-- **Skills** load when you select them. **MCP** starts with a tool search and fetches matching schemas on demand. No MCP servers configured? The model gets just Bash.
+[Keyboard shortcuts](docs/guide.md#terminal) · [Sessions](docs/guide.md#sessions) · [Skills](docs/guide.md#skills) · [Plugins and MCP](docs/guide.md#plugins-and-mcp) · [Benchmarks](docs/benchmarks.md) · [Development](docs/guide.md#development)
 
-[Skills](docs/guide.md#skills) · [Git plugins and MCP](docs/guide.md#plugins-and-mcp) · [Data and limits](docs/guide.md#local-data-and-limits) · [Development](docs/guide.md#development)
+## License
+
+Copyright 2026 Daniil Antoshin. Licensed under the [Apache License 2.0](LICENSE).

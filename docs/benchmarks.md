@@ -1,3 +1,8 @@
+<!--
+Copyright 2026 Daniil Antoshin
+SPDX-License-Identifier: Apache-2.0
+-->
+
 # Toki benchmarks
 
 Three different measurements: tool result bytes, offline agent token estimates and a separate historical run with real provider counters. Only the last one measured actual cache reads.
