@@ -1,0 +1,10 @@
+default: work
+
+providers:
+  flant:
+    base_url: https://llm-api.flant.ru/v1
+    key_env: FLANT_API_KEY
+    discovery: true
+
+aliases:
+  work: flant/YOUR_MODEL_ID

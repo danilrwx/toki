@@ -1,0 +1,214 @@
+package skills
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/danilrwx/toki/internal/mcp"
+)
+
+func Plugins(root string) ([]string, error) {
+	entries, err := os.ReadDir(root)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+
+	var names []string
+
+	for _, entry := range entries {
+		if entry.IsDir() && namePattern.MatchString(entry.Name()) {
+			names = append(names, entry.Name())
+		}
+	}
+
+	return names, nil
+}
+
+func available(root string) (map[string]string, error) {
+	names, err := List(root)
+	if err != nil {
+		return nil, err
+	}
+
+	paths := map[string]string{}
+	for _, n := range names {
+		paths[n] = filepath.Join(root, n, "SKILL.md")
+	}
+
+	dir := filepath.Join(filepath.Dir(root), "plugins")
+
+	plugins, err := Plugins(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, plugin := range plugins {
+		base := filepath.Join(dir, plugin, "skills")
+
+		names, err := List(base)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, n := range names {
+			path := filepath.Join(base, n, "SKILL.md")
+
+			paths[plugin+":"+n] = path
+			if old, ok := paths[n]; !ok {
+				paths[n] = path
+			} else if old != filepath.Join(root, n, "SKILL.md") {
+				paths[n] = ""
+			}
+		}
+	}
+
+	return paths, nil
+}
+
+func Available(root string) ([]string, error) {
+	paths, err := available(root)
+	if err != nil {
+		return nil, err
+	}
+
+	for name, path := range paths {
+		_, short, qualified := strings.Cut(name, ":")
+		if path == "" || qualified && paths[short] == path {
+			delete(paths, name)
+		}
+	}
+
+	return slices.Sorted(maps.Keys(paths)), nil
+}
+
+func InstallPlugin(ctx context.Context, root, repo, name string, update bool) (string, error) {
+	if update {
+		meta, err := checked(root, name)
+		if err != nil {
+			return "", err
+		}
+
+		repo = meta.Source
+	}
+
+	repo, err := source(repo)
+	if err != nil {
+		return "", err
+	}
+
+	if name == "" {
+		name = strings.TrimSuffix(filepath.Base(repo), ".git")
+	}
+
+	if !namePattern.MatchString(name) {
+		return "", fmt.Errorf("invalid plugin name: %q", name)
+	}
+
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return "", err
+	}
+
+	dest := filepath.Join(root, name)
+	if !update {
+		if _, err := os.Lstat(dest); !os.IsNotExist(err) {
+			return "", fmt.Errorf("plugin destination not available: %s", name)
+		}
+	}
+
+	tmp, err := os.MkdirTemp(root, ".plugin-")
+	if err != nil {
+		return "", err
+	}
+
+	defer func() { _ = os.RemoveAll(tmp) }()
+
+	clone := filepath.Join(tmp, ".repo")
+
+	commit, err := checkout(ctx, repo, clone)
+	if err != nil {
+		return "", err
+	}
+
+	stage := filepath.Join(tmp, name)
+	if err := os.Mkdir(stage, 0o700); err != nil {
+		return "", err
+	}
+
+	servers, file, err := mcp.Plugin(clone)
+	if err != nil {
+		return "", err
+	}
+
+	if file != "" {
+		if err := os.Rename(filepath.Join(clone, file), filepath.Join(stage, file)); err != nil {
+			return "", err
+		}
+	}
+
+	src := filepath.Join(clone, "skills")
+	if _, err := os.Lstat(src); !os.IsNotExist(err) {
+		if err := directory(src); err != nil {
+			return "", err
+		}
+
+		if err := os.Rename(src, filepath.Join(stage, "skills")); err != nil {
+			return "", err
+		}
+	}
+
+	if err := record(stage, repo, commit); err != nil {
+		return "", err
+	}
+
+	names, err := List(filepath.Join(stage, "skills"))
+	if err != nil {
+		return "", err
+	}
+
+	if len(names)+len(servers) == 0 {
+		return "", fmt.Errorf("no skills or MCP servers found")
+	}
+
+	if _, err := mcp.WithPlugin(filepath.Dir(root), name, servers); err != nil {
+		return "", err
+	}
+
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+
+	if update {
+		_, err = replace(root, tmp, []string{name})
+	} else {
+		err = os.Rename(stage, dest)
+	}
+
+	return name, err
+}
+
+// SkillInfo returns the commit of the owning snapshot, also for plugin skills.
+func SkillInfo(root, name string) (Metadata, error) {
+	paths, err := available(root)
+	if err != nil {
+		return Metadata{}, err
+	}
+
+	path := paths[name]
+	if path == "" {
+		return Metadata{}, fmt.Errorf("unknown or ambiguous skill: %q", name)
+	}
+
+	base := filepath.Dir(filepath.Dir(path))
+	if base == root {
+		return Info(root, name)
+	}
+
+	plugin := filepath.Dir(base)
+
+	return Info(filepath.Dir(plugin), filepath.Base(plugin))
+}

@@ -1,0 +1,68 @@
+package agent
+
+import "time"
+
+// CacheSample describes one provider response, not the sum over a turn.
+type CacheSample struct {
+	At    time.Time `json:"at"`
+	Input int       `json:"input"`
+	Read  int       `json:"read"`
+}
+
+func (s CacheSample) Hit() float64 {
+	if s.Input <= 0 {
+		return 0
+	}
+
+	return float64(s.Read) / float64(s.Input)
+}
+
+func (s CacheSample) IdleWarning(now time.Time, after time.Duration) bool {
+	return after > 0 && s.Input >= 4000 && s.Read > 0 && !s.At.IsZero() && now.Sub(s.At) >= after
+}
+
+type CacheAlert struct{ Before, After CacheSample }
+
+// Use Pi Core's cold-drop threshold, plus any transition from reuse to zero
+// on a substantial prompt. The provider does not report why reuse changed.
+func (s CacheSample) dropFrom(prev CacheSample) bool {
+	if s.Input < 4000 || prev.Read <= 0 {
+		return false
+	}
+
+	if s.Read == 0 {
+		return true
+	}
+
+	return s.Hit() < 0.5 && prev.Hit()-s.Hit() >= 0.35-1e-12
+}
+
+// Called under usageMu. An unmeasured response breaks the comparison chain.
+func (a *Agent) observeCache(m message, u *Usage) {
+	prev := a.session.Cache
+	a.session.Cache = CacheSample{}
+
+	if m.cached == nil || m.promptTokens <= 0 {
+		return
+	}
+
+	a.session.Cache = CacheSample{At: time.Now(), Input: m.promptTokens, Read: *m.cached}
+	if a.session.Cache.dropFrom(prev) {
+		a.alerts = append(a.alerts, CacheAlert{prev, a.session.Cache})
+		if a.session.Cache.Read == 0 {
+			u.Misses++
+		} else {
+			u.Drops++
+		}
+	}
+}
+
+func (a *Agent) CacheAlerts() []CacheAlert {
+	a.usageMu.Lock()
+	defer a.usageMu.Unlock()
+
+	events := a.alerts
+	a.alerts = nil
+
+	return events
+}

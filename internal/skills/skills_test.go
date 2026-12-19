@@ -1,0 +1,260 @@
+package skills
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func repository(t *testing.T, unsafe bool) string {
+	t.Helper()
+
+	repo := t.TempDir()
+	for _, name := range []string{"first", "second"} {
+		dir := filepath.Join(repo, "skills", name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, file := range []string{"SKILL.md", "helper.sh"} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte("instructions for "+name), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	if unsafe {
+		if err := os.Symlink("/etc/passwd", filepath.Join(repo, "skills", "second", "link")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, args := range [][]string{{"init", "-q"}, {"add", "skills"}, {"-c", "user.email=test@example.org", "-c", "user.name=test", "commit", "-qm", "fixture"}} {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = repo
+
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null")
+		if data, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, data)
+		}
+	}
+
+	return repo
+}
+
+func TestInstall(t *testing.T) {
+	repo := repository(t, false)
+
+	root := t.TempDir()
+	if _, err := Install(t.Context(), root, "git:"+repo, []string{"first"}); err != nil {
+		t.Fatal(err)
+	}
+
+	names, err := List(root)
+	if err != nil || !slices.Equal(names, []string{"first"}) {
+		t.Fatal(names, err)
+	}
+
+	if _, err := os.Stat(filepath.Join(root, "first", "helper.sh")); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Install(t.Context(), root, repo, nil); err == nil {
+		t.Fatal("overwrote existing skill")
+	}
+
+	names, err = Install(t.Context(), t.TempDir(), repo, nil)
+	if err != nil || !slices.Equal(names, []string{"first", "second"}) {
+		t.Fatal(names, err)
+	}
+
+	text, err := Instructions(root, []string{"first"})
+	if err != nil || !strings.Contains(text, "instructions for first") {
+		t.Fatal(text, err)
+	}
+
+	if _, err := Instructions(root, []string{"../first"}); err == nil {
+		t.Fatal("accepted traversal")
+	}
+}
+
+func TestUnsafeSkill(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Install(t.Context(), root, repository(t, true), nil); err == nil {
+		t.Fatal("accepted symlink")
+	}
+
+	files, err := os.ReadDir(root)
+	if err != nil || len(files) != 0 {
+		t.Fatal(files, err)
+	}
+}
+
+func TestLifecycle(t *testing.T) {
+	repo, root := repository(t, false), t.TempDir()
+	if _, err := Install(t.Context(), root, repo, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	before, err := Info(root, "first")
+	if err != nil || before.Source != repo || before.Commit == "" {
+		t.Fatal(before, err)
+	}
+
+	for _, name := range []string{"first", "second"} {
+		if err := os.WriteFile(filepath.Join(repo, "skills", name, "SKILL.md"), []byte("new "+name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cmd := exec.CommandContext(t.Context(), "git", "-C", repo, "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-qam", "update")
+
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Update(t.Context(), root, []string{"first"}); err != nil {
+		t.Fatal(err)
+	}
+
+	after, err := Info(root, "first")
+	if err != nil || after.Commit == before.Commit {
+		t.Fatal(after, err)
+	}
+
+	text, err := Instructions(root, []string{"first", "second"})
+	if err != nil || !strings.Contains(text, "new first") || !strings.Contains(text, "instructions for second") {
+		t.Fatal(text, err)
+	}
+
+	if _, err := Update(t.Context(), root, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := Info(root, "second")
+	if err != nil || second.Commit != after.Commit {
+		t.Fatal(second, err)
+	}
+
+	if _, err := Remove(root, []string{"first"}); err != nil {
+		t.Fatal(err)
+	}
+
+	names, err := List(root)
+	if err != nil || !slices.Equal(names, []string{"second"}) {
+		t.Fatal(names, err)
+	}
+}
+
+func TestProtectLocalChanges(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Install(t.Context(), root, repository(t, false), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	helper := filepath.Join(root, "second", "helper.sh")
+	if err := os.WriteFile(helper, []byte("local"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Update(t.Context(), root, nil); err == nil {
+		t.Fatal("overwrote changes")
+	}
+
+	if _, err := Remove(root, []string{"first", "second"}); err == nil {
+		t.Fatal("removed changes")
+	}
+
+	if _, err := Info(root, "first"); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(helper)
+	if err != nil || string(data) != "local" {
+		t.Fatal(string(data), err)
+	}
+
+	if _, err := Remove(root, []string{"../first"}); err == nil {
+		t.Fatal("accepted traversal")
+	}
+}
+
+func TestSources(t *testing.T) {
+	for _, repo := range []string{"https://user:pass@example.org/repo", "https://example.org/repo?token=x", "ssh://user:pass@example.org/repo"} {
+		if _, err := source(repo); err == nil {
+			t.Fatal("accepted credentials")
+		}
+	}
+}
+
+func TestPluginLifecycle(t *testing.T) {
+	repo, home := repository(t, false), t.TempDir()
+	plugins := filepath.Join(home, "plugins")
+	skills := filepath.Join(home, "skills")
+	commit := func(manifest string) {
+		t.Helper()
+
+		if err := os.WriteFile(filepath.Join(repo, ".mcp.json"), []byte(manifest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, args := range [][]string{{"add", ".mcp.json"}, {"-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-qm", "fixture"}} {
+			cmd := exec.CommandContext(t.Context(), "git", args...)
+			cmd.Dir = repo
+
+			cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null")
+			if err := cmd.Run(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	commit(`{"mcpServers":{"loop":{"url":"https://loop.example/mcp"}}}`)
+
+	if _, err := InstallPlugin(t.Context(), plugins, repo, "shared", false); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := InstallPlugin(t.Context(), plugins, repo, "duplicate", false); err == nil {
+		t.Fatal("accepted duplicate MCP server")
+	}
+
+	if list, err := Available(skills); err != nil || !slices.Equal(list, []string{"first", "second"}) {
+		t.Fatal(list, err)
+	}
+
+	if text, err := Instructions(skills, []string{"shared:first"}); err != nil || !strings.Contains(text, "instructions for first") {
+		t.Fatal(text, err)
+	}
+
+	commit(`{"mcpServers":{"bad":{"url":"file:///tmp"}}}`)
+
+	if _, err := InstallPlugin(t.Context(), plugins, "", "shared", true); err == nil {
+		t.Fatal("invalid update")
+	}
+
+	if _, err := checked(plugins, "shared"); err != nil {
+		t.Fatal(err)
+	}
+
+	commit(`{"mcpServers":{"outline":{"url":"https://example.test/mcp"}}}`)
+
+	if _, err := InstallPlugin(t.Context(), plugins, "", "shared", true); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Remove(plugins, []string{"shared"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if list, err := Available(skills); err != nil || len(list) != 0 {
+		t.Fatal(list, err)
+	}
+
+	if _, err := InstallPlugin(t.Context(), plugins, repository(t, true), "unsafe", false); err == nil {
+		t.Fatal("accepted symlink")
+	}
+}

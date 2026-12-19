@@ -1,0 +1,150 @@
+package agent
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestBranchHistoryAndUsage(t *testing.T) {
+	home := t.TempDir()
+	t.Chdir(home)
+
+	s, err := OpenSession(home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	m := Model{ID: "a", URL: "https://example.test"}
+
+	a, err := s.Start(m, "main", io.Discard, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a.SetEffort("high")
+
+	cached := 80
+	rate := 0.5
+	a.model.Prices = &Prices{Input: 1, Output: 2, Cached: &rate}
+	a.record(message{promptTokens: 100, completionTokens: 20, measured: true, cached: &cached})
+
+	s.Messages = append(s.Messages, message{Role: "user", Content: "before"}, message{Role: "assistant", Content: "answer", promptTokens: 100})
+	if err := s.save(); err != nil {
+		t.Fatal(err)
+	}
+
+	if !s.Total.CostKnown || s.Total.Cost != 0.0001 || s.Total.Cached != 80 {
+		t.Fatal(s.Total)
+	}
+
+	original := filepath.Join(a.outputDir, "123.log")
+	if err := os.WriteFile(original, []byte("raw"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	next, b, err := a.Branch(true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+
+	if next.Total.Requests != 0 || next.PromptTokens != 100 || b.model.Reasoning != "high" {
+		t.Fatal("bad branch")
+	}
+
+	b.session.Messages[1].Content = "changed"
+	if s.Messages[1].Content != "before" {
+		t.Fatal("shared history")
+	}
+
+	if err := os.Remove(original); err != nil {
+		t.Fatal(err)
+	}
+
+	if data, err := os.ReadFile(filepath.Join(b.outputDir, "123.log")); err != nil || string(data) != "raw" {
+		t.Fatal(err)
+	}
+
+	next.Close()
+
+	restored, err := OpenSession(home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+
+	if restored.Parent != filepath.Base(s.dir) || restored.dir != next.dir || restored.Effort == nil || *restored.Effort != "high" {
+		t.Fatal("latest not fork")
+	}
+
+	list, err := restored.List()
+	if err != nil || len(list) != 2 || list[0].Title != "before" || list[0].Prompts()[0] != "before" {
+		t.Fatal(list, err)
+	}
+}
+
+func TestEditAndReference(t *testing.T) {
+	home := t.TempDir()
+	t.Chdir(home)
+
+	s, err := OpenSession(home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	m := Model{ID: "a", URL: "https://example.test"}
+
+	a, err := s.Start(m, "main", io.Discard, "private skill")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s.Messages = append(s.Messages, message{Role: "user", Content: "before"}, message{Role: "assistant", Content: "answer"}, message{Role: "user", Content: "old"}, message{Role: "assistant", Content: "last"})
+	if err := s.save(); err != nil {
+		t.Fatal(err)
+	}
+
+	branch, b, err := a.EditBranch(3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer branch.Close()
+
+	if branch.Parent != s.ID() || branch.Saved() || len(b.session.Messages) != 3 || len(s.Messages) != 5 || b.session.Messages[2].Content != "answer" {
+		t.Fatal("bad branch")
+	}
+
+	if _, _, err := a.EditBranch(2); err == nil {
+		t.Fatal("accepted assistant")
+	}
+
+	other, target, err := a.Branch(false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+
+	ref, err := other.Reference(s.ID())
+	if err != nil || !strings.Contains(ref, "$TOKI_OUTPUT/") || strings.Contains(ref, "answer") {
+		t.Fatal(ref, err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(target.outputDir, s.ID()+".log"))
+	if err != nil || !strings.Contains(string(data), "answer") || strings.Contains(string(data), "private skill") {
+		t.Fatal(err, string(data))
+	}
+
+	other.Endpoint = "another"
+	if _, err := other.Reference(s.ID()); err == nil {
+		t.Fatal("other endpoint")
+	}
+
+	if _, err := other.Reference("chat-../secret"); err == nil {
+		t.Fatal("invalid id")
+	}
+}

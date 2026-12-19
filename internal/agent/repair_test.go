@@ -1,0 +1,61 @@
+package agent
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+func TestRepairArguments(t *testing.T) {
+	t.Setenv("TEST_KEY", "fake")
+
+	for _, fail := range []bool{false, true} {
+		var count atomic.Int32
+
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Messages []message `json:"messages"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+				return
+			}
+
+			step := count.Add(1)
+			if step == 3 && !strings.Contains(req.Messages[len(req.Messages)-1].Content, "rejected") {
+				t.Error("missing correction")
+			}
+
+			if step == 4 {
+				_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"done"}}]}`))
+				return
+			}
+
+			if step == 2 || step == 3 && fail {
+				_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"b","type":"function","function":{"name":"bash","arguments":"{\"command\":\"echo skipped\"}"}},{"id":"c","type":"function","function":{"name":"bash","arguments":"{}"}}]}}]}`))
+				return
+			}
+
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"bash","arguments":"{\"command\":\"echo ok\"}"}}]}}]}`))
+		}))
+
+		var log strings.Builder
+
+		a := New(Model{ID: "test", URL: server.URL, KeyEnv: "TEST_KEY"}, &log, "")
+		answer, err := a.Turn(t.Context(), "test")
+
+		server.Close()
+
+		if fail {
+			if !errors.Is(err, errArguments) || count.Load() != 3 || len(a.session.Messages) != 5 || a.session.Messages[3].Role != "tool" || log.String() != "$ \"echo ok\"\n" {
+				t.Fatal(err, log.String())
+			}
+		} else if err != nil || answer != "done" || len(a.session.Messages) != 7 || log.String() != strings.Repeat("$ \"echo ok\"\n", 2) {
+			t.Fatal(err, answer, log.String())
+		}
+	}
+}

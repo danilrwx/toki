@@ -1,0 +1,232 @@
+package agent
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+func (s *Session) HasTurns() bool { return len(s.Messages) > 1 }
+
+// session.json is the commit pointer. Ignore any uncommitted tail left by a
+// crash between writing the journal and replacing the metadata. Legacy inline
+// messages are migrated at the next successful checkpoint.
+func (s *Session) loadMeta() error {
+	data, err := os.ReadFile(filepath.Join(s.dir, "session.json"))
+	if err != nil {
+		return err
+	}
+
+	if err = json.Unmarshal(data, s); err != nil {
+		return err
+	}
+
+	if s.Offset < 0 || (s.Offset > 0 && len(s.Messages) > 0) {
+		return errors.New("invalid journal offset")
+	}
+
+	return nil
+}
+
+// Read only committed messages. Menu lookups may stop at the first prompt.
+func (s *Session) scan(visit func(message) bool) error {
+	if s.Offset == 0 {
+		for _, m := range s.Messages {
+			if !visit(m) {
+				break
+			}
+		}
+
+		return nil
+	}
+
+	f, err := os.Open(filepath.Join(s.dir, "messages.jsonl"))
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = f.Close() }()
+
+	r := &io.LimitedReader{R: f, N: s.Offset}
+	dec := json.NewDecoder(r)
+
+	for {
+		var m message
+
+		err := dec.Decode(&m)
+		if err == io.EOF {
+			break
+		}
+
+		if err != nil {
+			return err
+		}
+
+		if !visit(m) {
+			return nil
+		}
+	}
+
+	if r.N != 0 {
+		return io.ErrUnexpectedEOF
+	}
+
+	return nil
+}
+
+func (s *Session) load() error {
+	if err := s.loadMeta(); err != nil {
+		return err
+	}
+
+	if s.Offset > 0 {
+		err := s.scan(func(m message) bool { s.Messages = append(s.Messages, m); return true })
+		if err != nil {
+			return err
+		}
+
+		s.stored = len(s.Messages)
+	}
+
+	if s.Running {
+		s.interrupt()
+	}
+
+	return nil
+}
+
+// Never replay a tool. An intent without a result has an unknown outcome;
+// subsequent calls in the same batch were never started.
+func (s *Session) interrupt() {
+	n := len(s.Messages)
+	for n > 0 && s.Messages[n-1].Role == "tool" {
+		n--
+	}
+
+	if n > 0 {
+		for i, c := range s.Messages[n-1].Calls {
+			if i < len(s.Messages)-n {
+				continue
+			}
+
+			text := "Skipped: turn interrupted before execution."
+			if c.ID == s.Active {
+				text = "Outcome unknown: interrupted during execution. Verify effects before any retry."
+			}
+
+			s.Messages = append(s.Messages, message{Role: "tool", CallID: c.ID, Content: text})
+		}
+	}
+
+	s.Messages = append(s.Messages, message{Role: "assistant", Content: "[Turn interrupted. Check prior actions before continuing.]"})
+	s.Running = false
+	s.Active = ""
+}
+
+func (s *Session) checkpoint(active string) error {
+	s.Running = true
+	s.Active = active
+
+	return s.save()
+}
+
+func promptTitle(text string) string {
+	// Keep metadata small even for pasted files.
+	for i := range text {
+		if i >= 512 {
+			text = text[:i] + "…"
+			break
+		}
+	}
+
+	return strings.Join(strings.Fields(text), " ")
+}
+
+func (s *Session) readTitle() error {
+	return s.scan(func(m message) bool {
+		if m.Role != "user" {
+			return true
+		}
+
+		s.Title = promptTitle(m.Content)
+
+		return false
+	})
+}
+
+func (s *Session) save() error {
+	if s.dir == "" {
+		return nil
+	}
+
+	if s.lock == nil {
+		return errors.New("session not locked")
+	}
+
+	if s.Title == "" {
+		for _, m := range s.Messages {
+			if m.Role == "user" {
+				s.Title = promptTitle(m.Content)
+				break
+			}
+		}
+	}
+
+	meta := *s
+
+	meta.Messages = nil
+	if len(s.Messages) > s.stored {
+		offset, err := s.appendJournal()
+		if err != nil {
+			return err
+		}
+
+		meta.Offset = offset
+	}
+
+	data, err := json.Marshal(&meta)
+	if err != nil {
+		return err
+	}
+
+	if err = writePrivate(s.dir, "session.json", data); err != nil {
+		return err
+	}
+
+	s.Offset = meta.Offset
+	s.stored = len(s.Messages)
+
+	return writePrivate(filepath.Dir(s.dir), "latest", []byte(s.ID()))
+}
+
+func (s *Session) appendJournal() (int64, error) {
+	f, err := os.OpenFile(filepath.Join(s.dir, "messages.jsonl"), os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = f.Close() }()
+
+	if err = f.Truncate(s.Offset); err != nil {
+		return 0, err
+	}
+
+	if _, err = f.Seek(s.Offset, io.SeekStart); err != nil {
+		return 0, err
+	}
+
+	enc := json.NewEncoder(f)
+	for _, msg := range s.Messages[s.stored:] {
+		if err = enc.Encode(msg); err != nil {
+			return 0, err
+		}
+	}
+
+	if err = f.Sync(); err != nil {
+		return 0, err
+	}
+
+	return f.Seek(0, io.SeekCurrent)
+}

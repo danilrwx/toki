@@ -1,0 +1,188 @@
+// Package auth stores Toki credentials separately from prompts and configuration.
+package auth
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+)
+
+const OpenAI = "https://api.openai.com/v1"
+
+type credential struct {
+	Access  string `json:"access"`
+	Refresh string `json:"refresh,omitempty"`
+	Client  string `json:"client,omitempty"`
+	Expires int64  `json:"expires,omitempty"`
+}
+
+// Bind keys to both the named profile and its exact API prefix. Never send a
+// saved key to a new host after a configuration change.
+type Profile struct {
+	Name, Base, Env string
+	ChatGPT         bool
+}
+
+func (p Profile) path() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+
+	id := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%t", p.Name, p.Base, p.Env, p.ChatGPT))
+
+	return filepath.Join(home, ".config", "toki", "auth", fmt.Sprintf("%x.json", id)), nil
+}
+
+func read(path string) (credential, error) {
+	var c credential
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return c, err
+	}
+
+	if json.Unmarshal(data, &c) != nil || c.Access == "" {
+		return c, errors.New("invalid saved credential; log in again")
+	}
+
+	return c, nil
+}
+
+func save(path string, v any) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".auth-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+
+	if err := errors.Join(json.NewEncoder(f).Encode(v), f.Close()); err != nil {
+		return err
+	}
+
+	return os.Rename(f.Name(), path)
+}
+
+// Serialize refresh-token rotation and logout across terminal sessions.
+func (p Profile) locked(fn func(string) error) error {
+	path, err := p.path()
+	if err != nil {
+		return err
+	}
+
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+
+	f, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = f.Close() }()
+
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+
+	return fn(path)
+}
+
+func (p Profile) Logout() error {
+	return p.locked(func(path string) error {
+		err := os.Remove(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+
+		return err
+	})
+}
+
+func (p Profile) SaveKey(key string) error {
+	if p.ChatGPT || key == "" {
+		return errors.New("expected a non-empty API key")
+	}
+
+	return p.locked(func(path string) error { return save(path, credential{Access: key}) })
+}
+
+func (p Profile) Token(ctx context.Context) (string, error) {
+	return p.token(ctx, tokenURL)
+}
+
+func (p Profile) token(ctx context.Context, endpoint string) (string, error) {
+	if !p.ChatGPT {
+		if key := os.Getenv(p.Env); key != "" || p.Name == "" {
+			return key, nil
+		}
+	} else if p.Base != OpenAI {
+		return "", errors.New("ChatGPT requires the OpenAI API endpoint")
+	}
+
+	path, err := p.path()
+	if err != nil {
+		return "", err
+	}
+
+	c, err := read(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+
+	if err != nil {
+		return "", err
+	}
+
+	if !p.ChatGPT || time.Now().Add(3*time.Minute).Unix() < c.Expires {
+		return c.Access, nil
+	}
+
+	err = p.locked(func(path string) error {
+		current, err := read(path)
+		if err != nil {
+			return err
+		}
+
+		if current.Expires > time.Now().Add(3*time.Minute).Unix() {
+			c = current
+			return nil
+		}
+
+		if current.Client == "" || current.Refresh == "" {
+			return errors.New("incomplete ChatGPT credentials; log in again")
+		}
+
+		c, err = exchange(ctx, endpoint, url.Values{"grant_type": {"refresh_token"}, "client_id": {current.Client}, "refresh_token": {current.Refresh}})
+		if err != nil {
+			return err
+		}
+
+		return save(path, c)
+	})
+	if err != nil {
+		return "", err
+	}
+
+	return c.Access, nil
+}
+
+// Saved is a local presence check, not a token refresh or entitlement check.
+func (p Profile) Saved() bool {
+	path, err := p.path()
+	if err != nil {
+		return false
+	}
+
+	info, err := os.Lstat(path)
+
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}

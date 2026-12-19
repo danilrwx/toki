@@ -1,0 +1,174 @@
+// Package skills installs named skills from a trusted Git snapshot.
+package skills
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+var namePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
+
+func List(root string) ([]string, error) {
+	entries, err := os.ReadDir(root)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+
+	var names []string
+
+	for _, entry := range entries {
+		if !entry.IsDir() || !namePattern.MatchString(entry.Name()) {
+			continue
+		}
+
+		file, err := os.Lstat(filepath.Join(root, entry.Name(), "SKILL.md"))
+		if err == nil && file.Mode().IsRegular() {
+			names = append(names, entry.Name())
+		}
+	}
+
+	return names, nil
+}
+
+func Install(ctx context.Context, root, repo string, names []string) ([]string, error) {
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, err
+	}
+
+	tmp, err := os.MkdirTemp(root, ".install-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+
+	repo, err = source(repo)
+	if err != nil {
+		return nil, err
+	}
+
+	clone := filepath.Join(tmp, "repo")
+
+	commit, err := checkout(ctx, repo, clone)
+	if err != nil {
+		return nil, err
+	}
+
+	src := filepath.Join(clone, "skills")
+	if err := directory(src); err != nil {
+		return nil, err
+	}
+
+	if len(names) == 0 {
+		names, err = List(src)
+		if err != nil {
+			return nil, err
+		}
+
+		if len(names) == 0 {
+			return nil, fmt.Errorf("no skills/*/SKILL.md found")
+		}
+	}
+
+	stage := filepath.Join(tmp, "stage")
+	if err := os.Mkdir(stage, 0o700); err != nil {
+		return nil, err
+	}
+
+	for _, name := range names {
+		if !namePattern.MatchString(name) {
+			return nil, fmt.Errorf("invalid skill name: %q", name)
+		}
+
+		if _, err := os.Lstat(filepath.Join(root, name)); !os.IsNotExist(err) {
+			return nil, fmt.Errorf("skill destination not available: %s", name)
+		}
+
+		dir := filepath.Join(src, name)
+		if err := directory(dir); err != nil {
+			return nil, err
+		}
+
+		if err := record(dir, repo, commit); err != nil {
+			return nil, err
+		}
+
+		if info, err := os.Stat(filepath.Join(dir, "SKILL.md")); err != nil || !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("missing SKILL.md: %s", name)
+		}
+
+		if err := os.Rename(dir, filepath.Join(stage, name)); err != nil {
+			return nil, err
+		}
+	}
+
+	for i, name := range names {
+		if err := os.Rename(filepath.Join(stage, name), filepath.Join(root, name)); err != nil {
+			return names[:i], err
+		}
+	}
+
+	return names, nil
+}
+
+func directory(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+
+	if !info.IsDir() {
+		return fmt.Errorf("not a directory: %s", path)
+	}
+
+	return nil
+}
+
+func Instructions(root string, names []string) (string, error) {
+	if len(names) == 0 {
+		return "", nil
+	}
+
+	paths, err := available(root)
+	if err != nil {
+		return "", err
+	}
+
+	var b strings.Builder
+
+	for _, name := range names {
+		path := paths[name]
+		if path == "" {
+			return "", fmt.Errorf("unknown or ambiguous skill: %q", name)
+		}
+
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+
+		fmt.Fprintf(&b, "\n\nSkill %s (%s; resolve relative paths from its directory):\n%s", name, path, data)
+	}
+
+	return b.String(), nil
+}
+
+func checkout(ctx context.Context, repo, clone string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", "-c", "core.hooksPath=/dev/null", "clone", "--quiet", "--no-local", "--depth=1", "--", repo, clone)
+
+	cmd.Env = append(os.Environ(), "GIT_ALLOW_PROTOCOL=file:https:ssh", "GIT_TERMINAL_PROMPT=0")
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git clone: %w (check repository and credentials)", err)
+	}
+
+	rev, err := exec.CommandContext(ctx, "git", "-C", clone, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return "", err
+	}
+
+	return strings.TrimSpace(string(rev)), nil
+}

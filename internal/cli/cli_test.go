@@ -1,0 +1,358 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/danilrwx/toki/internal/agent"
+)
+
+func TestPrint(t *testing.T) {
+	for _, mode := range []string{"bash", "limit", "invalid", "http", "truncated"} {
+		t.Run(mode, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("TEST_KEY", "fixture")
+
+			dir := filepath.Join(home, ".config", "toki")
+			for _, name := range []string{"chosen", "unused"} {
+				path := filepath.Join(dir, "skills", name)
+				if err := os.MkdirAll(path, 0o700); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := os.WriteFile(filepath.Join(path, "SKILL.md"), []byte(name+" instructions"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Model    string
+					Messages []struct {
+						Role, Content string
+						ID            string `json:"tool_call_id"`
+					}
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					return
+				}
+
+				if mode == "http" {
+					w.WriteHeader(401)
+					return
+				}
+
+				if r.Header.Get("Authorization") != "Bearer fixture" || req.Model != "mock" || len(req.Messages) < 2 {
+					t.Error("bad request")
+					return
+				}
+
+				system := req.Messages[0].Content
+				if !strings.Contains(system, "chosen instructions") || strings.Contains(system, "unused instructions") || !strings.Contains(req.Messages[1].Content, "sample") {
+					t.Error("bad context")
+				}
+
+				last := req.Messages[len(req.Messages)-1]
+				if last.Role == "tool" {
+					if last.ID != "a" || mode == "bash" && last.Content != "exit 0\n42\n" || mode == "limit" && !strings.Contains(last.Content, "output limited") {
+						t.Errorf("bad tool response %.60q", last.Content)
+					}
+
+					fmt.Fprintln(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"done"}}]}`)
+
+					return
+				}
+
+				reason, name, command := "tool_calls", "bash", `test -z "$TEST_KEY" && echo 42`
+
+				switch mode {
+				case "invalid":
+					name = "unknown"
+				case "limit":
+					command = "yes hi"
+				case "truncated":
+					reason = "length"
+				}
+
+				args, err := json.Marshal(map[string]string{"command": command})
+				if err != nil {
+					t.Error(err)
+					return
+				}
+
+				fmt.Fprintf(w, `{"choices":[{"finish_reason":%q,"message":{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":%q,"arguments":%q}}]}}]}`, reason, name, args)
+			}))
+			defer server.Close()
+
+			cfg := fmt.Sprintf(`{"models":{"work":{"url":%q,"key_env":"TEST_KEY","id":"mock"}}}`, server.URL)
+			if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(cfg), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			input, err := os.CreateTemp(home, "stdin")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			defer func() { _ = input.Close() }()
+
+			if _, err := input.WriteAt([]byte("sample"), 0); err != nil {
+				t.Fatal(err)
+			}
+
+			var out, log bytes.Buffer
+
+			err = Run(t.Context(), []string{"-p", "--model", "work", "--skill", "chosen", "inspect"}, "dev", input, &out, &log)
+			if mode == "bash" || mode == "limit" {
+				if err != nil || out.String() != "done\n" || !strings.HasPrefix(log.String(), "$ ") {
+					t.Fatal(err, out.String(), log.String())
+				}
+			} else if err == nil || out.Len() != 0 || log.Len() != 0 {
+				t.Fatal("failed request executed a tool or returned success")
+			}
+		})
+	}
+}
+
+func TestFirstRun(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("FLANT_API_KEY", "not-for-disk")
+
+	path := filepath.Join(home, ".config", "toki", "config.yaml")
+
+	in, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = in.Close() }()
+
+	var out, log bytes.Buffer
+	if err := Run(t.Context(), []string{"--help"}, "dev", in, &out, &log); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("help created a config")
+	}
+
+	out.Reset()
+
+	for _, args := range [][]string{{"-p", "hello"}, {"--config", filepath.Join(home, "other", "config.yaml"), "-p", "hello"}} {
+		if len(args) > 2 {
+			path = args[1]
+		}
+
+		err := Run(t.Context(), args, "dev", in, &out, &log)
+		if err == nil || !strings.Contains(err.Error(), "created "+path) || out.Len() != 0 {
+			t.Fatal(err, out.String())
+		}
+
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatal(info, err)
+		}
+
+		data, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(data, exampleConfig) || bytes.Contains(data, []byte("not-for-disk")) {
+			t.Fatal("bad template", err)
+		}
+
+		if _, _, err := loadModel(path, ""); err == nil || !strings.Contains(err.Error(), "YOUR_MODEL_ID") {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(path, []byte("invalid"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, _, err := loadModel(path, ""); err == nil {
+			t.Fatal("accepted invalid config")
+		}
+
+		data, err = os.ReadFile(path)
+		if err != nil || string(data) != "invalid" {
+			t.Fatal("existing config changed")
+		}
+	}
+}
+
+func TestResume(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("TEST_KEY", "fixture-secret")
+	t.Chdir(home)
+
+	in, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = in.Close() }()
+
+	var out, log bytes.Buffer
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Messages []struct{ Role, Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+
+		m := req.Messages
+		switch m[len(m)-1].Content {
+		case "first":
+			fmt.Fprintln(w, `{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"bash","arguments":"{\"command\":\"echo run >> count; for i in {1..100}; do echo line long enough; done\"}"}}]}}]}`)
+			return
+		case "failure":
+			w.WriteHeader(500)
+			return
+		case "next":
+			if len(m) != 6 || m[1].Content != "first" || m[3].Role != "tool" || !strings.Contains(m[3].Content, "$TOKI_OUTPUT/") || m[4].Content != "answer" {
+				t.Errorf("missing history: %v", m)
+			}
+		case "again":
+			if len(m) != 8 || m[5].Content != "next" {
+				t.Error("continuation not saved")
+			}
+		case "new":
+			if len(m) != 2 {
+				t.Error("new chat reused history")
+			}
+		case "latest":
+			if len(m) != 4 || m[1].Content != "new" {
+				t.Error("wrong session")
+			}
+		}
+
+		fmt.Fprintln(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"answer"}}]}`)
+	}))
+	defer server.Close()
+
+	cfg := fmt.Sprintf(`{"models":{"work":{"url":%q,"key_env":"TEST_KEY","id":"mock"},"other":{"url":%q,"key_env":"TEST_KEY","id":"mock"}}}`, server.URL, server.URL+"/other")
+
+	config := filepath.Join(home, "config.json")
+	if err := os.WriteFile(config, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(args ...string) error {
+		out.Reset()
+		log.Reset()
+
+		return Run(t.Context(), append([]string{"--config", config}, args...), "dev", in, &out, &log)
+	}
+	if err := run("-p", "--model", "work", "first"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := run("-r"); err != nil || !strings.Contains(log.String(), "first\nanswer") || out.Len() != 0 {
+		t.Fatal(err, log.String())
+	}
+
+	first, err := agent.OpenSession(home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	firstID := first.ID()
+	first.Close()
+
+	if err := run("-r", "--model", "other", "-p", "wrong"); err == nil {
+		t.Fatal("sent to different endpoint")
+	}
+
+	if err := run("-r", "-p", "failure"); err == nil {
+		t.Fatal("expected failure")
+	}
+
+	for _, args := range [][]string{{"-r", "-p", "next"}, {"--continue", "-p", "again"}, {"--model", "work", "-p", "new"}, {"-c", "-p", "latest"}} {
+		if err := run(args...); err != nil || out.String() != "answer\n" {
+			t.Fatal(err, out.String())
+		}
+	}
+
+	if err := run("--session", firstID); err != nil || !strings.Contains(log.String(), "again\nanswer") || !strings.Contains(log.String(), " --session "+firstID+" --config ") {
+		t.Fatal(err, log.String())
+	}
+
+	if err := run("--session", "../"+firstID); err == nil {
+		t.Fatal("accepted path")
+	}
+
+	if err := run("--session", firstID, "-r"); err == nil {
+		t.Fatal("ambiguous selection")
+	}
+
+	if data, err := os.ReadFile("count"); err != nil || string(data) != "run\n" {
+		t.Fatal("command replayed", err)
+	}
+
+	paths, err := filepath.Glob(filepath.Join(home, ".local/share/toki/sessions/*/*/session.json"))
+	if err != nil || len(paths) != 2 {
+		t.Fatal(paths, err)
+	}
+
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil || bytes.Contains(data, []byte("fixture-secret")) {
+			t.Fatal("credential in session", err)
+		}
+
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatal(info, err)
+		}
+	}
+
+	t.Chdir(t.TempDir())
+
+	if err := run("--resume", "-p", "next"); err == nil || !strings.Contains(err.Error(), "no saved session") {
+		t.Fatal(err)
+	}
+}
+
+func TestYAMLConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+
+	data := strings.Replace(string(exampleConfig), "YOUR_MODEL_ID", "fixture # comment", 1)
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	model, alias, err := loadModel(path, "")
+	if err != nil || alias != "work" || model.ID != "fixture" || model.KeyEnv != "FLANT_API_KEY" || model.URL == "" {
+		t.Fatal(model, alias, err)
+	}
+
+	for _, extra := range []string{"unknown: true\n", "---\ndefault: other\n", "default: other\n"} {
+		if err := os.WriteFile(path, []byte(data+extra), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, _, err := loadModel(path, ""); err == nil {
+			t.Fatal("accepted", extra)
+		}
+	}
+}
+
+func loadModel(path, alias string) (agent.Model, string, error) {
+	cfg, err := readConfig(path)
+	if err != nil {
+		return agent.Model{}, "", err
+	}
+
+	return cfg.selectModel(alias)
+}
