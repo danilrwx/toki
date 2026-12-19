@@ -1,7 +1,7 @@
 <h1 align="center">Toki</h1>
 
-<p align="center"><strong>A coding agent that fits in a shell pipeline.</strong></p>
-<p align="center">One Go binary · Bash by default · 23 provider presets · Local sessions</p>
+<p align="center"><strong>A coding agent that respects your tokens.</strong></p>
+<p align="center">One agent. One binary. No unnecessary context.</p>
 
 <p align="center">
   <img src="docs/toki-readme.gif" width="900" alt="Toki running in the terminal, showing Bash activity and token usage">
@@ -11,21 +11,37 @@
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#take-the-wheel">Controls</a> ·
+  <a href="#gallery">Gallery</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
   <a href="#count-what-you-send">Token usage</a> ·
   <a href="docs/providers.md#built-in-connections">Providers</a> ·
   <a href="docs/guide.md">Field guide</a>
 </p>
 
-```sh
-git diff --staged | tk -p 'What could break in production?'
-```
+## Why Toki?
 
-Found something worth fixing? Run **`tk -r`** in the same directory. The review is already in the chat. Ask Toki to write a failing test, watch it run, then steer the fix without pasting the diff again.
+You run a test suite, change one line, and run it again. The model needs to know **what changed**. It rarely needs another copy of the same thousand lines.
 
-In print mode, the answer goes to **stdout** and commands go to **stderr**. Pipe the answer into another tool or save it as Markdown.
+- **Send less, keep the evidence.** Toki folds repetitive Bash output and saves the original locally for inspection. Run the same command again and it still executes. If a large, successful result is byte-for-byte identical, the model gets a short note instead of another copy. Earlier messages stay in place so the provider can reuse the prompt prefix.
+- **See what each turn costs in tokens.** `↑324/2.3K ↓156` means 324 uncached input tokens out of 2.3K input, plus 156 output. That’s about **2.5K total** and **480 without cache reads**, including intermediate tool requests. A cache hit reduces the second number, not the first.
+- **Keep control of the work.** Inspect the exact commands, redirect a running task, or branch from an earlier message. Sessions stay on disk. Resume with `tk -r` instead of explaining the problem again.
 
 > [!WARNING]
 > Toki runs Bash and MCP tools **without confirmation or a sandbox**, even with `-p`. Use an isolated workspace. Your model provider receives prompts, selected skills and tool results. Sessions are saved locally, including piped input.
+
+## Benchmarks
+
+We replayed **16 tasks** through the real Toki, stock Pi and Codex CLIs. A local mock issued the same shell commands to each agent, including a migration across eight modules and a 4,160-record data merge. Each agent made 147 requests.
+
+| Agent | Estimated total tokens | Excluding simulated cache reads |
+|---|---:|---:|
+| **Toki** | **696,534** | **106,326** |
+| Pi | 1,183,645 | 145,437 |
+| Codex CLI | 2,299,353 | 266,073 |
+
+This measures **context overhead, not coding ability**. The second column of numbers models prefix reuse, not a provider bill. Repetitive logs account for much of the difference: excluding both log tasks, Toki used 5.4% fewer tokens than Pi after simulated reads. Pi used fewer on four individual tasks, including the migration.
+
+[Per-task results and reproduction](docs/benchmarks.md#agent-comparison) · [Raw CSV](benchmarks/results.csv) · [Output filtering](docs/benchmarks.md#tool-output-size) · [FreeHand and related research](docs/benchmarks.md#research-and-limits)
 
 ## Install
 
@@ -80,6 +96,26 @@ For one-off commands, pass `--model provider/id` or set `default` in `~/.config/
 default: openai/gpt-6.3-astra
 ```
 
+### From a pipeline to a conversation
+
+```sh
+git diff --staged | tk -p 'What could break in production?'
+```
+
+Found something worth fixing? Run **`tk -r`** in the same directory. The review is already in the chat. Ask Toki to write a failing test, watch it run, then steer the fix without pasting the diff again.
+
+In print mode, the answer goes to **stdout** and commands go to **stderr**. Pipe the answer into another tool or save it as Markdown.
+
+## Gallery
+
+Click a screenshot to enlarge it. These are terminal captures from a local demo, styled to match the animation above. The model responses, token counts and prices are simulated. [Regenerate the gallery](docs/guide.md#readme-screenshots).
+
+| Inspect commands · Ctrl+O | Steer · Enter · Queue · Ctrl+Q |
+|:---:|:---:|
+| [![Expanded Bash commands and a retry limit fix](docs/screenshots/chat.png)](docs/screenshots/chat.png) | [![Two queued tasks and a draft correction](docs/screenshots/queue.png)](docs/screenshots/queue.png) |
+| **Quick settings · `/settings`** | **Cache diagnostics · `/cache`** |
+| [![Mouse, command display and cache settings](docs/screenshots/settings.png)](docs/screenshots/settings.png) | [![Cache reuse, session totals and a refresh estimate](docs/screenshots/cache.png)](docs/screenshots/cache.png) |
+
 ## Take the wheel
 
 You ask Toki to fix a flaky test. Halfway through, you remember the public API is frozen.
@@ -102,13 +138,9 @@ Ready to move from debugging to shipping? Type `/handoff Write release notes for
 
 ## Count what you send
 
-```text
-4s (↑324/2.3K ↓156)
-```
+`/usage` separates the last turn from the session total. `/cache` shows the last measured hit rate, changes to the prompt prefix and the overhead of automatic cache refreshes. Missing provider counters appear as `—`, not zero.
 
-**324 uncached input tokens** out of 2.3K total input, plus **156 output tokens**. That includes every model request in the turn. A dash means the provider didn't report a number. `/usage` shows totals. `/cache` helps investigate a sudden miss.
-
-In one [Astra low](docs/guide.md#cache-example) test, Toki read a 750-line log, deleted it, then recovered two requested values from the conversation. The last request used **47 uncached input tokens out of 8,219**.
+In one [750-line log experiment](docs/guide.md#cache-example), the model recovered two exact values after the file was deleted. Across all five requests it used **32,841 tokens total** and **8,427 without cache reads**. The first read still counted in full. These are token counts, not a billing estimate or a guaranteed hit rate.
 
 ### A small prompt, even with a big toolbox
 

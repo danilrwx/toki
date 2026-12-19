@@ -1,0 +1,112 @@
+# Toki benchmarks
+
+Three different measurements: tool result bytes, offline agent token estimates and a separate historical run with real provider counters. Only the last one measured actual cache reads.
+
+## Tool output size
+
+How much text does a tool result add to the model’s context? Run the [Go benchmark](../internal/agent/payload_test.go) locally. It generates fixtures in memory, uses a temporary directory, and needs no model, API key or running service.
+
+```sh
+go test ./internal/agent -run '^$' -bench '^BenchmarkToolPayload$' -benchtime=1x
+```
+
+| Synthetic fixture | Raw bytes | Bytes in context | Reduction |
+|---|---:|---:|---:|
+| 500 passing Go packages | 18,507 | 81 | 99.6% |
+| 500 identical log lines and a final status | 9,520 | 131 | 98.6% |
+| 500 distinct rows, read once | 7,007 | 7,007 | 0% |
+| Same distinct rows, read twice | 14,014 | 7,096 | 49.4% |
+
+Compare `raw-B` with `sent-B`, not `ns/op`. These are bytes of tool content, including the exit status, not tokens or the size of the full HTTP request. The benchmark checks that shortened previews point to a byte-identical local copy. It normalizes the random filename to ten digits plus `.log` for stable counts. In the last row the first read stays intact and only the second is abbreviated. These synthetic inputs illustrate the mechanisms, not an expected average across projects.
+
+## Agent comparison
+
+**Offline replay, not an autonomous coding evaluation.** A loopback Responses API sent one prescribed shell call per step and a final `DONE`. The real agents assembled requests and executed commands against disposable fixtures. No model selected actions, generated code or graded answers. A fixed sequence isolates the cost of prompts, tool definitions and observations. It also prevents an agent from choosing a better strategy.
+
+### Results
+
+The first three agent columns are estimated input plus scripted output. The last three subtract **simulated** cache reads. [CSV with all counters](../benchmarks/results.csv) · [Task definitions](../benchmarks/tasks.cjs) · [Runner](../benchmarks/compare.cjs)
+
+| Task | Requests each | Toki | Pi | Codex | Toki − read | Pi − read | Codex − read |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| lookup | 2 | 373 | 2,563 | 17,724 | 373 | 1,411 | 9,020 |
+| search | 3 | 793 | 4,072 | 26,941 | 793 | 1,640 | 9,405 |
+| failure | 3 | 822 | 4,121 | 26,940 | 822 | 1,689 | 9,404 |
+| repair | 6 | 2,719 | 9,277 | 55,569 | 2,719 | 2,237 | 10,257 |
+| status | 3 | 1,440 | 5,158 | 28,013 | 1,440 | 2,214 | 9,837 |
+| diff | 3 | 12,483 | 15,759 | 35,109 | 6,467 | 7,567 | 13,477 |
+| logs | 4 | 1,161 | 16,180 | 43,324 | 1,161 | 5,300 | 11,964 |
+| dense | 3 | 4,707 | 7,989 | 30,868 | 2,531 | 3,637 | 11,284 |
+| reread | 4 | 7,071 | 15,439 | 46,062 | 2,719 | 5,839 | 13,550 |
+| changed | 4 | 9,105 | 13,465 | 44,081 | 4,753 | 5,785 | 13,489 |
+| large-review | 13 | 82,567 | 97,304 | 181,519 | 9,095 | 11,032 | 17,807 |
+| large-incident | 16 | 15,877 | 346,797 | 435,923 | 8,069 | 37,549 | 41,939 |
+| large-repair | 19 | 74,659 | 94,954 | 249,684 | 10,403 | 10,090 | 18,516 |
+| large-dense | 21 | 419,700 | 441,897 | 614,475 | 35,956 | 36,905 | 45,899 |
+| large-migration | 22 | 27,954 | 51,262 | 233,111 | 8,754 | 5,566 | 14,743 |
+| large-debug | 21 | 35,103 | 57,408 | 230,010 | 10,271 | 6,976 | 15,482 |
+| **All tasks** | 147 | 696,534 | 1,183,645 | 2,299,353 | 106,326 | 145,437 | 266,073 |
+
+| Subset | Toki total / − read | Pi total / − read | Codex total / − read |
+|---|---:|---:|---:|
+| 10 short tasks | 40,674 / 23,778 | 94,023 / 37,319 | 354,631 / 111,687 |
+| 6 large tasks | 655,860 / 82,548 | 1,089,622 / 108,118 | 1,944,722 / 154,386 |
+| All except `logs` and `large-incident` | 679,496 / 97,096 | 820,668 / 102,588 | 1,820,106 / 212,170 |
+
+The totals weight long traces more heavily. Toki had the smallest total on all 16 traces. Pi had the lowest estimate after simulated reads on `repair`, `large-repair`, `large-migration` and `large-debug`. A larger initial prompt can cross the simulated cache threshold sooner. Changing that threshold or the mix of tasks changes the result.
+
+### What the large tasks check
+
+| Trace | Work and checks |
+|---|---|
+| `large-review` | Inspect a 90-file Git diff, fix the outlier, verify all 90 files and run `git diff --check`. |
+| `large-incident` | Inspect 12 logs of 701 lines each, extract failure codes and verify the exact report. |
+| `large-repair` | Inspect 10 neighboring modules, repair one of 120 services, add a regression script and rerun checks. |
+| `large-dense` | Read 16 shards, merge 4,160 records and compare the entire export byte for byte. |
+| `large-migration` | Rename a JSON field in eight clients, test each client and run 4,000 assertions together. |
+| `large-debug` | Reproduce dropped zeros, fix a Python converter, regenerate six batches and compare all 1,500 values. |
+
+Each step checks for a marker in the tool result sent back to the mock. The runner records a specific exception for broad log and diff reads when Codex reports truncation and a zero exit code. In this run 15 such results omitted the target marker (two diffs and 13 logs). Later targeted commands checked the missing details for **all** agents. This is not a failure rate: those commands were predetermined, not chosen in response to truncation. No missing markers were observed for Pi or Toki.
+
+### Counting method
+
+- One run per task per agent: 48 sessions, 441 requests, 393 shell calls. Each session starts with a fresh project, temporary HOME and no previous cache. We retained each CLI’s native system prompt, schemas and result formatting. Codex used its workspace-write sandbox; Pi and Toki used their normal Bash runners.
+- `js-tiktoken` 1.0.21, `o200k_base`: encode the JSON object containing `instructions` (if present), `tools` and `input` in that order. Sum all requests, not only the final context. Output counts the serialized mock response item, not SSE framing or hidden reasoning. `first_input` includes the user prompt. JSON token counts are estimates, not the provider’s private serialization.
+- For each request, compare its encoded input with the immediately preceding request in that session. Credit the longest identical prefix only if it reaches 1,024 tokens, rounded down to 128-token blocks. Assume no eviction. `simulated_without_read = input + output − simulated_read`. No cross-task reuse, actual cache hits, keepalive or provider billing are modeled.
+- Timings, temporary paths, generated IDs and CLI versions can shift counts. This is one snapshot, not an average or a guaranteed saving. A quality comparison would need independent model runs and scoring, including unsuccessful attempts.
+
+### Reproduce the comparison
+
+Recorded on Linux ARM64 with Toki `ed9bc50`, stock `@earendil-works/pi-coding-agent` 1.10.0, `@openai/codex` 0.179.0, Node 22.19.0, Git 2.47.3, Bash, GNU utilities and Python 3.13.5. `gpt-5.4` is a fixture ID, **not** a model invocation. Use the actual stock Pi executable, not a wrapper loading extensions. Run from the repository root with the CLIs on `PATH` and `js-tiktoken` 1.0.21 available to Node. The comparison is optional and is not part of `make check`.
+
+```sh
+make build
+# If needed, point NODE_PATH at an existing node_modules containing js-tiktoken.
+PI_BIN=/path/to/stock/pi node benchmarks/compare.cjs > /tmp/toki-results.csv
+# Or run just selected tasks:
+PI_BIN=/path/to/stock/pi node benchmarks/compare.cjs lookup large-migration
+```
+
+The runner creates a new local server for each session, configures the client to use `127.0.0.1`, and does not pass user credentials to the children. The script runs actual commands, including edits and temporary Git fixture initialization. Inspect the scripts and use an isolated machine with trusted binaries. The harness is not a security sandbox.
+
+## Provider-reported usage
+
+In the [recorded cache experiment](guide.md#cache-example), the model read a synthetic log and later recovered two exact values after the file was removed. Across five requests:
+
+| Measurement | Calculation | Tokens |
+|---|---|---:|
+| Total | 32,778 input + 63 output | **32,841** |
+| Read from cache | Provider counter | 24,414 |
+| Without cache reads | 32,778 − 24,414 + 63 | **8,427** |
+
+Caching changes how much input is reused. It doesn't remove that input from the request. This single run is not a cost estimate or a comparison with another agent.
+
+## Research and limits
+
+These papers motivate the design. They are not head-to-head evaluations of Toki, Codex CLI and stock Pi.
+
+- **Who decides what stays in context?** Microsoft Research’s [FreeHand paper](https://arxiv.org/abs/2612.02442) and [reference implementation](https://github.com/microsoft/FreeHand) explore giving the model control over its working context. Toki also separates the session journal from what the model sees, but uses deterministic rules to abbreviate repeated results. This preserves the earlier prompt prefix without asking the model to edit its own history.
+- **Does a long context guarantee reliable recall?** Liu et al., [Lost in the Middle](https://arxiv.org/abs/2307.03172) (TACL 2024), found that performance on retrieval and multi-document QA often depended on where the relevant information appeared. This motivates reducing repetition, but does not prove that Toki’s filters improve coding accuracy.
+- **Can shorter prompts preserve useful information?** Jiang et al., [LLMLingua](https://arxiv.org/abs/2310.05736) (EMNLP 2023), measured compression and task performance together. Their method uses a model to select tokens. Toki uses deterministic rules and keeps the original output available. Recoverability alone does not prove the agent will retrieve a missing detail.
+
+Caching is separate from compression. [OpenAI’s prompt caching guide](https://platform.openai.com/docs/guides/prompt-caching) describes exact prefix matching. Toki abbreviates the **later** copy of repeated output because changing the first copy would change the prefix. A stable prefix makes reuse possible, not certain.
