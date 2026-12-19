@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 <h1 align="center">Toki</h1>
 
 <p align="center"><strong>A coding agent that respects your tokens.</strong></p>
-<p align="center">Find the bug, patch the code, and run the tests from your terminal.<br>Use your ChatGPT account, an API key, or a local model.</p>
+<p align="center">Run <code>tk</code> in your repo. Give it a failing test, a bug report, or a screenshot.<br>Use your ChatGPT subscription, an API key, or a local model.</p>
 
 <p align="center">
   <a href="#quick-start"><strong>Get started</strong></a> ·
@@ -22,20 +22,22 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Quick start
 
-**Linux, macOS, OpenBSD** · One binary. No `sudo`. Requires Bash.
+The [installer](scripts/install.sh) puts one binary in `~/.local/bin`. It works on Linux, macOS and OpenBSD. You’ll need Bash, but not `sudo`.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/danilrwx/toki/master/scripts/install.sh | sh
 ```
 
-From your project directory, sign in with ChatGPT and start Toki:
+If you use ChatGPT, open your project directory and sign in. You won’t need an API key.
 
 ```sh
 tk login openai
 tk
 ```
 
-Pick a model with **Ctrl+P**. No OpenAI API key needed. The [installer](scripts/install.sh) puts `tk` in `~/.local/bin`; add it to your `PATH` if needed. Stable builds [update automatically](docs/guide.md#updates). Run `tk update` to check now or set `TOKI_AUTO_UPDATE=0` to opt out.
+Pick a model with **Ctrl+P**. If your shell can’t find `tk`, add `~/.local/bin` to your `PATH`.
+
+Stable builds [update automatically](docs/guide.md#updates). Run `tk update` to check now or set `TOKI_AUTO_UPDATE=0` to opt out.
 
 <details>
 <summary>Use an API key, a local model, or a different install method</summary>
@@ -62,36 +64,41 @@ go install github.com/danilrwx/toki/cmd/tk@latest
 
 ## Features
 
-- **Token efficiency.** Keep long coding sessions lean while preserving the full conversation on disk. [How it works ↓](#how-toki-saves-tokens)
-- **Model freedom.** Use your ChatGPT subscription, an API key, a local model or a custom endpoint.
-- **Autonomous execution.** Let Toki inspect the code, make edits and run tests without stopping for approval at every step.
-- **Live steering.** Send a correction or a screenshot mid-task. Queue the next job while the current one runs.
-- **Persistent sessions.** Resume with `tk -r`, branch from an earlier message or hand off a focused brief to a new chat.
-- **Local-first storage.** Keep conversations, settings and saved command output on your machine. No Toki account required.
-- **Extensibility.** Install a team’s skills and MCP connections from a single Git repository.
-- **Visible usage.** See total and uncached tokens per turn and session, plus estimated costs when prices are configured.
-- **Terminal-native UI.** Read Markdown, inspect commands, search past prompts and open your editor without leaving the session.
-- **Unix simplicity.** One Go binary. Pipe in a diff, send the review to stdout and keep diagnostics on stderr.
+- **See what ran.** Toki can trace a bug through your repo, edit files and run tests. Press **Ctrl+O** to see the exact commands.
+- **Change course mid-task.** Type a correction and hit **Enter**, or paste a screenshot with **Ctrl+V**. If it can wait, press **Ctrl+Q** to queue it.
+- **Pick up where you left off.** Run `tk -r` in the same directory tomorrow. Your chat and saved command output are still there. No Toki account needed.
+- **Try another approach.** Use `/fork` to branch the conversation or `/handoff` to start fresh with a brief you can edit. Both chats use the same working tree.
+- **Stay in the terminal.** Search old prompts with **Ctrl+R**, open a draft in your editor with **Ctrl+G**, and read the Markdown response right in your shell.
+- **Use your team’s tools.** Install skills and MCP connections from a single Git repo. Bring your own [model endpoint](docs/guide.md#models).
+- **Pipe a review into a file.** With a default model set, run `git diff --staged | tk -p 'What could break?' > review.md`. Commands go to stderr, so the file contains just the answer.
+- **Know what each turn used.** Toki counts every trip to the model, including the ones between commands. `/usage` shows totals with and without cache reads, plus an estimated cost if you’ve set prices.
 
 ## How Toki saves tokens
 
-**Send less on every request**
+A coding agent might read the same file three times while fixing a bug. You want it to check the file each time. You probably don’t want three copies of it in the conversation.
 
-- **Small starting prompt.** One agent starts with Bash instead of a catalog of specialized tools.
-- **On-demand context.** Skills load when selected. MCP tool schemas load on demand. `@` and `@@` point to files and past chats instead of pasting their contents.
-- **Reversible filtering.** Toki condenses repetitive command output and keeps the original on disk so the model can check the details.
-- **Exact deduplication.** Run the same command twice and it still executes twice. If a large successful result is identical, only the repeat is abbreviated.
+**What goes into a request**
 
-**Reuse what’s already cached**
+- Toki starts with a short prompt and Bash. It loads skills when you select them and looks up MCP tools as it needs them.
+- `@` points to a file and `@@` to a previous chat. The model can search either one without you pasting the whole thing.
+- Toki shortens repetitive command output and saves the original locally. If the details matter, the agent can read them back.
+- If the same command succeeds again and its large output matches byte for byte, Toki sends a short note in place of the second copy.
 
-- **Stable prompt prefixes.** Toki appends new instructions and abbreviates later copies rather than rewriting earlier messages. This helps providers reuse previous input.
-- **Cost-aware refresh.** When idle, Toki can refresh a prompt once if the estimated savings justify it. A refresh adds total tokens and can incur charges. Disable it in `/settings`.
+**What the provider can reuse**
+
+Toki leaves the first copy in place and appends new instructions at the end. That keeps the start of the conversation stable, which helps the provider match it against the cache.
+
+An idle chat can make one extra request to keep the cache warm. Toki skips it unless the estimated savings are more than twice the estimated cost. The request still uses tokens and may cost money. Turn off **Cache keepalive** in `/settings` if you’d rather wait for your next message.
 
 ## Benchmarks
 
-Across **16 scripted tasks**, Toki used **41% fewer estimated tokens than Pi** and **70% fewer than Codex CLI**. Excluding simulated cache reads, the reductions were **27% and 60%**, respectively.
+We gave Toki, Pi and Codex CLI the same 131 shell commands across 16 tasks, from a single file lookup to a migration across eight modules. A local mock picked the commands so we could measure how much context each agent sent along the way.
 
-All three agents ran the same commands against a local mock. This measures context overhead, not coding quality or actual charges. [See the per-task results and reproduce the comparison →](docs/benchmarks.md#agent-comparison)
+[![Estimated total tokens and tokens excluding simulated cache reads: Toki 696,534 / 106,326; Pi 1,183,645 / 145,437; Codex CLI 2,299,353 / 266,073.](docs/benchmark.svg)](docs/benchmarks.md#results)
+
+Toki used **41% fewer estimated tokens than Pi** and **70% fewer than Codex CLI**. After subtracting simulated cache reads, the gaps narrowed to **27% and 60%**. Repetitive logs accounted for much of the difference with Pi.
+
+[See the results for each task](docs/benchmarks.md#results) · [Run the comparison yourself](docs/benchmarks.md#reproduce-the-comparison) · [Download the CSV](benchmarks/results.csv)
 
 ## Gallery
 
@@ -105,7 +112,7 @@ All three agents ran the same commands against a local mock. This measures conte
   <a href="docs/screenshots/terminal-settings.png"><img src="docs/screenshots/terminal-settings.png" width="48%" alt="Quick settings in the terminal"></a>
 </p>
 
-<sub>Terminal screenshots use a [local demo](docs/guide.md#readme-screenshots) with real shell commands and simulated model responses, usage and prices.</sub>
+<sub>The [demo](docs/guide.md#readme-screenshots) runs real shell commands. A local mock supplies the replies, token counts and prices.</sub>
 
 ---
 

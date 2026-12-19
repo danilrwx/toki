@@ -1,0 +1,43 @@
+<!-- Copyright 2026 Daniil Antoshin · SPDX-License-Identifier: Apache-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="246" viewBox="0 0 900 246" role="img" aria-labelledby="title desc">
+  <title id="title">Estimated tokens across 16 scripted tasks. Lower is better.</title>
+  <desc id="desc">Total tokens and tokens excluding simulated cache reads: Toki 696,534 and 106,326; Pi 1,183,645 and 145,437; Codex CLI 2,299,353 and 266,073. Each column has its own scale.</desc>
+  <style>
+    text { font: 17px system-ui, sans-serif; fill: #dce1e8 }
+    .heading text { font-size: 15px; fill: #acb8c5; font-weight: 500 }
+    .number { font: 18px 'DejaVu Sans Mono', monospace; text-anchor: end }
+    .toki text { font-weight: 700; fill: #f3ddba }
+    .bar { fill: #849bb0 }
+    .toki .bar { fill: #9cc28c }
+  </style>
+  <rect width="900" height="246" rx="14" fill="#0c1118"/>
+  <g class="heading">
+    <text x="26" y="35">Agent</text>
+    <text x="182" y="35">Total tokens</text>
+    <text x="546" y="35">Excluding simulated cache reads</text>
+  </g>
+  <rect x="10" y="54" width="880" height="56" rx="8" fill="#1c2520"/>
+  <path d="M26 170H874 M521 18V228" stroke="#31414c"/>
+  <!-- Bar lengths are proportional to each column's maximum in benchmarks/results.csv. -->
+  <g class="toki" transform="translate(0 82)">
+    <text x="26" y="6">Toki</text>
+    <rect class="bar" x="182" y="-6" width="54.5" height="12" rx="3"/>
+    <text class="number" x="495" y="6">696,534</text>
+    <rect class="bar" x="546" y="-6" width="71.9" height="12" rx="3"/>
+    <text class="number" x="868" y="6">106,326</text>
+  </g>
+  <g transform="translate(0 140)">
+    <text x="26" y="6">Pi</text>
+    <rect class="bar" x="182" y="-6" width="92.7" height="12" rx="3"/>
+    <text class="number" x="495" y="6">1,183,645</text>
+    <rect class="bar" x="546" y="-6" width="98.4" height="12" rx="3"/>
+    <text class="number" x="868" y="6">145,437</text>
+  </g>
+  <g transform="translate(0 200)">
+    <text x="26" y="6">Codex CLI</text>
+    <rect class="bar" x="182" y="-6" width="180" height="12" rx="3"/>
+    <text class="number" x="495" y="6">2,299,353</text>
+    <rect class="bar" x="546" y="-6" width="180" height="12" rx="3"/>
+    <text class="number" x="868" y="6">266,073</text>
+  </g>
+</svg>
