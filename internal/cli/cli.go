@@ -256,7 +256,7 @@ func Run(ctx context.Context, args []string, version string, in *os.File, out, l
 		return err
 	}
 
-	a.SetServers(cfg.servers)
+	cfg.configureAgent(a)
 
 	if !print {
 		defer printResume(log, session, customConfig)
@@ -369,7 +369,13 @@ func createConfig(path string) error {
 	return errors.Join(err, f.Close())
 }
 
+func (cfg configFile) configureAgent(a *agent.Agent) {
+	a.SetServers(cfg.servers)
+	a.SetBashEnv(cfg.Bash)
+}
+
 type configFile struct {
+	Bash      agent.BashEnv `yaml:"bash"`
 	servers   mcp.Servers
 	Providers map[string]provider    `yaml:"providers"`
 	Aliases   map[string]string      `yaml:"aliases"`
@@ -403,6 +409,10 @@ func readConfig(config string) (configFile, error) {
 
 	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return cfg, fmt.Errorf("%s: expected one YAML document", config)
+	}
+
+	if err := cfg.Bash.Validate(); err != nil {
+		return cfg, fmt.Errorf("%s: %w", config, err)
 	}
 
 	if err := cfg.prepare(); err != nil {

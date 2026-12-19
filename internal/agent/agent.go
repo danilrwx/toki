@@ -30,6 +30,7 @@ type Agent struct {
 	model         generation
 	log           io.Writer
 
+	bashEnv   BashEnv
 	outputDir string
 }
 

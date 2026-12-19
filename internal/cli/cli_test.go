@@ -356,3 +356,27 @@ func loadModel(path, alias string) (agent.Model, string, error) {
 
 	return cfg.selectModel(alias)
 }
+
+func TestBashConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	read := func(value string) (configFile, error) {
+		t.Helper()
+
+		if err := os.WriteFile(path, []byte("bash: "+value+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		return readConfig(path)
+	}
+
+	cfg, err := read(`{inherit: all, deny: ['*_TOKEN', 'AWS_*']}`)
+	if err != nil || cfg.Bash.Inherit != "all" || len(cfg.Bash.Deny) != 2 {
+		t.Fatal(err)
+	}
+
+	for _, bad := range []string{`{inherit: everything}`, `{inherit: all, deny: ['A*B']}`, `{allow: ['X=value']}`, `{inherit: all, denny: [HOME]}`} {
+		if _, err := read(bad); err == nil {
+			t.Fatal("accepted", bad)
+		}
+	}
+}
