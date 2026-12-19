@@ -28,7 +28,8 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$output"
 make build VERSION="$version" OUTPUT="$work/tk"
 cp README.md "$work/"
-mkdir "$work/docs"
+mkdir "$work/docs" "$work/scripts"
+cp scripts/install.sh "$work/scripts/"
 cp docs/guide.md docs/providers.md docs/toki-readme.gif "$work/docs/"
 go mod vendor -o "$work/vendor"
 (
@@ -43,4 +44,4 @@ go mod vendor -o "$work/vendor"
             cat "$file"
         done
 ) > "$work/THIRD_PARTY_LICENSES"
-tar -czf "$output/toki_${GOOS}_${target#*/}.tar.gz" -C "$work" tk README.md docs/guide.md docs/providers.md docs/toki-readme.gif THIRD_PARTY_LICENSES
+tar -czf "$output/toki_${GOOS}_${target#*/}.tar.gz" -C "$work" tk README.md scripts/install.sh docs/guide.md docs/providers.md docs/toki-readme.gif THIRD_PARTY_LICENSES

@@ -8,6 +8,7 @@
 </p>
 
 <p align="center">
+  <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#take-the-wheel">Controls</a> ·
   <a href="#count-what-you-send">Token usage</a> ·
@@ -26,12 +27,27 @@ In print mode, the answer goes to **stdout** and commands go to **stderr**. Pipe
 > [!WARNING]
 > Toki runs Bash and MCP tools **without confirmation or a sandbox**, even with `-p`. Use an isolated workspace. Your model provider receives prompts, selected skills and tool results. Sessions are saved locally, including piped input.
 
-## Quick start
+## Install
 
-With Go 1.27.3 or later and Bash:
+**Shell installer** · Linux, macOS and OpenBSD
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/danilrwx/toki/master/scripts/install.sh | sh
+```
+
+The [installer](scripts/install.sh) verifies the latest release archive against `SHA256SUMS` and installs `tk` in `~/.local/bin` without `sudo`. Set `TOKI_INSTALL_DIR` to change the destination. [Download an archive](https://github.com/danilrwx/toki/releases/latest) if you prefer to install manually.
+
+**Go install** · Go 1.27.3 or later
 
 ```sh
 go install github.com/danilrwx/toki/cmd/tk@latest
+```
+
+Make sure the install directory is on your `PATH` (`$GOBIN` or usually `~/go/bin` for Go). Both methods require Bash at runtime.
+
+## Quick start
+
+```sh
 tk login openai
 tk
 ```
