@@ -1,9 +1,12 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/danilrwx/toki/internal/agent"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -22,6 +25,14 @@ func (c *chat) warnIdle(now time.Time) {
 	last := c.session.Cache
 
 	after := 5 * time.Minute
+	if c.agent.Retention() == "24h" {
+		after = 24 * time.Hour
+	}
+
+	if d := c.cfg.Cache.WarnAfter; d != nil {
+		after = *d
+	}
+
 	if d := c.cfg.Models[c.session.Alias].CacheWarnAfter; d != nil {
 		after = *d
 	}
@@ -53,8 +64,79 @@ func (c *chat) cacheReport() string {
 
 	last := "Last request · cache data unavailable"
 	if s.Input > 0 {
-		last = fmt.Sprintf("Last request · %d/%d cached (%.1f%%) · %d fresh input", s.Read, s.Input, 100*s.Hit(), s.Input-s.Read)
+		last = fmt.Sprintf("Last request · %d/%d cached (%.1f%%) · %d uncached input", s.Read, s.Input, 100*s.Hit(), s.Input-s.Read)
 	}
 
-	return strings.TrimSpace(fmt.Sprintf("%s\nSession alerts · %d misses · %d drops\n%s", last, u.Misses, u.Drops, c.session.PrefixReport))
+	now := time.Now()
+	age := func(at time.Time) string {
+		if at.IsZero() {
+			return "—"
+		}
+
+		return now.Sub(at).Round(time.Second).String() + " ago"
+	}
+
+	retention := c.agent.Retention()
+	if retention == "" || retention == "auto" {
+		retention = "provider default"
+	} else {
+		retention += " requested"
+	}
+
+	_, plan := c.agent.CachePlan(now)
+
+	lines := []string{"Retention · " + retention, "Keepalive · " + plan, last, "Age · " + age(s.At) + " · last hit · " + age(c.session.LastHit)}
+	for _, row := range []struct {
+		name  string
+		usage agent.Usage
+	}{{"Session", u}, {"Of which refreshes", c.session.Refreshes}} {
+		v := row.usage
+		if v.Requests == 0 {
+			continue
+		}
+
+		text := fmt.Sprintf("%s · %d requests", row.name, v.Requests)
+		if v.Complete {
+			text += fmt.Sprintf(" · %d total", v.Input+v.Output)
+			if v.CacheKnown {
+				text += fmt.Sprintf(" · %d without cache read", v.Input-v.Cached+v.Output)
+			}
+		} else {
+			text += " · incomplete usage"
+		}
+
+		if v.CostKnown {
+			text += fmt.Sprintf(" · $%.6f", v.Cost)
+		}
+
+		lines = append(lines, text)
+	}
+
+	lines = append(lines, fmt.Sprintf("Session alerts · %d misses · %d drops", u.Misses, u.Drops), c.session.PrefixReport)
+
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+type refreshResult struct {
+	usage agent.Usage
+	err   error
+}
+
+func (c *chat) refreshIdle(now time.Time) tea.Cmd {
+	if c.cancel != nil || c.editor.Value() != "" || c.picker != "" || c.editIndex != 0 || c.pasting || len(c.images) > 0 || len(c.queue) > 0 || len(c.pending) > 0 {
+		return nil
+	}
+
+	if ok, _ := c.agent.CachePlan(now); !ok {
+		return nil
+	}
+
+	ctx, cancel := context.WithCancel(c.ctx)
+	c.cancel = cancel
+	c.stopping = false
+	c.refreshing = true
+	c.startPrompt = c.session.PromptTokens
+	c.started = now
+
+	return func() tea.Msg { u, err := c.agent.RefreshCache(ctx); return refreshResult{u, err} }
 }

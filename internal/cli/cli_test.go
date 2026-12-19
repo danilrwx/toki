@@ -380,3 +380,21 @@ func TestBashConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestGlobalCacheConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	for _, value := range []string{"retention: invalid", "after: 1s", "warn_after: -1s", "retention: auto, keepalive: false, after: 3m, warn_after: 0s"} {
+		if err := os.WriteFile(path, []byte("cache: {"+value+"}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		cfg, err := readConfig(path)
+		if strings.Contains(value, "auto") {
+			if err != nil || cfg.Cache.Keepalive == nil || *cfg.Cache.Keepalive || cfg.Cache.After.String() != "3m0s" {
+				t.Fatal(cfg.Cache, err)
+			}
+		} else if err == nil {
+			t.Fatal("accepted", value)
+		}
+	}
+}

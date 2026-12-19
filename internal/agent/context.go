@@ -80,8 +80,8 @@ func (a *Agent) resetUsage() {
 	a.alerts = nil
 }
 
-func (a *Agent) request(ctx context.Context, history []message, tools bool, extra ...map[string]any) (message, error) {
-	reply, err := a.complete(ctx, history, tools, extra...)
+func (a *Agent) request(ctx context.Context, history []message, mode requestMode, extra ...map[string]any) (message, error) {
+	reply, err := a.complete(ctx, history, mode, extra...)
 	if err == nil || reply.measured {
 		a.record(reply)
 	}

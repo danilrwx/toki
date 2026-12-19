@@ -1,0 +1,110 @@
+package agent
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestRetentionAndRefresh(t *testing.T) {
+	var calls atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+
+		n := calls.Add(1)
+
+		if body["prompt_cache_retention"] != "24h" || body["tools"] == nil || body["prompt_cache_key"] != "session" {
+			t.Error("missing cache parameters or tools")
+		}
+
+		if n == 2 && (body["tool_choice"] != "none" || body["max_output_tokens"] != float64(refreshOutput)) {
+			t.Error("unbounded refresh")
+		}
+
+		if n == 1 && body["tool_choice"] != nil {
+			t.Error("normal turn restricted")
+		}
+
+		_, _ = io.WriteString(w, `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":10000,"input_tokens_details":{"cached_tokens":9500},"output_tokens":10}}}`+"\n\n")
+	}))
+	defer server.Close()
+
+	cached := 0.1
+	a := New(Model{ID: "test", URL: server.URL, Responses: true, NoAuth: true, Provider: "openai-api", Prices: &Prices{Input: 1, Output: 4, Cached: &cached}}, io.Discard, "")
+	s := a.session
+	s.cacheKey = "session"
+
+	if _, err := a.Turn(t.Context(), "task"); err != nil {
+		t.Fatal(err)
+	}
+
+	last := a.Usage()
+	if ok, _ := a.CachePlan(time.Now()); ok {
+		t.Fatal("too early")
+	}
+
+	s.Cache.At = time.Now().Add(-23 * time.Hour)
+	if ok, reason := a.CachePlan(time.Now()); !ok {
+		t.Fatal(reason)
+	}
+
+	cached = 0.9
+
+	if ok, _ := a.CachePlan(time.Now()); ok {
+		t.Fatal("uneconomic")
+	}
+
+	cached = 0.1
+
+	if _, err := a.RefreshCache(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if s.Total.Requests != 2 || s.Refreshes.Requests != 1 || a.Usage() != last || len(s.Messages) != 3 {
+		t.Fatal("incorrect accounting or history")
+	}
+
+	s.Cache.At = time.Now().Add(-23 * time.Hour)
+
+	if _, err := a.RefreshCache(t.Context()); err == nil || calls.Load() != 2 {
+		t.Fatal("repeated idle request")
+	}
+}
+
+func TestCachePlan(t *testing.T) {
+	now := time.Now()
+	a := New(Model{Responses: true, ChatGPT: true, URL: "https://api.openai.com/v1/responses"}, io.Discard, "")
+	a.canRefresh = true
+	a.session.Cache = CacheSample{Input: 10000, Read: 9000, At: now.Add(-4 * time.Minute)}
+	a.SetCachePolicy(CachePolicy{Retention: "in-memory"})
+
+	if ok, reason := a.CachePlan(now); !ok {
+		t.Fatal(reason)
+	}
+
+	if ok, _ := a.CachePlan(now.Add(2 * time.Minute)); ok {
+		t.Fatal("late refresh")
+	}
+
+	a.session.Cache.Read = 1000
+	if ok, _ := a.CachePlan(now); ok {
+		t.Fatal("poor hit rate")
+	}
+
+	a.session.Cache.Read = 9000
+	off := false
+	a.SetCachePolicy(CachePolicy{Retention: "auto", Keepalive: &off})
+
+	if ok, _ := a.CachePlan(now); ok {
+		t.Fatal("disabled")
+	}
+}

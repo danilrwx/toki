@@ -114,7 +114,9 @@ func (c *chat) View() string {
 	if c.cancel != nil {
 		working := "• Working (" + time.Since(c.started).Truncate(time.Second).String() + ")" + tokenStats(c.live)
 
-		if c.generating {
+		if c.refreshing {
+			working = "• Cache refresh · Esc cancel"
+		} else if c.generating {
 			working = "• Handoff · Esc cancel"
 		}
 

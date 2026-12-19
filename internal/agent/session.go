@@ -22,6 +22,8 @@ type Session struct {
 	stored       int
 	cacheKey     string
 	prefix       prefixState
+	Refreshes    Usage       `json:"cache_refresh,omitzero"`
+	LastHit      time.Time   `json:"last_hit,omitzero"`
 	PrefixReport string      `json:"-"`
 	Parent       string      `json:"parent,omitempty"`
 	Cache        CacheSample `json:"last_cache,omitzero"`
@@ -211,6 +213,7 @@ func (s *Session) Start(model Model, alias string, log io.Writer, instructions s
 	if s.ModelID != model.ID {
 		s.PromptTokens = 0
 		s.Cache = CacheSample{}
+		s.LastHit = time.Time{}
 		s.Effort = nil
 	} else if s.Effort != nil {
 		a.model.Reasoning = *s.Effort
@@ -264,10 +267,12 @@ func (a *Agent) SwitchModel(alias string, model Model) error {
 	if a.model.ID != model.ID {
 		s.PromptTokens = 0
 		s.Cache = CacheSample{}
+		s.LastHit = time.Time{}
 	}
 
 	s.Effort = nil
 	s.ModelID = model.ID
+	a.canRefresh = false
 	a.provider = model.provider()
 	a.model = model.generation()
 	s.Alias = alias
@@ -347,6 +352,7 @@ func (s *Session) List() ([]Summary, error) {
 }
 
 func (a *Agent) SetEffort(effort string) {
+	a.canRefresh = false
 	a.session.Effort = &effort
 	a.model.Reasoning = effort
 }
@@ -372,6 +378,8 @@ func (a *Agent) Branch(fork bool, instructions string) (*Session, *Agent, error)
 	child.remote = a.remote.Fresh()
 
 	child.bashEnv = a.bashEnv
+
+	child.policy = a.policy
 	if !fork {
 		return next, child, nil
 	}

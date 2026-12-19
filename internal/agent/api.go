@@ -85,7 +85,15 @@ type generation struct {
 
 func (m Model) generation() generation { return generation{m.ID, m.Reasoning, m.Prices} }
 
-func (a *Agent) complete(ctx context.Context, history []message, allowBash bool, extra ...map[string]any) (message, error) {
+type requestMode uint8
+
+const (
+	textOnly requestMode = iota
+	withTools
+	cacheRefresh
+)
+
+func (a *Agent) complete(ctx context.Context, history []message, mode requestMode, extra ...map[string]any) (message, error) {
 	m := a.provider
 
 	u, err := url.Parse(m.URL)
@@ -130,9 +138,15 @@ func (a *Agent) complete(ctx context.Context, history []message, allowBash bool,
 
 	var body map[string]any
 	// Use the same session identity for prompt caching and HTTP routing.
-	useAffinity := m.Responses && a.session.cacheKey != "" && (m.Provider == "openai-api" || m.URL == auth.OpenAI+"/responses")
+	retention := a.Retention()
+
+	useAffinity := retention != "" && a.session.cacheKey != ""
 	if m.Responses {
 		body = a.model.responsesBody(history)
+		if retention != "" && retention != "auto" {
+			body["prompt_cache_retention"] = retention
+		}
+
 		if useAffinity {
 			body["prompt_cache_key"] = a.session.cacheKey
 		}
@@ -140,7 +154,7 @@ func (a *Agent) complete(ctx context.Context, history []message, allowBash bool,
 		body = a.model.chatBody(history)
 	}
 
-	if allowBash {
+	if mode != textOnly {
 		bash := bashTool
 		if m.Responses {
 			bash = `{"type":"function",` + bashFunction[1:]
@@ -161,7 +175,12 @@ func (a *Agent) complete(ctx context.Context, history []message, allowBash bool,
 		body["tools"] = defs
 	}
 
-	a.session.trace(body, history)
+	if mode == cacheRefresh {
+		body["tool_choice"] = "none"
+		body["max_output_tokens"] = refreshOutput
+	} else {
+		a.session.trace(body, history)
+	}
 
 	data, err := json.Marshal(body)
 	if err != nil {
@@ -198,7 +217,7 @@ func (a *Agent) complete(ctx context.Context, history []message, allowBash bool,
 
 	bodyReader := &io.LimitedReader{R: res.Body, N: limit + 1}
 	if m.Responses {
-		msg, err := parseResponses(bodyReader, allowBash)
+		msg, err := parseResponses(bodyReader, mode == withTools)
 		if bodyReader.N == 0 {
 			return message{}, errors.New("provider response exceeds 8 MiB")
 		}
@@ -215,7 +234,7 @@ func (a *Agent) complete(ctx context.Context, history []message, allowBash bool,
 		return message{}, errors.New("provider response exceeds 8 MiB")
 	}
 
-	return parseChat(raw, allowBash)
+	return parseChat(raw, mode == withTools)
 }
 
 func (reply *message) setUsage(input, output, cached *int) {
