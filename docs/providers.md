@@ -1,3 +1,8 @@
+<!--
+Copyright 2026 Daniil Antoshin
+SPDX-License-Identifier: Apache-2.0
+-->
+
 # Provider support in Toki
 
 Toki supports named connections to **OpenAI-compatible Chat Completions** and **OpenAI Responses** endpoints. Start with the [quick start](../README.md#quick-start). The final section covers future protocols.

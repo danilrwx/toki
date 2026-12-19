@@ -1,3 +1,8 @@
+<!--
+Copyright 2026 Daniil Antoshin
+SPDX-License-Identifier: Apache-2.0
+-->
+
 # Toki field guide
 
 [Quick start](../README.md#quick-start) · [Login](#login) · [Terminal](#terminal) · [Sessions](#sessions) · [Models](#models) · [Usage and cache](#usage-and-cache) · [Plugins and MCP](#plugins-and-mcp) · [Skills](#skills) · [Local data and limits](#local-data-and-limits)

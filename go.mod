@@ -1,3 +1,6 @@
+// Copyright 2026 Daniil Antoshin
+// SPDX-License-Identifier: Apache-2.0
+
 module github.com/danilrwx/toki
 
 go 1.27.3

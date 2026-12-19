@@ -1,4 +1,18 @@
 #!/bin/sh
+# Copyright 2026 Daniil Antoshin
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 set -eu
 
 if [ "$#" -ne 3 ]; then
@@ -27,7 +41,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$output"
 make build VERSION="$version" OUTPUT="$work/tk"
-cp README.md "$work/"
+cp LICENSE README.md "$work/"
 mkdir "$work/docs" "$work/scripts"
 cp scripts/install.sh "$work/scripts/"
 cp docs/guide.md docs/providers.md docs/toki-readme.gif "$work/docs/"
@@ -44,4 +58,4 @@ go mod vendor -o "$work/vendor"
             cat "$file"
         done
 ) > "$work/THIRD_PARTY_LICENSES"
-tar -czf "$output/toki_${GOOS}_${target#*/}.tar.gz" -C "$work" tk README.md scripts/install.sh docs/guide.md docs/providers.md docs/toki-readme.gif THIRD_PARTY_LICENSES
+tar -czf "$output/toki_${GOOS}_${target#*/}.tar.gz" -C "$work" tk LICENSE README.md scripts/install.sh docs/guide.md docs/providers.md docs/toki-readme.gif THIRD_PARTY_LICENSES
