@@ -1,0 +1,363 @@
+package cli
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/danilrwx/toki/internal/agent"
+)
+
+func TestScrollDuringWork(t *testing.T) {
+	c := testChat(t)
+	c.message("", strings.Repeat("older\n", 70)+"last line")
+
+	_ = c.send("work")
+	defer c.cancel()
+
+	c.Update(tea.WindowSizeMsg{Width: 70, Height: 16})
+
+	if !c.view.AtBottom() {
+		t.Fatal("not following")
+	}
+
+	c.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress})
+
+	offset := c.view.YOffset
+	if c.view.AtBottom() {
+		t.Fatal("wheel did not scroll")
+	}
+
+	c.Update(toolLine(`$ "cat main.go"`))
+
+	if c.view.YOffset != offset {
+		t.Fatal("jumped during tool call")
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlEnd})
+
+	if !c.view.AtBottom() {
+		t.Fatal("did not jump back")
+	}
+
+	c.setInput("wait")
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	for _, height := range []int{20, 12, 8, 7, 6, 5} {
+		c.Update(tea.WindowSizeMsg{Width: 70, Height: height})
+
+		v := ansi.Strip(c.View())
+		if !strings.Contains(v, "Working (") || !strings.Contains(v, "model-primary · reasoning default · ctx") || lipgloss.Height(v) != height {
+			t.Fatalf("height=%d: %s", height, v)
+		}
+	}
+}
+
+func TestMentionNavigation(t *testing.T) {
+	c := testChat(t)
+	c.files = []choice{{value: "a.go"}, {value: "b.go"}, {value: "c.go"}}
+	c.setInput("Review @go")
+
+	for _, step := range []struct {
+		key  tea.KeyType
+		want int
+	}{{tea.KeyCtrlP, 2}, {tea.KeyCtrlN, 0}, {tea.KeyCtrlN, 1}} {
+		c.key(tea.KeyMsg{Type: step.key})
+
+		if c.selected != step.want || c.editor.Value() != "Review @go" {
+			t.Fatal(c.View())
+		}
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyTab})
+
+	if c.editor.Value() != "Review @b.go " {
+		t.Fatal(c.View())
+	}
+
+	c.setInput("Review @missing")
+	c.key(tea.KeyMsg{Type: tea.KeyCtrlP})
+
+	if c.editor.Value() != "Review @missing" {
+		t.Fatal(c.View())
+	}
+}
+
+func TestPickFilesAndPaste(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	if err := os.WriteFile("тест name.go", []byte("not for the model"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c := testChat(t)
+	c.setInput("Review @тн")
+
+	if len(c.menu) != 0 {
+		t.Fatal("unexpected match")
+	}
+
+	c.setInput("Review @тnmgo")
+	c.key(tea.KeyMsg{Type: tea.KeyTab})
+
+	if c.editor.Value() != `Review @"тест name.go" ` {
+		t.Fatal(c.editor.Value())
+	}
+
+	raw := strings.Repeat("строка\n", 200)
+	c.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(raw), Paste: true})
+
+	if !strings.Contains(c.editor.Value(), "[Pasted text #1, 200 lines]") {
+		t.Fatal(c.editor.Value())
+	}
+
+	_ = c.key(tea.KeyMsg{Type: tea.KeyEnter})
+	defer c.cancel()
+
+	if len(c.history) != 1 || c.history[0] != `Review @"тест name.go" `+raw || strings.Contains(c.View(), "строка") {
+		t.Fatal("wrong paste expansion")
+	}
+}
+
+func TestEffortAndRender(t *testing.T) {
+	c := testChat(t)
+	c.setInput("/effort hg")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.currentEffort() != "high" {
+		t.Fatal(c.View())
+	}
+
+	c.setInput("/effort default")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.currentEffort() != "default" {
+		t.Fatal(c.View())
+	}
+
+	md := "## Heading\n- **bold**\n| key | value |\n| --- | --- |\n| α | 42 |\n```go\nfunc test() {}\n```"
+
+	v := ansi.Strip(markdown(md, 50))
+	if !strings.Contains(v, "• bold") || !strings.Contains(v, "│ 42") || !strings.Contains(v, "func test() {}") {
+		t.Fatal(v)
+	}
+
+	if got := bashSummary([]string{`$ "cat main.go"`, `$ "go test ./..."`, `$ "echo secret > file"`}); got != " · cat main.go · go test" {
+		t.Fatal(got)
+	}
+}
+
+func TestSavedPrompts(t *testing.T) {
+	home := t.TempDir()
+	t.Chdir(home)
+
+	s, err := agent.OpenSession(home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	c := testChat(t)
+	c.session = s
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":10,"prompt_tokens_details":{"cached_tokens":80}}}`))
+	}))
+	defer server.Close()
+
+	t.Setenv("TEST_KEY", "fake")
+
+	model := agent.Model{ID: "test", KeyEnv: "TEST_KEY", URL: server.URL}
+	c.cfg.Models["main"] = model
+
+	a, err := s.Start(model, "main", io.Discard, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c.agent = a
+	if err := c.branch(true); err == nil {
+		t.Fatal("forked empty session")
+	}
+
+	for _, q := range []string{"first", "second"} {
+		if _, err := a.Turn(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if report := usageReport(s.Total, a.Usage()); !strings.Contains(report, "without cache read 60") {
+		t.Fatal(report)
+	}
+
+	if err := c.branch(false); err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { c.session.Close() }()
+
+	c.key(tea.KeyMsg{Type: tea.KeyUp})
+
+	if c.editor.Value() != "second" {
+		t.Fatal(c.editor.Value())
+	}
+
+	c.setInput("/resume frst")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if v := c.View(); !strings.Contains(v, "first") || !strings.Contains(v, "second") || c.session.Total.Requests != 2 {
+		t.Fatal(v)
+	}
+}
+
+func TestMarkdownAnswers(t *testing.T) {
+	text := "## Summary\n\n- **Fixed** `foo.go`\n- *Tests* [details](https://example.test)\n\n```go\nfmt.Println(\"**literal**\")\n```\n\n> checked"
+	c := testChat(t)
+	c.message("", text)
+
+	view := ansi.Strip(c.View())
+	for _, want := range []string{"Summary", "• Fixed foo.go", "Tests details (https://example.test)", "**literal**", "│ checked"} {
+		if !strings.Contains(view, want) {
+			t.Fatal(view)
+		}
+	}
+
+	if strings.ContainsAny(view, "`#") || strings.Contains(view, "**Fixed**") || c.thread[0].text != text {
+		t.Fatal(view)
+	}
+
+	if strings.Contains(markdown("&#27;[31m", 40), "\x1b[31m") {
+		t.Fatal("decoded terminal escape")
+	}
+}
+
+func TestIdleCacheNotification(t *testing.T) {
+	c := testChat(t)
+	now := time.Now()
+	c.session.Cache = agent.CacheSample{At: now, Input: 5000, Read: 4500}
+	c.warnIdle(now.Add(299 * time.Second))
+
+	if len(c.thread) != 0 {
+		t.Fatal("early")
+	}
+
+	c.warnIdle(now.Add(5 * time.Minute))
+	c.warnIdle(now.Add(6 * time.Minute))
+
+	if len(c.thread) != 1 || !strings.Contains(c.View(), "may have expired") {
+		t.Fatal(c.View())
+	}
+
+	path := "config.yaml"
+
+	t.Chdir(t.TempDir())
+
+	if err := os.WriteFile(path, []byte("models:\n  main: {id: test, cache_warn_after: 0s}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := readConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c.cfg = cfg
+	c.warned = time.Time{}
+	c.warnIdle(now.Add(time.Hour))
+
+	if len(c.thread) != 1 {
+		t.Fatal("disabled")
+	}
+}
+
+func TestResumeScrolling(t *testing.T) {
+	c := testChat(t)
+	if err := json.Unmarshal([]byte(`{"messages":[{"role":"user","content":"first"},{"role":"assistant","content":"`+strings.Repeat(`long answer\n`, 60)+`last"}]}`), c.session); err != nil {
+		t.Fatal(err)
+	}
+
+	c.showHistory()
+
+	size := tea.WindowSizeMsg{Width: 65, Height: 12}
+
+	_, cmd := c.Update(size)
+	if cmd == nil || cmd() != tea.EnableMouseCellMotion() || !c.view.AtBottom() || !strings.Contains(c.View(), "last") {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress})
+
+	offset := c.view.YOffset
+	if c.view.AtBottom() {
+		t.Fatal("wheel ignored after resume")
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+
+	if c.view.YOffset >= offset {
+		t.Fatal("page up ignored")
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlHome})
+
+	if !strings.Contains(c.View(), "first") {
+		t.Fatal(c.View())
+	}
+
+	c.execute("/mouse")
+
+	if _, cmd = c.Update(size); cmd != nil || c.view.MouseWheelEnabled {
+		t.Fatal("overrode native selection")
+	}
+}
+
+func TestDragSelection(t *testing.T) {
+	s := selection{"xx\x1b[32mтест\x1b[0m  \nabc", tea.MouseMsg{X: 1, Y: 1}, tea.MouseMsg{X: 2}}
+
+	screen, text := s.render()
+	if text != "тест\nab" || ansi.Strip(screen) != ansi.Strip(s.screen) {
+		t.Fatalf("%q %q", screen, text)
+	}
+
+	c := testChat(t)
+	c.view.MouseWheelEnabled = true
+	m := tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress}
+	c.Update(m)
+	c.drag.screen = "abc"
+	m.Action, m.X = tea.MouseActionMotion, 1
+	c.Update(m)
+
+	if !strings.Contains(c.View(), "\x1b[7mab") {
+		t.Fatal(c.View())
+	}
+
+	m.Action = tea.MouseActionRelease
+	if _, cmd := c.Update(m); cmd == nil || c.drag != nil {
+		t.Fatal("missing copy command")
+	}
+}
+
+func TestClickKeepsFrame(t *testing.T) {
+	c := testChat(t)
+	c.message("", strings.Repeat("older\n", 70)+"last line")
+	c.Update(tea.WindowSizeMsg{Width: 70, Height: 16})
+	c.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress})
+
+	before := c.View()
+	for _, action := range []tea.MouseAction{tea.MouseActionPress, tea.MouseActionRelease} {
+		c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: action, X: 3, Y: 2})
+
+		if c.View() != before {
+			t.Fatalf("frame changed on %v", action)
+		}
+	}
+}

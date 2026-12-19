@@ -1,0 +1,10 @@
+default: work
+
+providers:
+  team:
+    base_url: https://api.example.invalid/v1
+    key_env: WORK_API_KEY
+    discovery: true
+
+aliases:
+  work: team/YOUR_MODEL_ID

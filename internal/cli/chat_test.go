@@ -1,0 +1,278 @@
+package cli
+
+import (
+	"context"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/charmbracelet/bubbles/textarea"
+	"github.com/charmbracelet/bubbles/viewport"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/danilrwx/toki/internal/agent"
+)
+
+func testChat(t *testing.T) *chat {
+	t.Helper()
+
+	cfg := configFile{Models: map[string]agent.Model{
+		"main":   {ID: "model-primary", URL: "https://example.test"},
+		"other":  {ID: "model-secondary", URL: "https://example.test"},
+		"remote": {ID: "different", URL: "https://elsewhere.test"},
+	}}
+	c := &chat{ctx: t.Context(), cfg: cfg, agent: agent.New(cfg.Models["main"], io.Discard, ""), inputState: inputState{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 16)}, skillDir: t.TempDir()}
+	c.session = c.agent.Session()
+	c.session.Alias = "main"
+	c.editor.ShowLineNumbers = false
+	c.editor.Prompt = inputPrompt
+	c.Init()
+	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+
+	return c
+}
+
+func TestChatMenu(t *testing.T) {
+	c := testChat(t)
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+
+	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+
+	if len(c.menu) != len(commands) || !strings.Contains(c.View(), "/model") {
+		t.Fatal(c.View())
+	}
+
+	press(tea.KeyDown)
+	press(tea.KeyTab)
+
+	if c.editor.Value() != "/model " || len(c.menu) != 3 {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("secondary")})
+	press(tea.KeyEnter)
+
+	if c.session.Alias != "other" || c.cancel != nil {
+		t.Fatal("wrong model")
+	}
+
+	c.setInput("черновик")
+	press(tea.KeyCtrlP)
+	press(tea.KeyEsc)
+
+	if c.editor.Value() != "черновик" {
+		t.Fatal(c.editor.Value())
+	}
+
+	for _, cmd := range []string{"/model remote", "/unknown", "/skills", "/help", "/session", "/clear"} {
+		c.setInput(cmd)
+		press(tea.KeyEnter)
+
+		if c.session.Alias != "other" || c.cancel != nil {
+			t.Fatal(cmd)
+		}
+	}
+}
+
+func TestChatLayoutAndCancel(t *testing.T) {
+	c := testChat(t)
+	for _, w := range []int{90, 40, 18} {
+		c.Update(tea.WindowSizeMsg{Width: w, Height: 12})
+
+		for _, text := range []string{"/", "/model ", "one\ntwo", ""} {
+			c.setInput(text)
+			c.layout()
+
+			if got := lipgloss.Height(c.View()); got != 12 {
+				t.Fatalf("width %d: %d rows: %s", w, got, c.View())
+			}
+		}
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	c.cancel = cancel
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if ctx.Err() == nil {
+		t.Fatal("turn not cancelled")
+	}
+}
+
+func TestChatNewline(t *testing.T) {
+	c := testChat(t)
+	for _, msg := range []tea.KeyMsg{{Type: tea.KeyRunes, Runes: []rune("первая")}, {Type: tea.KeyCtrlJ}, {Type: tea.KeyRunes, Runes: []rune("вторая")}} {
+		c.Update(msg)
+		_ = c.View()
+	}
+
+	if view := c.View(); !strings.Contains(view, "первая") || !strings.Contains(view, "вторая") {
+		t.Fatal(view)
+	}
+}
+
+func TestMinimalPrompt(t *testing.T) {
+	c := testChat(t)
+
+	rows := strings.Split(ansi.Strip(c.View()), "\n")
+	if got := strings.TrimSpace(rows[0]); got != "┃" || strings.TrimSpace(rows[2]) != "model-primary · reasoning default · ctx —" {
+		t.Fatalf("idle screen: %q", got)
+	}
+}
+
+func TestBashDisplay(t *testing.T) {
+	c := testChat(t)
+	c.add("❯ check")
+	c.Update(toolLine("$ ls"))
+	c.Update(toolLine("$ pwd"))
+
+	check := func(expanded bool) {
+		t.Helper()
+
+		v := c.View()
+		if !strings.Contains(v, "Bash ×2") || strings.Contains(v, "$ ls") != expanded || strings.Contains(v, "$ pwd") != expanded {
+			t.Fatal(v)
+		}
+	}
+	check(false)
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+	check(true)
+	c.add("done")
+	c.add("❯ next")
+	c.Update(toolLine("$ date"))
+	c.execute("/bash")
+	check(false)
+
+	if !strings.Contains(c.View(), "Bash ×1") {
+		t.Fatal(c.View())
+	}
+}
+
+func TestChatRoles(t *testing.T) {
+	c := testChat(t)
+	c.message(inputPrompt, "проверь")
+	c.Update(toolLine("$ ls"))
+	c.message("", "ответ\nещё")
+	c.add("! error")
+
+	view := ansi.Strip(c.View())
+	for _, want := range []string{"┃ проверь", "↳ Bash ×1", "  ответ", "  ещё", "! error"} {
+		if !strings.Contains(view, want) {
+			t.Fatal(view)
+		}
+	}
+}
+
+func TestSteeringInput(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.send("start")
+	defer c.cancel()
+
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+
+	c.setInput("/resume")
+	c.key(enter)
+
+	if c.steer.Len() != 0 {
+		t.Fatal("queued local command")
+	}
+
+	c.setInput("только проверь")
+	c.key(enter)
+
+	if c.steer.Len() != 1 || c.editor.Value() != "" || !strings.Contains(c.View(), "только проверь") {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	_, cmd := c.Update(result{err: context.Canceled})
+	if cmd != nil || c.cancel != nil {
+		t.Fatal("continued after cancellation")
+	}
+}
+
+func TestEditSteering(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.send("start")
+	defer c.cancel()
+
+	for _, msg := range []string{"first", "second"} {
+		c.setInput(msg)
+		c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	}
+
+	if v := ansi.Strip(c.View()); !strings.Contains(v, "Steering: first") || !strings.Contains(v, "Alt+↑") {
+		t.Fatal(v)
+	}
+
+	c.setInput("draft")
+	c.Update(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
+
+	if c.editor.Value() != "first\nsecond\ndraft" || c.steer.Len() != 0 || len(c.history) != 1 {
+		t.Fatal(c.View())
+	}
+}
+
+func TestTurnStats(t *testing.T) {
+	u := agent.Usage{Requests: 3, Input: 51100, Output: 55, Complete: true, CacheKnown: true}
+	for cached, want := range map[int]string{0: "51.1K", 50288: "812", 51100: "0"} {
+		u.Cached = cached
+		if got := turnStats(2*time.Second, u); got != "2s (↑"+want+"/51.1K ↓55)" {
+			t.Fatal(got)
+		}
+	}
+
+	if got := turnStats(time.Second, agent.Usage{Input: 1, Output: 8, Complete: true}); got != "1s (↑—/1 ↓8)" {
+		t.Fatal(got)
+	}
+
+	if got := turnStats(2*time.Second, agent.Usage{Input: 10}); got != "2s" {
+		t.Fatal(got)
+	}
+}
+
+func TestTokenCount(t *testing.T) {
+	for n, want := range map[int]string{0: "0", 999: "999", 1000: "1K", 2341: "2.3K", 999949: "999.9K", 999950: "1M", 1250000: "1.2M", 1600000000: "1.6B"} {
+		if got := tokenCount(n); got != want {
+			t.Errorf("%d: %s, want %s", n, got, want)
+		}
+	}
+}
+
+func TestClearScreen(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.send("previous")
+	defer c.cancel()
+
+	c.Update(toolLine("$ old"))
+	c.setInput("steer")
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	c.setInput("draft")
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
+	c.Update(tea.WindowSizeMsg{Width: 60, Height: 16})
+
+	if v := c.View(); strings.Contains(v, "previous") || strings.Contains(v, "Bash") || !strings.Contains(v, "draft") || !strings.Contains(v, "steer") || c.stopping {
+		t.Fatal(v)
+	}
+
+	c.Update(toolLine("$ new"))
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+
+	if v := c.View(); !strings.Contains(v, "$ old") || !strings.Contains(v, "$ new") {
+		t.Fatal(v)
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+
+	if v := c.View(); strings.Contains(v, "previous") || !strings.Contains(v, "Bash ×1") {
+		t.Fatal(v)
+	}
+}

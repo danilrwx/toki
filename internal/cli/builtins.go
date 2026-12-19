@@ -1,0 +1,58 @@
+package cli
+
+import (
+	"os"
+	"strings"
+
+	"github.com/danilrwx/toki/internal/auth"
+)
+
+// Starter IDs are suggestions, not evidence of access. Never send ChatGPT
+// OAuth tokens to /models or use API credits as a subscription fallback.
+const openAIModels = "gpt-6.3-astra gpt-6.2-sol gpt-6.1-terra gpt-6-luna gpt-6.2-astra gpt-6.1-sol gpt-6-astra gpt-6-sol gpt-5.6-sol gpt-5.6-terra gpt-5.6-luna gpt-5.5 gpt-5.4 gpt-5.4-mini gpt-5.3-codex"
+
+func compatible(base, key, ids string) provider {
+	return provider{BaseURL: base, KeyEnv: key, Discovery: true, starters: strings.Fields(ids)}
+}
+
+// Connection presets only. The agent loop does not depend on vendor names.
+var builtins = map[string]provider{
+	"openai":      {Auth: "chatgpt"},
+	"openai-api":  {API: responsesAPI, BaseURL: auth.OpenAI, KeyEnv: "OPENAI_API_KEY", Discovery: true, starters: strings.Fields(openAIModels)},
+	"anthropic":   compatible("https://api.anthropic.com/v1", "ANTHROPIC_API_KEY", "claude-sonnet-5-5 claude-opus-5-5 claude-haiku-5-5 claude-sonnet-4-6"),
+	"gemini":      compatible("https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", "gemini-flash-latest gemini-pro-latest gemini-4-argon gemini-4-neon"),
+	"openrouter":  compatible("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", "anthropic/claude-sonnet-5.5 deepseek/deepseek-v4.1-flash google/gemini-3.5-flash"),
+	"deepseek":    compatible("https://api.deepseek.com", "DEEPSEEK_API_KEY", "deepseek-flash deepseek-v4-pro"),
+	"xai":         compatible("https://api.x.ai/v1", "XAI_API_KEY", "grok-4.7 grok-4.6"),
+	"mistral":     compatible("https://api.mistral.ai/v1", "MISTRAL_API_KEY", "mistral-large-latest codestral-latest"),
+	"groq":        compatible("https://api.groq.com/openai/v1", "GROQ_API_KEY", "openai/gpt-oss-120b openai/gpt-oss-20b"),
+	"cerebras":    compatible("https://api.cerebras.ai/v1", "CEREBRAS_API_KEY", "gpt-oss-120b qwen-3.8-27b"),
+	"together":    compatible("https://api.together.ai/v1", "TOGETHER_API_KEY", "deepseek-ai/DeepSeek-V4.1-Flash moonshotai/Kimi-K3"),
+	"fireworks":   compatible("https://api.fireworks.ai/inference/v1", "FIREWORKS_API_KEY", "accounts/fireworks/models/deepseek-v4p1-flash"),
+	"moonshot":    compatible("https://api.moonshot.ai/v1", "MOONSHOT_API_KEY", "kimi-k3.1-pro kimi-k2.7-code"),
+	"zai":         compatible("https://api.z.ai/api/paas/v4", "ZAI_API_KEY", "glm-5.3 glm-5.3-flash"),
+	"minimax":     compatible("https://api.minimax.io/v1", "MINIMAX_API_KEY", "MiniMax-M4 MiniMax-M3.1-Flash"),
+	"nvidia":      compatible("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY", "moonshotai/kimi-k3.1-pro z-ai/glm-5.3-flash"),
+	"huggingface": compatible("https://router.huggingface.co/v1", "HF_TOKEN", "Qwen/Qwen4-35B-A3B zai-org/GLM-5.3"),
+	"vercel":      compatible("https://ai-gateway.vercel.sh/v1", "AI_GATEWAY_API_KEY", "anthropic/claude-sonnet-4.6"),
+	"ollama":      {BaseURL: "http://127.0.0.1:11434/v1", Auth: "none", Discovery: true},
+	"lmstudio":    {BaseURL: "http://127.0.0.1:1234/v1", Auth: "none", Discovery: true},
+	"llamacpp":    {BaseURL: "http://127.0.0.1:8080/v1", Auth: "none", Discovery: true},
+	"vllm":        {BaseURL: "http://127.0.0.1:8000/v1", Auth: "none", Discovery: true},
+}
+
+func (p provider) status(name string) string {
+	if p.Auth == "none" {
+		return "local"
+	}
+
+	if os.Getenv(p.KeyEnv) != "" {
+		return "env"
+	}
+
+	if p.profile(name).Saved() {
+		return "saved"
+	}
+
+	return ""
+}

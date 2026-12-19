@@ -1,0 +1,67 @@
+package agent
+
+import (
+	"encoding/json"
+	"errors"
+)
+
+// Only protocol fields cross the wire, never journal metadata or Responses items.
+type chatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+	Calls   []call `json:"tool_calls,omitempty"`
+	CallID  string `json:"tool_call_id,omitempty"`
+}
+
+func (m generation) chatBody(history []message) map[string]any {
+	messages := make([]chatMessage, len(history))
+	for i, h := range history {
+		messages[i] = chatMessage{h.Role, h.Content, h.Calls, h.CallID}
+	}
+
+	body := map[string]any{"model": m.ID, "messages": messages}
+	if m.Reasoning != "" {
+		body["reasoning_effort"] = m.Reasoning
+	}
+
+	return body
+}
+
+func parseChat(raw []byte, allowBash bool) (message, error) {
+	var response struct {
+		Usage struct {
+			Details struct {
+				Cached *int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
+			PromptTokens     *int `json:"prompt_tokens"`
+			CompletionTokens *int `json:"completion_tokens"`
+		} `json:"usage"`
+		Choices []struct {
+			Message chatMessage `json:"message"`
+			Finish  string      `json:"finish_reason"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(raw, &response); err != nil {
+		return message{}, err
+	}
+
+	if len(response.Choices) != 1 {
+		return message{}, errors.New("expected one choice")
+	}
+
+	choice := response.Choices[0]
+
+	msg := choice.Message
+	reply := message{Role: msg.Role, Content: msg.Content, Calls: msg.Calls}
+	finished := choice.Finish == "stop" && len(reply.Calls) == 0 && reply.Content != ""
+
+	usingTools := allowBash && choice.Finish == "tool_calls" && len(reply.Calls) > 0
+	if reply.Role != "assistant" || (!finished && !usingTools) {
+		return message{}, errors.New("invalid or incomplete provider response")
+	}
+
+	usage := response.Usage
+	reply.setUsage(usage.PromptTokens, usage.CompletionTokens, usage.Details.Cached)
+
+	return reply, nil
+}

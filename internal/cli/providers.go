@@ -1,0 +1,198 @@
+package cli
+
+import (
+	"fmt"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/auth"
+)
+
+const (
+	responsesAPI = "openai-responses"
+	chatAPI      = "openai-chat-completions"
+)
+
+type provider struct {
+	starters  []string
+	API       string                 `yaml:"api"`
+	BaseURL   string                 `yaml:"base_url"`
+	KeyEnv    string                 `yaml:"key_env"`
+	Auth      string                 `yaml:"auth"`
+	Discovery bool                   `yaml:"discovery"`
+	Models    map[string]agent.Model `yaml:"models"`
+}
+
+var (
+	providerName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+	envName      = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+)
+
+func validModelID(id string) bool {
+	return id != "" && len(id) <= 512 && !strings.HasPrefix(id, "/") && strings.IndexFunc(id, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }) < 0
+}
+
+func (p *provider) validate() error {
+	if p.Auth == "chatgpt" {
+		p.starters = strings.Fields(openAIModels)
+		if p.BaseURL == "" {
+			p.BaseURL = auth.OpenAI
+		}
+
+		if p.API == "" {
+			p.API = responsesAPI
+		}
+	}
+
+	if p.API == "" {
+		p.API = chatAPI
+	}
+
+	if p.API != chatAPI && p.API != responsesAPI {
+		return fmt.Errorf("unsupported api: %q", p.API)
+	}
+
+	p.BaseURL = strings.TrimRight(p.BaseURL, "/")
+
+	u, err := url.Parse(p.BaseURL)
+	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(p.BaseURL, "?#") || (u.Scheme != "https" && (u.Scheme != "http" || u.Hostname() != "127.0.0.1")) {
+		return fmt.Errorf("expected HTTPS base_url or HTTP on 127.0.0.1, without credentials, query or fragment")
+	}
+
+	if p.Auth == "" {
+		p.Auth = "bearer"
+	}
+
+	switch p.Auth {
+	case "chatgpt":
+		if p.BaseURL != auth.OpenAI || p.API != responsesAPI || p.KeyEnv != "" || p.Discovery {
+			return fmt.Errorf("ChatGPT requires OpenAI Responses without key_env or discovery")
+		}
+	case "none":
+		if p.KeyEnv != "" || u.Hostname() != "127.0.0.1" {
+			return fmt.Errorf("auth: none requires 127.0.0.1 and no key_env")
+		}
+	case "bearer":
+		if !envName.MatchString(p.KeyEnv) {
+			return fmt.Errorf("expected key_env for bearer authentication")
+		}
+	default:
+		return fmt.Errorf("unsupported auth: %q", p.Auth)
+	}
+
+	for id, m := range p.Models {
+		if !validModelID(id) || m.URL != "" || m.KeyEnv != "" || m.ID != "" {
+			return fmt.Errorf("invalid model metadata for %q: use a model ID as the key and set connection fields on the provider", id)
+		}
+	}
+
+	return nil
+}
+
+func (cfg configFile) resolve(ref string) (agent.Model, error) {
+	name, id, _ := strings.Cut(ref, "/")
+
+	p, ok := cfg.Providers[name]
+	if !ok || !validModelID(id) {
+		return agent.Model{}, fmt.Errorf("unknown model: %q (expected alias or provider/model)", ref)
+	}
+
+	return p.model(name, id), nil
+}
+
+func (p provider) model(name, id string) agent.Model {
+	m := p.Models[id]
+	if p.Auth == "chatgpt" && m.ContextWindow == 0 {
+		switch id {
+		case "gpt-5.3-codex", "gpt-5.4-mini":
+			m.ContextWindow = 400000
+		default:
+			if slices.Contains(p.starters, id) {
+				m.ContextWindow = 272000
+			}
+		}
+	}
+
+	m.ID = id
+	m.Provider = name
+
+	m.URL = p.BaseURL + "/chat/completions"
+	if p.API == responsesAPI {
+		m.Responses = true
+		m.URL = p.BaseURL + "/responses"
+	}
+
+	m.ChatGPT = p.Auth == "chatgpt"
+	m.KeyEnv = p.KeyEnv
+	m.NoAuth = p.Auth == "none"
+
+	return m
+}
+
+func (cfg *configFile) prepare() error {
+	if cfg.Models == nil {
+		cfg.Models = make(map[string]agent.Model)
+	}
+
+	legacy := map[string]bool{}
+
+	for alias := range cfg.Models {
+		name, _, slash := strings.Cut(alias, "/")
+		if slash {
+			legacy[name] = true
+		}
+
+		if _, ok := cfg.Providers[name]; ok && slash {
+			return fmt.Errorf("legacy model conflicts with provider: %q", alias)
+		}
+	}
+
+	if cfg.Providers == nil {
+		cfg.Providers = make(map[string]provider)
+	}
+
+	for name, p := range builtins {
+		if _, configured := cfg.Providers[name]; !configured && !legacy[name] {
+			cfg.Providers[name] = p
+		}
+	}
+
+	for name, p := range cfg.Providers {
+		if !providerName.MatchString(name) {
+			return fmt.Errorf("invalid provider ID: %q", name)
+		}
+
+		if err := p.validate(); err != nil {
+			return fmt.Errorf("provider %s: %w", name, err)
+		}
+
+		cfg.Providers[name] = p
+		for id := range p.Models {
+			ref := name + "/" + id
+			cfg.Models[ref] = p.model(name, id)
+		}
+	}
+
+	for alias, ref := range cfg.Aliases {
+		if _, ok := cfg.Models[alias]; ok || !providerName.MatchString(alias) {
+			return fmt.Errorf("invalid or duplicate alias: %q", alias)
+		}
+
+		model, err := cfg.resolve(ref)
+		if err != nil {
+			return fmt.Errorf("alias %s: %w", alias, err)
+		}
+
+		cfg.Models[alias] = model
+	}
+
+	return nil
+}
+
+func (p provider) profile(name string) auth.Profile {
+	return auth.Profile{Name: name, Base: p.BaseURL, Env: p.KeyEnv, ChatGPT: p.Auth == "chatgpt"}
+}

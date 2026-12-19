@@ -1,0 +1,125 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/danilrwx/toki/internal/auth"
+	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type headers http.Header
+
+func (h headers) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	for k, v := range h {
+		req.Header[k] = v
+	}
+
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+func expand(value string) (string, error) {
+	var err error
+
+	text := os.Expand(value, func(name string) string {
+		v, ok := os.LookupEnv(name)
+		if !ok {
+			err = fmt.Errorf("missing MCP environment variable %q", name)
+		}
+
+		return v
+	})
+
+	return text, err
+}
+
+func (s Server) connect(ctx context.Context, name string, login sdkauth.OAuthHandler) (*sdk.ClientSession, error) {
+	var transport sdk.Transport
+
+	if s.Command != "" {
+		cmd := exec.Command(s.Command, s.Args...)
+
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LANG=C.UTF-8"}
+		for k, v := range s.Env {
+			value, err := expand(v)
+			if err != nil {
+				return nil, err
+			}
+
+			cmd.Env = append(cmd.Env, k+"="+value)
+		}
+
+		transport = &sdk.CommandTransport{Command: cmd, TerminateDuration: time.Second}
+	} else {
+		h := http.Header{}
+
+		for k, v := range s.Headers {
+			value, err := expand(v)
+			if err != nil {
+				return nil, err
+			}
+
+			h.Set(k, value)
+		}
+
+		if login == nil && h.Get("Authorization") == "" {
+			token, err := auth.MCP(name, s.URL).MCPToken(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			if token != "" {
+				h.Set("Authorization", "Bearer "+token)
+			}
+		}
+
+		client := &http.Client{Transport: headers(h), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		transport = &sdk.StreamableClientTransport{Endpoint: s.URL, HTTPClient: client, DisableStandaloneSSE: true, MaxRetries: -1, OAuthHandler: login}
+	}
+
+	client := sdk.NewClient(&sdk.Implementation{Name: "toki", Version: "dev"}, nil)
+
+	session, err := client.Connect(ctx, transport, &sdk.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+
+		if s.Command != "" {
+			return nil, fmt.Errorf("MCP %s: stdio connection failed; check command and environment", name)
+		}
+
+		return nil, fmt.Errorf("MCP %s: connection failed; check endpoint or run tk mcp login %s", name, name)
+	}
+
+	return session, nil
+}
+
+func (s Server) Login(ctx context.Context, name string, out io.Writer) error {
+	if !strings.HasPrefix(s.URL, "https://") || len(s.Headers) != 0 {
+		return errors.New("MCP OAuth needs an HTTPS server without static headers")
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+
+	return auth.MCP(name, s.URL).MCPLogin(out, func(h sdkauth.OAuthHandler) error {
+		cs, err := s.connect(ctx, name, h)
+		if err != nil {
+			return err
+		}
+
+		return cs.Close()
+	})
+}
+
+func (s Server) Logout(name string) error { return auth.MCP(name, s.URL).Logout() }

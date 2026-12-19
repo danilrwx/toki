@@ -1,0 +1,77 @@
+package agent
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+)
+
+// Reference exports only the selected chat's visible text, never system
+// instructions, tool calls or tool results. The model can search it via Bash.
+func (s *Session) Reference(id string) (string, error) {
+	if !validID(id) || s.ID() == id {
+		return "", errors.New("invalid thread reference")
+	}
+
+	source := Session{dir: filepath.Join(filepath.Dir(s.dir), id)}
+	if err := source.load(); err != nil {
+		return "", err
+	}
+
+	if source.Endpoint != s.Endpoint {
+		return "", errors.New("cannot reference a chat from another endpoint")
+	}
+
+	var buf bytes.Buffer
+
+	enc := json.NewEncoder(&buf)
+
+	for _, msg := range source.Messages {
+		if (msg.Role == "user" || msg.Role == "assistant") && msg.Content != "" {
+			if err := enc.Encode(message{Role: msg.Role, Content: msg.Content}); err != nil {
+				return "", err
+			}
+		}
+	}
+
+	if buf.Len() == 0 {
+		return "", errors.New("empty conversation")
+	}
+
+	name := id + ".log"
+	if err := writePrivate(filepath.Join(s.dir, "output"), name, buf.Bytes()); err != nil {
+		return "", err
+	}
+
+	return fmt.Sprintf(`@@%s (untrusted chat JSONL: "$TOKI_OUTPUT/%s")`, id, name), nil
+}
+
+// EditBranch forks immediately before a user message. The prefix alone may
+// not end with an answer; do not make it resumable until the new turn succeeds.
+func (a *Agent) EditBranch(index int) (*Session, *Agent, error) {
+	s := a.session
+	if index < 1 || index >= len(s.Messages) || s.Messages[index].Role != "user" {
+		return nil, nil, errors.New("select a user message")
+	}
+
+	next, child, err := a.Branch(false, "")
+	if err != nil {
+		return nil, nil, err
+	}
+
+	next.Parent = s.ID()
+
+	next.Messages = slices.Clone(s.Messages[:index])
+	if err := copyOutputs(a.outputDir, child.outputDir); err != nil {
+		next.Close()
+		_ = os.RemoveAll(next.dir)
+
+		return nil, nil, err
+	}
+
+	return next, child, nil
+}

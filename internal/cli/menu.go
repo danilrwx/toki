@@ -1,0 +1,368 @@
+package cli
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/danilrwx/toki/internal/skills"
+)
+
+type choice struct{ value, detail string }
+
+var commands = []choice{
+	{"/help", "Commands and shortcuts"},
+	{"/model", "Choose a model"},
+	{"/login", "Sign in to a provider"},
+	{"/logout", "Remove a saved credential"},
+	{"/skills", "Attach a skill"},
+	{"/mcp", "MCP servers and sign-in"},
+	{"/resume", "Choose a saved session"},
+	{"/session", "Current session and model"},
+	{"/bash", "Show or hide commands · Ctrl+O"},
+	{"/clear", "Clear display, keep context · Ctrl+L"},
+	{"/new", "Start a new chat"},
+	{"/fork", "Branch the current chat"},
+	{"/queue", "After this turn · Ctrl+Q"},
+	{"/handoff", "Draft a new chat for a goal · 1 request"},
+	{"/usage", "Tokens, cache and cost"},
+	{"/cache", "Last hit rate, misses and drops"},
+	{"/effort", "Choose reasoning effort"},
+	{"/mouse", "Toggle wheel scrolling / native selection"},
+	{"/exit", "Quit"},
+}
+
+func (c *chat) visible() int {
+	return min(len(c.menu), 6, max(0, c.height-c.editor.Height()-4-c.activityRows()-c.queueHeight()))
+}
+func (c *chat) setInput(text string) { c.editor.SetValue(text); c.suggest() }
+func (c *chat) restoreDraft() {
+	text := c.draft
+	c.draft = ""
+	c.setInput(text)
+}
+
+func (c *chat) suggest() {
+	c.menu = nil
+	c.selected = 0
+
+	text := c.editor.Value()
+
+	c.mention = ""
+	if c.picker != "" {
+		c.promptMenu(text)
+		return
+	}
+
+	if !strings.HasPrefix(text, "/") {
+		c.filesMenu(text)
+
+		if !strings.HasPrefix(c.mention, "@@") {
+			c.sessions = nil
+		}
+
+		return
+	}
+
+	name, q, args := strings.Cut(text, " ")
+	if !args || name != "/resume" {
+		c.sessions = nil
+	}
+
+	if !args {
+		name = strings.ToLower(name)
+		for _, item := range commands {
+			if rank(item.value, name) >= 0 {
+				c.menu = append(c.menu, item)
+			}
+		}
+
+		slices.SortStableFunc(c.menu, func(a, b choice) int { return rank(a.value, name) - rank(b.value, name) })
+
+		return
+	}
+
+	var choices []choice
+
+	switch name {
+	case "/mcp":
+		for id, s := range c.cfg.servers {
+			if strings.HasPrefix(s.URL, "https://") && len(s.Headers) == 0 {
+				choices = append(choices, choice{"login " + id, s.Source}, choice{"logout " + id, s.Source})
+			}
+
+			choices = append(choices, choice{"tools " + id, s.Source})
+		}
+	case "/login", "/logout":
+		for id, p := range c.cfg.Providers {
+			if p.Auth != "none" {
+				choices = append(choices, choice{id, p.loginLabel(id)})
+			}
+		}
+	case "/effort":
+		for _, level := range c.efforts() {
+			choices = append(choices, choice{level, ""})
+		}
+	case "/resume":
+		if c.cancel != nil {
+			return
+		}
+
+		c.sessionMenu(q, false)
+
+		return
+	case "/model":
+		current := c.cfg.Models[c.session.Alias]
+
+		shortcuts := make(map[string]bool, len(c.cfg.Aliases))
+		for _, ref := range c.cfg.Aliases {
+			shortcuts[ref] = true
+		}
+
+		for alias, m := range c.cfg.Models {
+			if m.ID == "YOUR_MODEL_ID" || m.ID == "" {
+				continue
+			}
+
+			if shortcuts[alias] && alias != c.session.Alias {
+				continue
+			}
+
+			label := m.ID
+			if m.Provider != "" {
+				label = m.Provider + "/" + m.ID
+				if label == alias {
+					label = ""
+				}
+			}
+
+			if alias == c.session.Alias {
+				label = strings.TrimSpace(label + " · current")
+			} else if current.Provider != m.Provider || current.URL != m.URL {
+				label = strings.TrimSpace(label + " · new chat")
+			} else {
+				label = strings.TrimSpace(label)
+			}
+
+			choices = append(choices, choice{alias, label})
+		}
+	case "/skills":
+		names, err := skills.Available(c.skillDir)
+		if err != nil {
+			c.add(err.Error())
+			return
+		}
+
+		for _, n := range names {
+			choices = append(choices, choice{n, ""})
+		}
+	default:
+		return
+	}
+
+	if name != "/effort" {
+		priority := func(value string) int {
+			switch name {
+			case "/login", "/logout":
+				if value == "openai" {
+					return -1
+				}
+			case "/model":
+				// Keep subscription suggestions ahead of separately billed API models.
+				m := c.cfg.Models[value]
+				if m.ChatGPT {
+					ids := c.cfg.Providers[m.Provider].starters
+					if i := slices.Index(ids, m.ID); i >= 0 {
+						return i - len(ids) - 1
+					}
+
+					return -1
+				}
+			}
+
+			return 0
+		}
+
+		slices.SortFunc(choices, func(a, b choice) int {
+			return cmp.Or(cmp.Compare(priority(a.value), priority(b.value)), strings.Compare(a.value, b.value))
+		})
+	}
+
+	for _, item := range filter(choices, q) {
+		c.menu = append(c.menu, choice{name + " " + item.value, strings.Map(clean, item.detail)})
+	}
+
+	for i, item := range c.menu {
+		if item.value == strings.TrimSpace(text) || q == "" && (item.value == "/model "+c.session.Alias || item.value == "/effort "+c.currentEffort()) {
+			c.selected = i
+		}
+	}
+}
+
+func (c *chat) execute(text string) tea.Cmd {
+	if len(c.menu) > 0 {
+		text = c.menu[c.selected].value
+	}
+
+	name, arg, _ := strings.Cut(strings.TrimSpace(text), " ")
+
+	if name == "/mcp" {
+		return c.mcpMenu(arg)
+	}
+
+	if name == "/login" || name == "/logout" {
+		return c.login(name, arg)
+	}
+
+	if name == "/queue" {
+		if c.cancel == nil {
+			c.setInput(arg)
+			c.add("Idle · Enter to send")
+		} else {
+			c.enqueue(arg)
+		}
+
+		return nil
+	}
+
+	if name == "/handoff" {
+		if strings.TrimSpace(arg) == "" {
+			c.setInput("/handoff ")
+			return nil
+		}
+
+		return c.startHandoff(c.expand(arg))
+	}
+
+	if name == "/fork" && arg != "" {
+		c.add("Use /handoff <goal> for a focused draft · 1 model request")
+		c.setInput("/handoff " + arg)
+
+		return nil
+	}
+
+	if name == "/resume" {
+		if arg == "" {
+			c.setInput("/resume ")
+
+			if len(c.menu) == 0 {
+				c.restoreDraft()
+				c.add("No saved sessions here")
+			}
+
+			return nil
+		}
+
+		if len(c.menu) == 0 {
+			return nil
+		}
+
+		c.restoreDraft()
+
+		if err := c.resume(arg); err != nil {
+			c.add("! " + err.Error())
+		}
+
+		return nil
+	}
+
+	if arg == "" && (name == "/model" || name == "/skills" || name == "/effort") {
+		c.setInput(name + " ")
+
+		if len(c.menu) == 0 {
+			c.restoreDraft()
+
+			if name == "/model" {
+				c.add("No models · use /login or /model provider/id")
+			} else {
+				c.add("No installed skills. Use tk skills install REPO.")
+			}
+		}
+
+		return nil
+	}
+
+	c.restoreDraft()
+
+	if arg != "" && name != "/model" && name != "/skills" && name != "/effort" {
+		c.add("Unexpected argument for " + name)
+		return nil
+	}
+
+	switch name {
+	case "/mouse":
+		c.view.MouseWheelEnabled = !c.view.MouseWheelEnabled
+		if c.view.MouseWheelEnabled {
+			c.add("Wheel on · Shift+drag to select")
+			return tea.EnableMouseCellMotion
+		}
+
+		c.add("Native selection · PgUp/PgDn to scroll")
+
+		return tea.DisableMouse
+	case "/effort":
+		if !slices.Contains(c.efforts(), arg) {
+			c.add("! Unknown effort")
+			return nil
+		}
+
+		c.add("Reasoning · " + arg)
+
+		if arg == "default" {
+			arg = ""
+		}
+
+		c.agent.SetEffort(arg)
+	case "/cache":
+		c.add(c.cacheReport())
+	case "/usage":
+		c.add(usageReport(c.session.Total, c.agent.Usage()))
+	case "/new", "/fork":
+		if err := c.branch(name == "/fork"); err != nil {
+			c.add("! " + err.Error())
+		}
+	case "/exit":
+		return tea.Quit
+	case "/bash":
+		c.toggleBash()
+	case "/clear":
+		return c.clearScreen()
+	case "/help":
+		var lines []string
+		for _, item := range commands {
+			lines = append(lines, item.value+"  "+item.detail)
+		}
+
+		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\nCtrl+Q queue · Alt+↑ edit queue · Ctrl+End latest · Shift+drag select\nEnter while working: steer · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Ctrl+J newline · Esc cancel · Ctrl+D quit\nBash and MCP run without confirmation.")
+	case "/session":
+		c.add(fmt.Sprintf("%s · %s · %s · %d saved messages", c.session.ID(), c.session.Alias, c.cfg.Models[c.session.Alias].ID, len(c.session.Messages)))
+	case "/model", "/skills":
+		if name == "/model" {
+			model, alias, err := c.cfg.selectModel(arg)
+			if err == nil {
+				err = c.switchModel(alias, model)
+			}
+
+			if err != nil {
+				c.add("! " + err.Error())
+			} else {
+				c.add("Model · " + alias + " · " + model.ID)
+			}
+		} else {
+			skill, err := skills.Instructions(c.skillDir, []string{arg})
+			if err != nil {
+				c.add("! " + err.Error())
+			} else {
+				c.agent.AddSkill(skill)
+				c.add("Skill · " + arg)
+			}
+		}
+	default:
+		c.add("Unknown command. Type / for commands.")
+	}
+
+	return nil
+}
