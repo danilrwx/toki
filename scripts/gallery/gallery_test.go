@@ -1,0 +1,236 @@
+// Exercise the real TUI without using the developer's config, shell or tmux server.
+package gallery
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+var (
+	binary = flag.String("tk", "../../tk", "path to the Toki executable")
+	update = flag.Bool("update", false, "replace gallery images")
+)
+
+func mock(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Input []struct{ Role, Type string } }
+	if r.URL.Path != "/v1/responses" || json.NewDecoder(r.Body).Decode(&req) != nil {
+		http.Error(w, "unexpected request", 400)
+		return
+	}
+
+	users, step := 0, 0
+
+	for _, m := range req.Input {
+		if m.Role == "user" {
+			users++
+		}
+
+		if m.Type == "function_call_output" {
+			step++
+		}
+	}
+
+	if users > 1 { // Keep the worker busy while the queue is captured.
+		select {
+		case <-r.Context().Done():
+		case <-time.After(15 * time.Second):
+		}
+
+		return
+	}
+
+	calls := []string{"cat retry.py", "python3 -B test_retry.py", `sed -i 's/attempt > limit/attempt >= limit/' retry.py`, "python3 -B test_retry.py"}
+
+	const answer = "The retry loop allowed **one extra attempt**.\n\n```diff\n-    return attempt > limit\n+    return attempt >= limit\n```\n\n`test_retry.py` now passes at the limit and on either side."
+
+	item := map[string]any{"type": "message", "role": "assistant", "content": []map[string]string{{"type": "output_text", "text": answer}}}
+
+	if step < len(calls) {
+		args, _ := json.Marshal(map[string]string{"command": calls[step]})
+		item = map[string]any{"type": "function_call", "name": "bash", "arguments": string(args), "call_id": fmt.Sprintf("cmd%d", step)}
+	}
+
+	cached := 0
+	if step > 0 {
+		cached = 3968 + step*128
+	}
+
+	data, _ := json.Marshal(item)
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	fmt.Fprintf(w, `data: {"type":"response.completed","response":{"status":"completed","output":[%s],"usage":{"input_tokens":%d,"output_tokens":52,"input_tokens_details":{"cached_tokens":%d}}}}`+"\n\n", data, 4120+step*230, cached)
+}
+
+// Freeze only wall-clock fields and the blinking cursor, not the TUI layout.
+var (
+	ansi    = regexp.MustCompile("\x1b\\[([0-9;]*)m")
+	elapsed = regexp.MustCompile(`\b\d+s \(↑`)
+	age     = regexp.MustCompile(`\d+s ago`)
+	working = regexp.MustCompile(`Working \(\d+s\)`)
+)
+
+func TestGallery(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(mock))
+	defer server.Close()
+
+	const out = "../../docs/screenshots"
+	if *update {
+		if err := os.MkdirAll(out, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	frames := map[string]string{}
+	for _, queue := range []bool{false, true} {
+		capture(t, server.URL, queue, frames)
+	}
+
+	for _, shot := range []struct {
+		name, title string
+		size        int
+	}{
+		{"chat", "Inspect commands", 26},
+		{"settings", "Quick settings", 27},
+		{"queue", "Steer and queue", 28},
+		{"cache", "Cache diagnostics", 23},
+	} {
+		file := filepath.Join(out, shot.name+".png")
+
+		data := render(t, frames[shot.name], shot.title, shot.size)
+		if *update {
+			if err := os.WriteFile(file, data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		} else if current, err := os.ReadFile(file); err != nil || !bytes.Equal(data, current) {
+			t.Errorf("%s is stale; run make screenshots", file)
+		}
+	}
+}
+
+func capture(t *testing.T, url string, queue bool, frames map[string]string) {
+	t.Helper()
+	dir := t.TempDir()
+	write := func(name, text string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("retry.py", "def exhausted(attempt, limit):\n    return attempt > limit\n")
+	write("test_retry.py", "from retry import exhausted\nassert not exhausted(2, 3)\nassert exhausted(3, 3)\nassert exhausted(4, 3)\n")
+	write("config.yaml", `default: openai-api/local-mock
+providers:
+  openai-api:
+    api: openai-responses
+    auth: none
+    base_url: `+url+`/v1
+    models:
+      local-mock: {prices: {input: 1, cached: 0.1, output: 4}}
+`)
+
+	exe, err := filepath.Abs(*binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err = os.Symlink(exe, filepath.Join(dir, "tk")); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(args ...string) *exec.Cmd {
+		cmd := exec.Command("tmux", append([]string{"-S", dir + "/tmux", "-f", "/dev/null"}, args...)...)
+		cmd.Dir = dir
+		cmd.Env = []string{"HOME=" + dir, "LANG=C.UTF-8", "TERM=xterm-256color", "PATH=/usr/bin:/bin"}
+
+		return cmd
+	}
+	tmux := func(args ...string) string {
+		t.Helper()
+
+		data, err := run(args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %s: %v: %s", args[0], err, data)
+		}
+
+		return string(data)
+	}
+
+	defer func() { _ = run("kill-server").Run() }()
+
+	tmux("new-session", "-d", "-x", "74", "-y", "21", "./tk", "--config", "config.yaml")
+
+	keys := func(args ...string) { tmux(append([]string{"send-keys"}, args...)...) }
+	wait := func(markers ...string) string {
+		t.Helper()
+
+		var text string
+
+		for deadline := time.Now().Add(8 * time.Second); time.Now().Before(deadline); time.Sleep(40 * time.Millisecond) {
+			raw := tmux("capture-pane", "-ep")
+			text = ansi.ReplaceAllString(raw, "")
+			ok := true
+
+			for _, marker := range markers {
+				if !strings.Contains(text, marker) {
+					ok = false
+					break
+				}
+			}
+
+			if ok {
+				return raw
+			}
+		}
+
+		t.Fatalf("waiting for %q:\n%s", markers, text)
+
+		return ""
+	}
+	wait("local-mock · reasoning")
+	keys("Fix the off-by-one error in the retry limit.", "Enter")
+	wait("now passes", "↓260")
+
+	test := exec.Command("python3", "-B", "test_retry.py")
+	test.Dir = dir
+
+	test.Env = []string{"HOME=" + dir, "PATH=/usr/bin:/bin"}
+	if err := test.Run(); err != nil {
+		t.Fatalf("demo repair failed: %v", err)
+	}
+
+	if queue {
+		tmux("resize-window", "-x", "74", "-y", "15")
+		keys("Check the timeout path too. Start with the retry policy.", "Enter")
+		wait("Working")
+		keys("Add a regression test for zero retries.", "C-q", "Run the full test suite.", "C-q", "Keep the public API unchanged.")
+
+		frames["queue"] = wait("Queued: Run the full test suite.", "Keep the public API unchanged.")
+
+		return
+	}
+
+	keys("C-o")
+
+	frames["chat"] = wait("sed -i", "Fix the off-by-one")
+
+	tmux("resize-window", "-x", "74", "-y", "17")
+	keys("C-o", "/settings", "Enter", "Down", "Down", "Down", "Down", "Down")
+
+	frames["settings"] = wait("❯ Cache keepalive", "Bash environment")
+
+	keys("Escape")
+	tmux("resize-window", "-x", "95", "-y", "16")
+	keys("/cache", "Enter")
+
+	frames["cache"] = wait("Session alerts", "history append-only")
+}
