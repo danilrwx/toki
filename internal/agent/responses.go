@@ -64,7 +64,12 @@ func parseResponses(raw io.Reader, allowBash bool) (message, error) {
 		switch event.Type {
 		case "response.completed":
 			return completed(event.Response, allowBash)
-		case "error", "response.failed", "response.incomplete":
+		case "response.incomplete":
+			partial, _ := completed(event.Response, false)
+			partial.Calls = nil
+
+			return partial, errors.New("incomplete model response")
+		case "error", "response.failed":
 			return message{}, fmt.Errorf("OpenAI Responses: %s", event.Type)
 		}
 	}
@@ -88,11 +93,15 @@ func completed(data []byte, allowBash bool) (message, error) {
 			} `json:"input_tokens_details"`
 		}
 	}
-	if json.Unmarshal(data, &r) != nil || r.Status != "completed" {
+	if json.Unmarshal(data, &r) != nil {
 		return message{}, errors.New("incomplete model response")
 	}
 
 	msg := message{Role: "assistant", Items: r.Output}
+	if r.Status != "completed" {
+		msg.setUsage(r.Usage.Input, r.Usage.Output, r.Usage.Details.Cached)
+		return msg, errors.New("incomplete model response")
+	}
 
 	var text strings.Builder
 

@@ -159,7 +159,21 @@ See [provider configuration and migration](providers.md) for details. Toki shows
 
 OpenAI Responses uses the same opaque session identifier for `prompt_cache_key`, `session-id` and `x-client-request-id`. Resuming a session keeps it; a new chat or fork gets its own. Matching identifiers do not guarantee reuse: the prompt prefix (including tool definitions) must also match, and the provider controls routing and expiration.
 
-For inputs of at least 4,000 tokens, Toki warns if reuse goes from nonzero to zero, or drops by at least 35 percentage points to below 50%. Comparisons use consecutive requests, not turn averages. After five idle minutes following a large cache hit, Toki warns that reuse **may** have expired. This is a local reminder, not a provider TTL. No keepalive request is made. Set `cache_warn_after: 0s` to disable the reminder.
+For inputs of at least 4,000 tokens, Toki warns if reuse goes from nonzero to zero, or drops by at least 35 percentage points to below 50%. Comparisons use consecutive requests, not turn averages. The global `cache` section in `~/.config/toki/config.yaml` controls retention and idle refreshes:
+
+```yaml
+cache:
+  retention: 24h       # default; also in-memory or auto (omit the request field)
+  keepalive: true      # default; false prevents background model requests
+  # after: 4m          # override refresh delay (1m to <24h)
+  # warn_after: 0s     # disable local reminders
+```
+
+OpenAI Responses requests ask for `prompt_cache_retention` by default, including ChatGPT. This is a request, not a confirmed TTL. Extended retention may affect data handling. If a model rejects it, use `auto`; Toki does not silently retry. Local warnings default to 24h for extended retention and 5m otherwise. A model's `cache_warn_after` overrides `warn_after`.
+
+**Keepalive may use quota or incur charges.** In an open interactive chat, after a successful tool-enabled turn, Toki can send the context once more with tools disabled and output capped at 16 tokens. It waits 23h for `24h`, 4m otherwise, and skips missed windows, active work and drafts. No periodic retry, no refresh on resume alone. Esc cancels an active refresh. The answer is discarded, and reported usage is included in session totals, separately itemized in `/cache`.
+
+The estimate assumes one future cold request and reuse of the last cached portion. Toki requires at least 4,000 input tokens, a previous hit and potential savings above twice the estimated refresh cost. API models require configured input, cached and output prices; ChatGPT without prices uses tokens excluding cache reads. This is a heuristic: a refresh always adds total tokens, may miss, and may not extend the cache. `/cache` shows the plan and the age of observed hits, not a guaranteed expiry.
 
 ### Cache example
 

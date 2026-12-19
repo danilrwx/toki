@@ -29,7 +29,7 @@ var commands = []choice{
 	{"/queue", "After this turn · Ctrl+Q"},
 	{"/handoff", "Draft a new chat for a goal · 1 request"},
 	{"/usage", "Tokens, cache and cost"},
-	{"/cache", "Last hit rate, misses and drops"},
+	{"/cache", "Retention, refresh estimate, hits and usage"},
 	{"/effort", "Choose reasoning effort"},
 	{"/mouse", "Toggle wheel scrolling / native selection"},
 	{"/paste", "Paste screenshot or text · Ctrl+V"},

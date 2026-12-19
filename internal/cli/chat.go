@@ -55,6 +55,7 @@ type inputState struct {
 	menu          []choice
 }
 type chat struct {
+	refreshing bool
 	transcript
 	inputState
 	startPrompt       int
@@ -383,6 +384,22 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.warnIdle(time.Time(m))
 
 		cmd = checkIdle()
+		if refresh := c.refreshIdle(time.Time(m)); refresh != nil {
+			cmd = tea.Batch(cmd, refresh, pulse())
+		}
+	case refreshResult:
+		c.cancel()
+		c.cancel = nil
+		c.refreshing = false
+		c.cacheAlerts()
+
+		label := "Cache refresh" + tokenStats(m.usage)
+		if m.err != nil {
+			label += " · " + m.err.Error()
+		}
+
+		c.message("stats", label)
+		cmd = c.continueWork(m.err == nil)
 	case result:
 		c.cacheAlerts()
 

@@ -4,9 +4,10 @@ import "time"
 
 // CacheSample describes one provider response, not the sum over a turn.
 type CacheSample struct {
-	At    time.Time `json:"at"`
-	Input int       `json:"input"`
-	Read  int       `json:"read"`
+	Output int       `json:"output,omitempty"`
+	At     time.Time `json:"at"`
+	Input  int       `json:"input"`
+	Read   int       `json:"read"`
 }
 
 func (s CacheSample) Hit() float64 {
@@ -46,7 +47,11 @@ func (a *Agent) observeCache(m message, u *Usage) {
 		return
 	}
 
-	a.session.Cache = CacheSample{At: time.Now(), Input: m.promptTokens, Read: *m.cached}
+	a.session.Cache = CacheSample{Output: m.completionTokens, At: time.Now(), Input: m.promptTokens, Read: *m.cached}
+	if a.session.Cache.Read > 0 {
+		a.session.LastHit = a.session.Cache.At
+	}
+
 	if a.session.Cache.dropFrom(prev) {
 		a.alerts = append(a.alerts, CacheAlert{prev, a.session.Cache})
 		if a.session.Cache.Read == 0 {

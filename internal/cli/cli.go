@@ -372,10 +372,12 @@ func createConfig(path string) error {
 func (cfg configFile) configureAgent(a *agent.Agent) {
 	a.SetServers(cfg.servers)
 	a.SetBashEnv(cfg.Bash)
+	a.SetCachePolicy(cfg.Cache)
 }
 
 type configFile struct {
-	Bash      agent.BashEnv `yaml:"bash"`
+	Cache     agent.CachePolicy `yaml:"cache"`
+	Bash      agent.BashEnv     `yaml:"bash"`
 	servers   mcp.Servers
 	Providers map[string]provider    `yaml:"providers"`
 	Aliases   map[string]string      `yaml:"aliases"`
@@ -409,6 +411,10 @@ func readConfig(config string) (configFile, error) {
 
 	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return cfg, fmt.Errorf("%s: expected one YAML document", config)
+	}
+
+	if err := cfg.Cache.Validate(); err != nil {
+		return cfg, fmt.Errorf("%s: %w", config, err)
 	}
 
 	if err := cfg.Bash.Validate(); err != nil {
