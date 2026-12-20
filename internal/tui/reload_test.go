@@ -35,12 +35,12 @@ func TestReloadAtomic(t *testing.T) {
 		}
 	}
 
-	const document = "models:\n  main: {id: model-primary, url: 'https://example.test'}\nui: {show_bash: true}\n"
+	const document = "models:\n  main: {id: model-primary, url: 'https://example.test'}\nui: {show_bash: true, statusline: {left: [], right: []}}\n"
 	write("config.yaml", document)
 	write("mcp.yaml", "servers:\n  example: {command: fixture}\n")
 	c.execute("/reload")
 
-	if !c.expanded || len(c.cfg.Servers) != 1 || c.workspace.Root != filepath.Join(dir, "skills") {
+	if !c.expanded || c.statusRows() != 0 || len(c.cfg.Servers) != 1 || c.workspace.Root != filepath.Join(dir, "skills") {
 		t.Fatal(c.View())
 	}
 

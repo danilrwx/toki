@@ -73,8 +73,8 @@ func (c *chat) reload() tea.Cmd {
 	c.add(fmt.Sprintf("Reloaded config and skills · %d MCP servers", len(cfg.Servers)))
 
 	if c.view.MouseWheelEnabled {
-		return tea.EnableMouseCellMotion
+		return tea.Batch(tea.EnableMouseCellMotion, c.refreshGit())
 	}
 
-	return tea.DisableMouse
+	return tea.Batch(tea.DisableMouse, c.refreshGit())
 }

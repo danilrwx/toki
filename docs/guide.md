@@ -15,7 +15,7 @@ Stable builds check GitHub Releases in the background when an interactive chat o
 
 `tk update` checks immediately. A release build with a pinned Ed25519 key verifies the signature over the version, platform archive name and SHA-256 digest, checks the downloaded archive against that digest, then atomically replaces `tk` for the next launch. It preserves ordinary permission bits. The installation directory must be writable. **Without a pinned key, stable builds only notify**, including tagged `go install` builds. Use the original installation method to update them. The initial shell installer checks release checksums, not a pinned signature.
 
-The welcome screen shows the animated Midnight ibis without a background. The ibis grows with the terminal, up to 78 columns by 38 rows. Smaller panes show a compact ibis or open the editor directly. Start typing to dismiss the welcome screen; the editor keeps the first character.
+The welcome screen shows the animated Midnight ibis over a dim ASCII wave. The bird scales with the terminal, up to 78 columns by 38 rows. In wide terminals, dim ASCII ripples expand from one point below the bird and continue past the edges. If the pane is too small for the ibis, Toki shows only the editor. The input stays at the bottom, below the ibis. The ibis stays visible while you type. Send the prompt or insert a newline to dismiss it.
 
 To disable automatic checks or the animated welcome screen, use `~/.config/toki/config.yaml`:
 
@@ -106,7 +106,7 @@ Toki stores credentials in private files, **not an encrypted keychain**. Bash ru
 
 ## Terminal
 
-Set `TOKI_WELCOME=0` to skip the animated cat in new chats. Typing dismisses it immediately.
+Set `TOKI_WELCOME=0` to skip the animated ibis in new chats. Typing dismisses it immediately.
 
 Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, Tab to complete and Enter to run. The interface uses your terminal palette. Code fences with a recognized language tag (such as `go`, `python`, or `diff`) get syntax highlighting. Styling is display-only: the code block’s Copy button copies plain code, and saved responses and `-p` output keep the original Markdown.
 
@@ -122,7 +122,7 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Open quick settings | `/settings` |
 | Choose a model / reasoning level | Ctrl+P or `/model` / `/reasoning` |
 | Show exact Bash commands instead of summaries | Ctrl+O or `/bash` |
-| Move the prompt to the top | Ctrl+L or `/clear`; scroll up or press PgUp to see earlier messages |
+| Clear the screen without deleting scrollback | Ctrl+L or `/clear`; scroll up or press PgUp to see earlier messages |
 | Scroll / jump to the beginning or end | Wheel or PgUp/PgDn / Ctrl+Home or Ctrl+End |
 | Paste a screenshot or text | Ctrl+V or `/paste` |
 | Copy text to clipboard | Left drag and release, or double-click to copy a whole line without surrounding whitespace |
@@ -133,6 +133,34 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Suspend Toki and resume from the shell | Ctrl+Z, then `fg` |
 
 **Quick settings.** `/settings` shows current values. Type to filter, use ↑/↓ and Enter to choose, and Esc to go back. Enter saves the choice to the active configuration file, including a custom `--config` file. For example, `/settings extended off` sets `context.extended: false` immediately and on future launches. Mouse and Bash display use `ui.mouse` and `ui.show_bash`. `/settings effort low` saves `low` for the active model and applies it immediately. Other models keep their own defaults. `/reasoning` (also `/effort`) overrides it for the current chat. New chats use the saved default, and resumed chats keep their override only if that default has not changed. Model sets the launch default in `<config>.default-model` without switching the current chat. Use `/model`, `/effort`, `/mouse` or `/bash` for changes that leave these defaults alone. `keepalive` can incur charges; `environment all` may expose credentials. Existing `allow` and `deny` rules still apply.
+
+### Status line
+
+Set `ui.statusline` in `config.yaml`. List widgets in display order for each side, then run `/reload` in Toki.
+
+```yaml
+ui:
+  statusline:
+    left: [git_branch, git_worktree, model, context]
+    right: [usage, limits]
+```
+
+| Widget | Shows |
+|---|---|
+| `model` | Active model |
+| `effort` | Reasoning level |
+| `context` | Context window usage |
+| `usage` | Session token totals |
+| `cost` | Estimated session cost, if known |
+| `limits` | Subscription limits, if available |
+| `git_branch` | Current Git branch, or a short commit ID when HEAD is detached |
+| `git_worktree` | Directory name of the linked Git worktree in parentheses. Place it after `git_branch` to display both as ` branch (worktree)`. The worktree name stays hidden in the main worktree. |
+
+The default left side is `[model, effort, context, usage, cost]`. The default right side is `[limits]`. Omit a side to keep its default, or set it to `[]` to clear it. Set both sides to `[]` to hide the status line. To move a widget to the other side, remove it from its original side.
+
+Toki skips widgets with no data. It shortens or hides widgets when the terminal is narrow. Git widgets require `git` and refresh every 15 seconds without blocking the interface. Use a Nerd Font in your terminal to display the branch icon.
+
+### Terminal interaction
 
 **Code copy and quotes.** Click `[ Copy ]` in a code block header to copy the original code. Left drag copies the selection. Right drag appends it to the draft as a Markdown quote without sending it. A double-click copies (left) or quotes (right) the whole line and briefly highlights it. You can scroll with the wheel while holding either button; the selection stays anchored to the transcript.
 

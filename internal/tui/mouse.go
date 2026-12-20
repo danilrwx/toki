@@ -138,11 +138,7 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 	}
 
 	if m.Action == tea.MouseActionRelease && c.drag.start.Button == tea.MouseButtonLeft && !c.drag.moved && c.modelMenu() && (c.cancel == nil || c.operation == answering) && c.drag.start.X == m.X && c.drag.start.Y == m.Y && c.drag.end.X == m.X && c.drag.end.Y == m.Y {
-		row := m.Y
-
-		if height := c.visibleRows(); height > 0 {
-			row -= height + 1
-		}
+		row := m.Y - c.inputAreaTop()
 
 		if n := c.visible(); row >= 0 && row < n {
 			c.drag = nil

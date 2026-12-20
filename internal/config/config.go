@@ -63,10 +63,11 @@ type File struct {
 	Paths   Paths               `yaml:"-"`
 	Context agent.ContextPolicy `yaml:"context"`
 	UI      struct {
-		Mouse               *bool `yaml:"mouse"`
-		ShowBash            bool  `yaml:"show_bash"`
-		Welcome             *bool `yaml:"welcome"`
-		SubscriptionRefresh *bool `yaml:"subscription_refresh"`
+		Mouse               *bool      `yaml:"mouse"`
+		ShowBash            bool       `yaml:"show_bash"`
+		Welcome             *bool      `yaml:"welcome"`
+		SubscriptionRefresh *bool      `yaml:"subscription_refresh"`
+		Statusline          Statusline `yaml:"statusline"`
 	} `yaml:"ui"`
 	Update struct {
 		Automatic *bool `yaml:"automatic"`
@@ -117,6 +118,10 @@ func (cfg File) decode(config string, data []byte) (File, error) {
 	}
 
 	if err := cfg.Bash.Validate(); err != nil {
+		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
+
+	if err := cfg.UI.Statusline.validate(); err != nil {
 		return cfg, fmt.Errorf("%s: %w", config, err)
 	}
 

@@ -145,7 +145,7 @@ func TestMinimalPrompt(t *testing.T) {
 	c := testChat(t)
 
 	rows := strings.Split(ansi.Strip(c.View()), "\n")
-	if got := strings.TrimSpace(rows[0]); got != "┃" || strings.TrimSpace(rows[1]) != "model-primary · default · —" {
+	if got := strings.TrimSpace(rows[len(rows)-2]); got != "┃" || strings.TrimSpace(rows[len(rows)-1]) != "model-primary · default · —" {
 		t.Fatalf("idle screen: %q", got)
 	}
 }
@@ -390,7 +390,7 @@ func TestWelcome(t *testing.T) {
 		c.Update(blink{c.frame})
 	}
 
-	if !strings.Contains(ansi.Strip(c.View()), "⠐⠒⠲⠤⠤⠄") {
+	if c.frame != 7 || !c.showMascot() {
 		t.Fatal(c.View())
 	}
 
@@ -402,21 +402,48 @@ func TestWelcome(t *testing.T) {
 
 	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
 
-	if strings.Contains(ansi.Strip(c.View()), inputPrompt) {
-		t.Fatal("editor visible on welcome screen")
+	checkPrompt := func(want string) {
+		t.Helper()
+
+		rows := strings.Split(ansi.Strip(c.View()), "\n")
+		if len(rows) != c.height || strings.TrimSpace(rows[len(rows)-2]) != want || !strings.Contains(rows[len(rows)-1], "model-primary") {
+			t.Fatal(c.View())
+		}
 	}
+	checkPrompt("┃")
 
 	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("я")})
 	c.Update(blink{7})
 
-	if view := ansi.Strip(c.View()); strings.Contains(view, "Toki") || !strings.HasPrefix(view, inputPrompt+"я") {
-		t.Fatal(view)
+	if !c.showMascot() || !strings.Contains(c.View(), "Toki") || c.frame != 8 {
+		t.Fatal(c.View())
+	}
+
+	checkPrompt("┃ я")
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlJ})
+
+	if c.showMascot() || c.editor.Value() != "я\n" {
+		t.Fatal(c.View())
 	}
 
 	c.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	checkPrompt("┃ я")
 
-	if c.showMascot() || !strings.HasPrefix(ansi.Strip(c.View()), inputPrompt) {
+	if c.showMascot() {
 		t.Fatal(c.View())
+	}
+}
+
+func TestWelcomeWithoutStatusline(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "1")
+	c := testChat(t)
+	c.cfg.UI.Statusline = config.Statusline{Left: []config.Widget{}, Right: []config.Widget{}}
+
+	view := ansi.Strip(c.View())
+	rows := strings.Split(view, "\n")
+
+	if !strings.Contains(view, "Toki") || len(rows) != c.height || strings.TrimSpace(rows[len(rows)-1]) != "┃" {
+		t.Fatal(view)
 	}
 }
 
@@ -429,14 +456,15 @@ func TestWelcomeLayout(t *testing.T) {
 		width, height int
 		artRows       int
 	}{
-		{42, 11, 4}, {42, 20, 13}, {80, 16, 4}, {66, 20, 13}, {45, 22, 13}, {46, 22, 17}, {80, 22, 17},
+		{26, 10, 4}, {42, 11, 5}, {42, 20, 14}, {80, 16, 10}, {66, 20, 14}, {45, 22, 16}, {80, 23, 17},
 	} {
 		c.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
 
 		view := ansi.Strip(c.View())
+		art := scaleIbis(midnightFrames[0], size.artRows)
+
 		if lipgloss.Height(view) != size.height || lipgloss.Width(view) > size.width ||
-			strings.Contains(view, "⢀⣠⠴⠒⠒") != (size.artRows == 13) ||
-			strings.Contains(view, "⣀⡤⠔⠒") != (size.artRows == 17) || strings.Contains(view, inputPrompt) || !strings.Contains(view, "Toki") {
+			!strings.Contains(withoutWave(view), strings.TrimRight(art[size.artRows/2], " ")) || !strings.Contains(view, inputPrompt) || !strings.Contains(view, "Toki") {
 			t.Fatalf("%dx%d:\n%s", size.width, size.height, view)
 		}
 	}
@@ -683,11 +711,21 @@ func TestClearKeepsScrollback(t *testing.T) {
 		c.message("", body)
 		c.setInput("draft")
 
+		checkPrompt := func(want string) {
+			t.Helper()
+
+			rows := strings.Split(ansi.Strip(c.View()), "\n")
+			if len(rows) != c.height || strings.TrimSpace(rows[len(rows)-2]) != want {
+				t.Fatal(c.View())
+			}
+		}
 		key := func(k tea.KeyType) { c.Update(tea.KeyMsg{Type: k}) }
 		key(tea.KeyCtrlHome)
 		key(tea.KeyCtrlL)
 
-		if v := ansi.Strip(c.View()); !strings.HasPrefix(v, "┃ draft") || !c.view.AtBottom() {
+		checkPrompt("┃ draft")
+
+		if v := c.View(); strings.Contains(v, "last old line") || !c.view.AtBottom() {
 			t.Fatal(v)
 		}
 
@@ -697,6 +735,7 @@ func TestClearKeepsScrollback(t *testing.T) {
 			t.Fatal(c.View())
 		}
 
+		checkPrompt("┃ draft")
 		key(tea.KeyCtrlEnd)
 		c.message("", "new reply")
 		c.Update(tea.WindowSizeMsg{Width: 55, Height: 16})
@@ -715,7 +754,9 @@ func TestClearKeepsScrollback(t *testing.T) {
 		c.setInput("/clear")
 		key(tea.KeyEnter)
 
-		if !strings.HasPrefix(ansi.Strip(c.View()), "┃") {
+		checkPrompt("┃")
+
+		if strings.Contains(c.View(), "new reply") {
 			t.Fatal(c.View())
 		}
 
@@ -724,6 +765,22 @@ func TestClearKeepsScrollback(t *testing.T) {
 		if !strings.Contains(c.View(), "new reply") {
 			t.Fatal(c.View())
 		}
+	}
+}
+
+func TestClearDismissesWelcome(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "1")
+	c := testChat(t)
+
+	if !c.showMascot() {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
+
+	rows := strings.Split(ansi.Strip(c.View()), "\n")
+	if c.showMascot() || len(rows) != c.height || strings.TrimSpace(rows[len(rows)-2]) != "┃" {
+		t.Fatal(c.View())
 	}
 }
 
@@ -1058,19 +1115,19 @@ func TestMidnightWelcome(t *testing.T) {
 	c.cfg.NoColor = true
 	c.welcomeUpdate = welcomeUpdateHint()
 
-	if len(midnightIbis) != 36 || midnightIbis[0] == midnightIbis[1] {
+	if len(midnightFrames) != 36 || midnightFrames[0] == midnightFrames[1] {
 		t.Fatal("want all 36 Midnight ibis frames")
 	}
 
 	for _, size := range []struct{ width, height, birdWidth, birdHeight int }{
-		{42, 42, 39, 19}, {80, 24, 39, 19}, {62, 34, 59, 29}, {108, 50, 78, 38},
+		{32, 13, 12, 6}, {42, 42, 39, 19}, {80, 26, 39, 19}, {62, 36, 59, 29}, {108, 50, 78, 38},
 	} {
 		c.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
 		c.frame = 1
 
 		first := c.View()
 
-		for i, frame := range midnightIbis {
+		for i, frame := range midnightFrames {
 			art := scaleIbis(frame, size.birdHeight)
 			view := c.View()
 
@@ -1080,8 +1137,8 @@ func TestMidnightWelcome(t *testing.T) {
 				t.Fatalf("bad layout for frame %d at %v:\n%s", i, size, view)
 			}
 
-			if !strings.Contains(view, art[1]+"\n") {
-				t.Fatal("missing enlarged ibis")
+			if !strings.Contains(withoutWave(view), strings.TrimRight(art[size.birdHeight/2], " ")) {
+				t.Fatal("missing scaled ibis")
 			}
 
 			c.Update(blink{c.frame})
@@ -1094,8 +1151,96 @@ func TestMidnightWelcome(t *testing.T) {
 
 	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("я")})
 
-	if c.showMascot() || c.editor.Value() != "я" {
-		t.Fatal("first key lost")
+	if !c.showMascot() || c.editor.Value() != "я" {
+		t.Fatal("ibis should stay visible while typing")
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	defer c.finish()
+
+	if c.showMascot() || c.frame != 0 || !strings.Contains(c.View(), "я") {
+		t.Fatal(c.View())
+	}
+}
+
+func withoutWave(view string) string {
+	return strings.Map(func(r rune) rune {
+		if strings.ContainsRune(".:+*", r) {
+			return ' '
+		}
+
+		return r
+	}, view)
+}
+
+func TestWaveRowBehindIbis(t *testing.T) {
+	if got := ansi.Strip(waveRow("⣿ ⠁", 7, func(int) byte { return ':' })); got != "::⣿:⠁::" {
+		t.Fatal(got)
+	}
+}
+
+func TestRipplesPropagateFromOneSource(t *testing.T) {
+	const wide = 200
+
+	bird := make([]string, 2*ibisHeight)
+	lines, width := midnightLayers(0, bird, wide, 60)
+	origin := (60-waveHeight)/2 + waveHeight - 1
+	row := ansi.Strip(lines[origin])
+
+	if len(lines) != 60 || width != wide || len(row) < wide/2+25 || row[wide/2] != '+' || row[wide/2-24] != '+' || row[wide/2+24] != '+' {
+		t.Fatal(lines)
+	}
+
+	if ripple(0, 0, 3) != ' ' || ripple(4, 0, 3) != '+' || ripple(-4, 0, 3) != '+' {
+		t.Fatal("rings did not move out from the center")
+	}
+
+	for _, pane := range [][2]int{{waveWidth - 1, 60}, {200, waveHeight - 1}} {
+		lines, _ := midnightLayers(0, []string{"⣿"}, pane[0], pane[1])
+		if !slices.Equal(lines, []string{"⣿"}) {
+			t.Fatal(lines)
+		}
+	}
+}
+
+func TestWaveExpandsWithoutStretching(t *testing.T) {
+	for frame := range midnightFrames {
+		small, _ := midnightLayers(frame, nil, waveWidth, waveHeight)
+		large, _ := midnightLayers(frame, nil, waveWidth+100, waveHeight+30)
+
+		for y, line := range large {
+			row := ansi.Strip(line)
+			if strings.TrimSpace(row) == "" {
+				t.Fatalf("blank wave row %d in frame %d", y, frame)
+			}
+
+			if i := y - 15; i >= 0 && i < len(small) {
+				if strings.TrimRight(row[50:50+waveWidth], " ") != ansi.Strip(small[i]) {
+					t.Fatalf("wave shifted at row %d in frame %d", y, frame)
+				}
+			}
+		}
+	}
+}
+
+func TestRipplesReachBothEdges(t *testing.T) {
+	bird := make([]string, 2*ibisHeight)
+
+	for _, cols := range []int{waveWidth, 128, 200, 320} {
+		for frame := range midnightFrames {
+			lines, _ := midnightLayers(frame, bird, cols, 60)
+			left, right := false, false
+
+			for _, line := range lines {
+				row := ansi.Strip(line)
+				left = left || len(row) > 0 && row[0] != ' '
+				right = right || len(row) == cols && row[cols-1] != ' '
+			}
+
+			if !left || !right {
+				t.Fatalf("wave does not reach both edges at width %d, frame %d", cols, frame)
+			}
+		}
 	}
 }
 
