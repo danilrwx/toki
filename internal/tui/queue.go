@@ -185,7 +185,7 @@ func (c *chat) pushSteering(value string) {
 }
 
 func (c *chat) enqueue(text string) {
-	if c.cancel == nil || c.stopping || c.operation == generatingBrief {
+	if c.cancel == nil || c.stopping || c.operation == generatingBrief || c.operation == compacting {
 		return
 	}
 

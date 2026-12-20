@@ -172,11 +172,15 @@ func TokenCount(n int) string {
 }
 
 func CompactionLabel(event agent.Compaction) string {
+	if event.Summary {
+		return fmt.Sprintf("Context summarized · ~%s → ~%s · /context summary", TokenCount(event.Before), TokenCount(event.After))
+	}
+
 	if event.Before == event.After {
 		return "Reasoning archived · token savings unknown"
 	}
 
-	return fmt.Sprintf("Context compacted · ~%s → ~%s · %d items archived", TokenCount(event.Before), TokenCount(event.After), event.Items)
+	return fmt.Sprintf("Context archived · ~%s → ~%s · %d items archived", TokenCount(event.Before), TokenCount(event.After), event.Items)
 }
 
 func UpdateMessage(tag string) string {

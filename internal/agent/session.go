@@ -37,6 +37,7 @@ type Session struct {
 	Failures            []Failure         `json:"local_failures,omitempty"`
 	LastAlert           *CacheAlert       `json:"last_cache_alert,omitempty"`
 	LastTurn            Usage             `json:"last_turn,omitzero"`
+	Summary             *contextSummary   `json:"context_summary,omitempty"`
 	Archived            []checkpointEntry `json:"context_checkpoint,omitempty"`
 	ContextPaused       bool              `json:"context_paused,omitempty"`
 	Estimated           bool              `json:"context_estimated,omitempty"`

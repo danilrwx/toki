@@ -31,6 +31,7 @@ const (
 	idle operation = iota
 	answering
 	generatingBrief
+	compacting
 	askingAside
 	refreshingCache
 	runningShell

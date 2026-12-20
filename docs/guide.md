@@ -268,16 +268,27 @@ See [provider configuration and migration](providers.md) for details. Toki shows
 
 ## Context checkpoints
 
-Use `/context` to inspect the working set. A checkpoint changes what the **next** model request includes, without deleting or rewriting any messages in the local journal. These commands do not call a model or execute commands:
+Use `/context` to inspect the working set. A checkpoint changes what the **next** model request includes, without deleting or rewriting any messages in the local journal. Changing the prefix can cause a cache miss.
 
-- `/compact` (also `/context compact`) archives eligible tool arguments, results, reasoning and images now. Changing a prefix can cause a cache miss.
+- `/compact [focus]` (or `/context compact`) asks the current model to summarize older messages. For example, `/compact preserve the migration plan and failing tests`. This costs one model request without tools. Esc cancels it. The summary replaces the older prefix only if it reduces the estimated size. System instructions and recent messages stay in context.
+- `/context summary` shows the saved summary locally. Another `/compact` updates it instead of rereading the entire journal.
+- `/archive` (also `/context archive`) runs the previous local `/compact` operation. It archives eligible tool arguments, results, reasoning and images without calling a model.
 - `/context restore` reverses checkpoint changes and pauses automatic compaction for this chat. Normal output filtering and exact-repeat folding still apply.
 - `/context auto` resumes the configured policy. Select `auto` or a positive budget to enable it.
 
-**Automatic checkpoints are on by default.** Choose **Context budget** in `/settings` or set it in YAML:
+Manual summaries aim to keep about a third of recent conversation tokens, up to 20K. Toki prefers whole turns and can split a long turn between complete tool batches. It skips very short prefixes. If the older part exceeds the summary request budget, Toki processes one prefix per invocation. Run `/compact` again to continue. A summary can miss details; `/context restore` also removes the summary.
+
+**When context fills** (`/settings action`) controls what happens. **Context budget** (`/settings budget`) controls when it happens. Set the budget to `off` for manual commands only.
+
+- `archive`: local archiving only. No extra model requests.
+- `compact` (default): ask the model for a summary at 85% of the window, at the configured token budget, or on overflow. Skip the earlier cache-economy check.
+- `hybrid`: try local archiving first. Summarize if the estimate still exceeds the threshold. On a provider overflow, retry after a successful archive; otherwise try a summary.
+
+Compact and hybrid use quota. Toki makes at most one automatic summary request per turn. Both manual commands work regardless of these settings.
 
 ```yaml
 context:
+  action: compact  # archive, compact or hybrid
   budget: auto  # auto, off (also 0), or a positive token count
   keep_turns: 2
 ```
@@ -288,11 +299,11 @@ context:
 
 Before each normal model request, including tool round trips, Toki estimates the next input. In `auto` mode it compares the estimate to the model window displayed by `/context`. From 70% it weighs estimated savings against losing the previous cached prefix. At 85% it prioritizes fitting the request. At 95% it can also shorten older tool calls and archive their successful results inside the protected turns, preserving the latest tool batch and recent images. A fixed budget keeps its 80% cost check and 100% threshold, with the same emergency rule near a known model limit.
 
-Toki skips a planned checkpoint unless it can reclaim at least 50% of the estimated input, even near the window limit. This prevents small changes from repeatedly invalidating the cached prefix. A manual checkpoint or a confirmed overflow bypasses this minimum.
+Toki skips a planned local archive unless it can reclaim at least 50% of the estimated input, even near the window limit. This prevents small changes from repeatedly invalidating the cached prefix. A manual checkpoint or a confirmed overflow bypasses this minimum.
 
 If the provider explicitly rejects the input as too long, Toki can try one more model request per turn after a successful emergency checkpoint, within the turn request limit. This works even for unknown windows. The retry does not execute previous commands again. There is no automatic retry for a generic error, a timeout, an authentication error, a quota failure, or if there is nothing to shrink. `/context restore` pauses automatic changes; `budget: off` disables them, including overflow recovery. A soft budget cannot guarantee a fit. The full journal remains on disk.
 
-Toki keeps instructions, user text, assistant text and the last `keep_turns` turns. For older successful Bash and MCP calls, it replaces arguments of at least 256 bytes with a marker. Call IDs, names and results stay paired. Toki also omits old Responses reasoning from replay. The estimate excludes savings from opaque reasoning: its byte length is not a token count.
+Local archiving keeps instructions, user text, assistant text and the last `keep_turns` turns. For older successful Bash and MCP calls, it replaces arguments of at least 256 bytes with a marker. Call IDs, names and results stay paired. Toki also omits old Responses reasoning from replay. The estimate excludes savings from opaque reasoning: its byte length is not a token count.
 
 Older successful Bash and MCP results of at least 2 KiB can be replaced with a path under `$TOKI_OUTPUT`. Manual, forced and emergency checkpoints lower this threshold to 256 bytes. For simple `cat relative/path` reads, Toki compares regular files under the project root and marks outdated results from 256 bytes. It never evaluates command text to check freshness. Failed commands, partial Bash output and ` # raw` reads stay visible. A checkpoint omits older image payloads, not the accompanying text. Originals remain in session storage. This saves context, **not disk space**.
 
