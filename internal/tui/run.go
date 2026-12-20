@@ -131,10 +131,8 @@ func (c *chat) startAnswer(work func(context.Context, func() []agent.Input, func
 		a.OnToolFinished(finished)
 		defer a.OnToolFinished(nil)
 
+		// A late cancellation cannot undo an answer the agent committed.
 		answer, err := work(ctx, c.steer.Take, stream.append)
-		if err == nil {
-			err = ctx.Err()
-		}
 
 		return result{answer: answer, err: err, elapsed: time.Since(start)}
 	})

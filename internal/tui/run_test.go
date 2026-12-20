@@ -236,3 +236,18 @@ func TestRetryAndTemporaryNotices(t *testing.T) {
 		t.Fatal(c.View())
 	}
 }
+
+func TestLateCancellationPreservesCommittedAnswer(t *testing.T) {
+	c := testChat(t)
+
+	cmd := c.startAnswer(func(context.Context, func() []agent.Input, func(string)) (string, error) {
+		c.cancel()
+		return "saved", nil
+	})
+	defer c.finish()
+
+	m := cmd().(result)
+	if m.err != nil || m.answer != "saved" {
+		t.Fatal(m.answer, m.err)
+	}
+}
