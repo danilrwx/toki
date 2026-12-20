@@ -27,7 +27,7 @@ import (
 // A durable commit is independent of which chat the user selected.
 // A failed metadata write leaves the old journal offset authoritative.
 type sessionStore interface {
-	commit(*Session) error
+	commit(*Session, *sessionMeta) error
 	activate(*Session, activity) error
 }
 
@@ -36,13 +36,11 @@ type fileStore struct{}
 // Metadata changes are copy-on-write. Callers replace slices rather than
 // mutating their backing arrays. Only publish the new metadata after commit.
 func (s *Session) updateMeta(next sessionMeta) error {
-	previous := s.sessionMeta
-
-	s.sessionMeta = next
-	if err := s.save(); err != nil {
-		s.sessionMeta = previous
+	if err := s.commit(&next); err != nil {
 		return err
 	}
+
+	s.sessionMeta = next
 
 	return nil
 }
@@ -57,12 +55,14 @@ func (s *Session) changePreference(next sessionMeta) error {
 	return nil
 }
 
-func (s *Session) save() error {
+func (s *Session) save() error { return s.commit(&s.sessionMeta) }
+
+func (s *Session) commit(next *sessionMeta) error {
 	if s.store != nil {
-		return s.store.commit(s)
+		return s.store.commit(s, next)
 	}
 
-	return fileStore{}.commit(s)
+	return fileStore{}.commit(s, next)
 }
 
 // A diagnostic from a rolled-back prompt selects only a new conversation.
@@ -273,7 +273,7 @@ func (s *Session) readTitle() error {
 	})
 }
 
-func (fileStore) commit(s *Session) error {
+func (fileStore) commit(s *Session, next *sessionMeta) error {
 	if s.dir == "" {
 		return nil
 	}
@@ -282,7 +282,7 @@ func (fileStore) commit(s *Session) error {
 		return errors.New("session not locked")
 	}
 
-	meta := s.sessionMeta
+	meta := *next
 	if meta.DraftOnly && (s.HasTurns() || len(s.Failures) > 0) {
 		meta.DraftOnly = false
 		if meta.Title == "Draft" {
@@ -320,7 +320,15 @@ func (fileStore) commit(s *Session) error {
 		return err
 	}
 
-	s.Title, s.DraftOnly, s.Offset = meta.Title, meta.DraftOnly, meta.Offset
+	if next.Title != meta.Title {
+		next.Title = meta.Title
+	}
+
+	if next.DraftOnly != meta.DraftOnly {
+		next.DraftOnly = meta.DraftOnly
+	}
+
+	next.Offset = meta.Offset
 	s.stored = len(s.Messages)
 
 	return nil

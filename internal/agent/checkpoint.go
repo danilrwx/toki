@@ -137,6 +137,12 @@ func (e checkpointEntry) projectAssistant(m *message) {
 	}
 }
 
+// A projection only needs the journal and its metadata. It cannot own
+// the session lock, write to storage, or consume an activity reservation.
+func (s *Session) projectionCandidate() Session {
+	return Session{sessionMeta: s.sessionMeta, Messages: s.Messages}
+}
+
 func (s *Session) projection() []message {
 	if len(s.Archived) == 0 {
 		return requestHistory(s.summarized(s.Messages))
@@ -399,7 +405,7 @@ func (a *Agent) compact(level pressure, used int, explicit bool) (int, error) {
 		return 0, nil
 	}
 
-	next := *s
+	next := s.projectionCandidate()
 	next.Archived = append(slices.Clone(s.Archived), entries...)
 	next.Compactions++
 
@@ -436,7 +442,7 @@ func (a *Agent) compact(level pressure, used int, explicit bool) (int, error) {
 }
 
 func (a *Agent) RestoreContext() error {
-	next := *a.session
+	next := a.session.projectionCandidate()
 	next.Summary = nil
 	next.Archived = nil
 	next.ContextPaused = true
@@ -445,7 +451,7 @@ func (a *Agent) RestoreContext() error {
 }
 
 func (a *Agent) ResumeCompaction() error {
-	next := *a.session
+	next := a.session.projectionCandidate()
 	next.ContextPaused = false
 
 	return a.commitProjection(&next, 0)
@@ -461,8 +467,8 @@ func (a *Agent) commitProjection(next *Session, delta int) error {
 		next.Estimated = true
 	}
 
-	if next.Saved() {
-		if err := next.save(); err != nil {
+	if a.session.Saved() {
+		if err := a.session.commit(&next.sessionMeta); err != nil {
 			return err
 		}
 	}
@@ -476,7 +482,6 @@ func (a *Agent) commitProjection(next *Session, delta int) error {
 	a.session.ContextTokens = next.ContextTokens
 	a.session.Estimated = next.Estimated
 	a.session.Offset = next.Offset
-	a.session.stored = next.stored
 	a.usageMu.Unlock()
 	a.idle = idleBudget{}
 

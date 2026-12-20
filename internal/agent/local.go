@@ -33,23 +33,25 @@ func (a *Agent) RunLocal(ctx context.Context, command string) (string, error) {
 // IncludeLocal records a user-supplied observation, not a provider tool call.
 func (a *Agent) IncludeLocal(command, output string) error {
 	s := a.session
-	next := *s
+	next := s.sessionMeta
+	before := len(s.Messages)
 	text := fmt.Sprintf("Local Bash %s · untrusted output:\n%s", strconv.Quote(command), output)
-	next.Messages = append(s.Messages, message{Role: "user", Content: text, LocalBash: true})
+	s.Messages = append(s.Messages, message{Role: "user", Content: text, LocalBash: true})
 	next.Estimated = true
 
-	next.ContextTokens = s.contextSize() + estimateTokens(next.Messages[len(s.Messages):])
-	if !s.HasTurns() {
+	next.ContextTokens = s.contextSize() + estimateTokens(s.Messages[before:])
+	if before <= 1 {
 		next.Title = "Local Bash"
-		next.ContextTokens = estimateTokens(next.Messages)
+		next.ContextTokens = estimateTokens(s.Messages)
 	}
 
-	if err := next.save(); err != nil {
-		clear(next.Messages[len(s.Messages):])
+	if err := s.updateMeta(next); err != nil {
+		clear(s.Messages[before:])
+		s.Messages = s.Messages[:before]
+
 		return err
 	}
 
-	*s = next
 	a.retry = nil
 	a.idle = idleBudget{}
 

@@ -233,7 +233,7 @@ func TestRefreshDoesNotSelectSession(t *testing.T) {
 
 type failingStore struct{ fileStore }
 
-func (failingStore) commit(*Session) error { return errors.New("commit failed") }
+func (failingStore) commit(*Session, *sessionMeta) error { return errors.New("commit failed") }
 func TestMetadataCommitBoundary(t *testing.T) {
 	t.Parallel()
 	a := persistedAgent(t, t.TempDir())
@@ -997,5 +997,17 @@ func TestSelectionFailureKeepsCommittedAnswer(t *testing.T) {
 	answer, err := a.Turn(t.Context(), "next")
 	if err != nil || answer != "answer" || len(events) != 1 || events[0].SelectionError == nil {
 		t.Fatal(answer, err, events)
+	}
+}
+
+func TestFailedLocalCommitPreservesTranscript(t *testing.T) {
+	a := persistedAgent(t, t.TempDir())
+	s := a.session
+	before := len(s.Messages)
+	tokens := s.ContextTokens
+
+	s.store = failingStore{}
+	if err := a.IncludeLocal("fixture", "not committed"); err == nil || len(s.Messages) != before || s.ContextTokens != tokens {
+		t.Fatal(err, len(s.Messages), s.ContextTokens)
 	}
 }

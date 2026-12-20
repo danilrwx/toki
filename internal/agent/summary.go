@@ -211,7 +211,7 @@ func (a *Agent) summarize(ctx context.Context, focus string, auto bool) (Usage, 
 		return usage, err
 	}
 
-	next := *s
+	next := s.projectionCandidate()
 	next.Summary = &contextSummary{FirstKept: len(s.Messages) - (len(history) - cut), Text: strings.TrimSpace(text)}
 	next.Compactions++
 
