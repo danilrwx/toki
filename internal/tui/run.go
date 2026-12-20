@@ -70,7 +70,7 @@ type runState struct {
 	stream            *replyPreview
 	operation         operation
 	cancel            context.CancelFunc
-	join              func()
+	join              func() bool
 	started           time.Time
 	stopping, ranTool bool
 	live              agent.Stats
@@ -83,7 +83,11 @@ func (c *chat) begin(kind operation, work func(context.Context) tea.Msg) tea.Cmd
 
 	var once sync.Once
 
-	c.runState = runState{operation: kind, cancel: cancel, started: time.Now(), join: func() { once.Do(func() {}) }}
+	join := func() (dropped bool) {
+		once.Do(func() { dropped = true })
+		return dropped
+	}
+	c.runState = runState{operation: kind, cancel: cancel, started: time.Now(), join: join}
 
 	return func() tea.Msg {
 		var msg tea.Msg
@@ -102,13 +106,11 @@ func (c *chat) finishRun(success bool) {
 		r.cancel()
 	}
 
-	if r.join != nil {
-		r.join()
-	}
+	dropped := r.join != nil && r.join()
 
 	if r.committed != nil {
 		rolledBack := c.agent.TakeCanceledInputs()
-		c.steer.finish(r.committed(), r.submitted, rolledBack, !success && !c.agent.CanRetry())
+		c.steer.finish(r.committed(), r.submitted, rolledBack, !success && (dropped || !c.agent.CanRetry()))
 		r.committed = nil
 		r.submitted = nil
 	}

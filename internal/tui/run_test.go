@@ -17,6 +17,8 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -249,5 +251,31 @@ func TestLateCancellationPreservesCommittedAnswer(t *testing.T) {
 	m := cmd().(result)
 	if m.err != nil || m.answer != "saved" {
 		t.Fatal(m.answer, m.err)
+	}
+}
+
+func TestDroppedTurnIsNotOwnedByPreviousRetry(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }))
+	defer srv.Close()
+
+	c := testChat(t)
+	c.agent = agent.New(agent.Model{ID: "fixture", URL: srv.URL, NoAuth: true}, nil, "")
+
+	c.agent.Session().Alias = "main"
+	if _, err := c.agent.Turn(t.Context(), "previous"); err == nil || !c.agent.CanRetry() {
+		t.Fatal(err)
+	}
+
+	c.setInput("next")
+
+	if c.key(tea.KeyMsg{Type: tea.KeyEnter}) == nil {
+		t.Fatal("not submitted")
+	}
+
+	c.finish()
+	c.recoverPending()
+
+	if c.editor.Value() != "next" {
+		t.Fatal("previous retry swallowed next message")
 	}
 }
