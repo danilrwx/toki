@@ -16,6 +16,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"image"
@@ -358,7 +359,7 @@ func TestPendingImageRecovery(t *testing.T) {
 	c.setInput("/queue two")
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
 	c.Update(clipboardResult{image: "draft"})
-	c.key(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
+	c.Update(result{err: context.Canceled})
 
 	if strings.Join(c.images, ",") != "first,second,draft" || c.editor.Value() != "one\ntwo" {
 		t.Fatal("pending attachments not restored")

@@ -86,11 +86,13 @@ type chat struct {
 	stopUpdate     context.CancelFunc
 	transcript
 	inputState
-	queue         []agent.Input
+	queue         []queuedInput
+	queueID       uint64
+	queuePicker   *queuePicker
+	queueDraft    *agent.Input
 	warned        time.Time
 	startupSkills []string
 	sessions      []agent.Summary
-	pending       []agent.Input
 	emit          func(agent.ToolEvent)
 	ctx           context.Context
 	cfg           configFile
@@ -99,7 +101,7 @@ type chat struct {
 	width, height int
 	initial       string
 	workspace     skills.Workspace
-	steer         agent.Steering
+	steer         steeringQueue
 }
 
 type result struct {
@@ -461,7 +463,9 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			break
 		}
 
-		cmd = c.mouse(m)
+		if c.queuePicker == nil {
+			cmd = c.mouse(m)
+		}
 	case clipboardResult:
 		c.pasting = false
 		if m.err != nil {
@@ -470,7 +474,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			input := strings.TrimSpace(c.editor.Value())
 
 			command, _, _ := strings.Cut(input, " ")
-			if c.picker != "" || c.agent.Session().Alias == "" || (strings.HasPrefix(command, "/") && command != "/queue") {
+			if c.picker != "" || c.agent.Session().Alias == "" || (strings.HasPrefix(command, "/") && command != "/queue" && command != "/steer") {
 				c.add("Paste screenshots into a message, not a command")
 			} else if len(c.images) >= maxImages {
 				c.add("Up to 4 images per message")
@@ -511,6 +515,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	c.refreshQueuePicker()
 	c.layout()
 
 	return c, cmd

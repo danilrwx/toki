@@ -237,8 +237,9 @@ func (c *chat) open(a *agent.Agent) {
 	c.inputState = inputState{editor: c.editor}
 	c.sessions = nil
 	c.warned = time.Time{}
-	c.queue, c.pending = nil, nil
-	c.steer.Take()
+	c.queue, c.queuePicker, c.queueDraft = nil, nil, nil
+	c.steer.drain()
+	c.steer.deliveredInputs()
 	c.setInput("")
 	c.showHistory()
 }

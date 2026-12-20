@@ -106,7 +106,7 @@ Toki used **41% fewer estimated tokens than Pi** and **70% fewer than Codex CLI*
 
 <p align="center">
   <a href="docs/screenshots/terminal-chat.png"><img src="docs/screenshots/terminal-chat.png" width="48%" alt="Toki inspecting a retry loop, fixing an off-by-one error and rerunning the test"></a>
-  <a href="docs/screenshots/terminal-queue.png"><img src="docs/screenshots/terminal-queue.png" width="48%" alt="Toki working through a fix with two tasks queued and a correction in the editor"></a>
+  <a href="docs/screenshots/terminal-queue.png"><img src="docs/screenshots/terminal-queue.png" width="48%" alt="Toki queue picker showing one steering message and two follow-up tasks"></a>
 </p>
 
 <p align="center">
