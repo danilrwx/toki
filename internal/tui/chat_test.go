@@ -148,8 +148,8 @@ func TestMinimalPrompt(t *testing.T) {
 	c := testChat(t)
 
 	rows := strings.Split(ansi.Strip(c.View()), "\n")
-	if got := strings.TrimSpace(rows[len(rows)-2]); got != "┃" || strings.TrimSpace(rows[len(rows)-1]) != "model-primary · default · —" {
-		t.Fatalf("idle screen: %q", got)
+	if got := strings.TrimSpace(rows[len(rows)-2]); got != "┃" || strings.Join(strings.Fields(rows[len(rows)-1]), " ") != "model-primary · default —" {
+		t.Fatalf("idle screen: %q", rows[len(rows)-2:])
 	}
 }
 
@@ -798,6 +798,7 @@ func TestClearDismissesWelcome(t *testing.T) {
 
 func TestWorkingUsagePerRequest(t *testing.T) {
 	c := testChat(t)
+	c.cfg.UI.Statusline.Right = []config.Widget{config.WidgetContext, config.WidgetUsage}
 
 	_ = c.send("work")
 	defer c.finish()
@@ -821,6 +822,7 @@ func TestWorkingUsagePerRequest(t *testing.T) {
 
 func TestUsageFooterCountsAllTurns(t *testing.T) {
 	c := testChat(t)
+	c.cfg.UI.Statusline.Right = []config.Widget{config.WidgetContext, config.WidgetUsage}
 	c.add("Resumed")
 
 	c.agent.Session().Total = agent.Usage{Requests: 8, Input: 10000, Cached: 7000, Output: 120, Complete: true, CacheKnown: true}

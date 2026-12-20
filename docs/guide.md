@@ -160,13 +160,13 @@ Open `/statusline` to edit the widget layout. The menu lists the left widgets in
 - **Space** cycles through **Left → Right → Hidden → Left**. When the widget changes sides, it goes to the end of that side.
 - **Enter** saves the layout to the active config. **Esc** restores the previous layout.
 
-You can also edit `ui.statusline` in `config.yaml` and run `/reload`. List widgets in display order for each side.
+You can also edit `ui.statusline` in `config.yaml` and run `/reload`. The default layout is:
 
 ```yaml
 ui:
   statusline:
-    left: [git, model, context]
-    right: [usage, limits]
+    left: [model, effort, git]
+    right: [context, cost, limits]
 ```
 
 | Widget | Shows |
@@ -186,7 +186,7 @@ ui:
 
 Older layouts still load. Toki combines `git_branch` and `git_worktree` into one `git` widget at the first Git entry in display order.
 
-The default left side is `[model, effort, context, usage, cost]`. The default right side is `[limits]`. Omit a side to keep its default, or set it to `[]` to clear it. Set both sides to `[]` to hide the status line. To move a widget to the other side, remove it from its original side.
+An omitted side keeps its default widgets except those listed on the other side. Set a side to `[]` to clear it. Set both sides to `[]` to hide the status line. To move a widget to the other side, remove it from its original side.
 
 Toki skips widgets with no data. It shortens or hides widgets when the terminal is narrow. The Git widget requires `git` and refreshes every 15 seconds without blocking the interface. Use a Nerd Font in your terminal to display the branch icon.
 

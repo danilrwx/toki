@@ -68,11 +68,13 @@ func TestGitStatusWorktrees(t *testing.T) {
 	c := testChat(t)
 
 	c.cfg.Paths.Project = sub
+
+	c.cfg.UI.Statusline.Left = []config.Widget{}
 	if c.refreshGit() != nil {
 		t.Fatal("Git should not run when neither widget is enabled")
 	}
 
-	c.cfg.UI.Statusline.Left = []config.Widget{config.WidgetGit}
+	c.cfg.UI.Statusline.Left = nil
 
 	cmd := c.refreshGit()
 	if cmd == nil || c.refreshGit() != nil {

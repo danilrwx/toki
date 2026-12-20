@@ -74,7 +74,7 @@ func TestScrollDuringWork(t *testing.T) {
 		c.Update(tea.WindowSizeMsg{Width: 70, Height: height})
 
 		v := ansi.Strip(c.View())
-		if !strings.Contains(v, "Working (") || !strings.Contains(v, "model-primary · default · —") || lipgloss.Height(v) != height {
+		if !strings.Contains(v, "Working (") || !strings.Contains(v, "model-primary · default") || !strings.HasSuffix(strings.TrimSpace(v), "—") || lipgloss.Height(v) != height {
 			t.Fatalf("height=%d: %s", height, v)
 		}
 	}

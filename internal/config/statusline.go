@@ -47,11 +47,13 @@ func StatuslineWidgets() []Widget {
 func (s Statusline) Widgets() (left, right []Widget) {
 	left, right = s.Left, s.Right
 	if left == nil {
-		left = []Widget{WidgetModel, WidgetEffort, WidgetContext, WidgetUsage, WidgetCost}
+		left = []Widget{WidgetModel, WidgetEffort, WidgetGit}
+		left = slices.DeleteFunc(left, func(w Widget) bool { return slices.Contains(s.Right, w) })
 	}
 
 	if right == nil {
-		right = []Widget{WidgetLimits}
+		right = []Widget{WidgetContext, WidgetCost, WidgetLimits}
+		right = slices.DeleteFunc(right, func(w Widget) bool { return slices.Contains(s.Left, w) })
 	}
 
 	return left, right

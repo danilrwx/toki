@@ -12,8 +12,8 @@ providers:
 aliases:
   work: team/YOUR_MODEL_ID
 
-# Optional. Omit a side to keep its default or use [] to clear it.
+# Default layout. Use [] to clear a side.
 # ui:
 #   statusline:
-#     left: [git, model, context]
-#     right: [usage, limits]
+#     left: [model, effort, git]
+#     right: [context, cost, limits]

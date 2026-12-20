@@ -18,6 +18,11 @@ import (
 func TestStatuslineEditorMovesAndSaves(t *testing.T) {
 	c := testChat(t)
 
+	c.cfg.UI.Statusline = config.Statusline{
+		Left:  []config.Widget{config.WidgetModel, config.WidgetEffort, config.WidgetContext, config.WidgetUsage, config.WidgetCost},
+		Right: []config.Widget{config.WidgetLimits},
+	}
+
 	const original = "ui:\n  mouse: false # keep this\n"
 	if err := os.WriteFile(c.cfg.Path, []byte(original), 0o600); err != nil {
 		t.Fatal(err)

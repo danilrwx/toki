@@ -256,7 +256,7 @@ providers:
 
 	draftPrompt := wait("┃ " + prompt)
 	keys("Enter")
-	reply := wait("now passes", "↑560/5K ↓52", "Σ ↑5.7K/17.2K ↓260")
+	reply := wait("now passes", "↑560/5K ↓52", "~1.9%/272K · ~$0.008503")
 
 	test := exec.Command("python3", "-B", "test_retry.py")
 	test.Dir = dir
