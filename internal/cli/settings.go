@@ -27,8 +27,8 @@ import (
 const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
-	"model": "Model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
-	"welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget",
+	"model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
+	"welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "extended": "Extended context",
 }
 
 func settingDuration(d time.Duration) string {
@@ -81,7 +81,7 @@ func (c *chat) settingsMenu(query string) {
 
 	budget := c.cfg.Context.Budget.String()
 	items := []choice{
-		{"model", c.agent.Session().Alias},
+		{"model", cmp.Or(c.cfg.Default, "not set")},
 		{"effort", c.currentEffort()},
 		{"mouse", onOff(c.view.MouseWheelEnabled)},
 		{"bash", onOff(c.expanded)},
@@ -93,6 +93,7 @@ func (c *chat) settingsMenu(query string) {
 		{"updates", onOff(c.cfg.updatesEnabled())},
 		{"quota", onOff(c.cfg.refreshLimits())},
 		{"budget", budget},
+		{"extended", onOff(c.cfg.Context.AllowsExtended())},
 	}
 	name, q, sub := strings.Cut(query, " ")
 	current := ""
@@ -103,6 +104,12 @@ func (c *chat) settingsMenu(query string) {
 		query = q
 
 		switch name {
+		case "model", "effort":
+			c.commandChoices("/"+name, q, prefix)
+			return
+		case "extended":
+			current = onOff(c.cfg.Context.AllowsExtended())
+			items = []choice{{"on", "Allow higher input tiers"}, {"off", "Guard the standard tier · supported OpenAI models"}}
 		case "budget":
 			current = budget
 
@@ -165,18 +172,33 @@ func (c *chat) settings(arg string) tea.Cmd {
 		return nil
 	}
 
+	save := func(section, key string, v any) bool {
+		if err := c.cfg.saveSetting(section, key, v); err != nil {
+			c.add("! Settings not saved: " + err.Error())
+			return false
+		}
+
+		return true
+	}
+
 	var cmd tea.Cmd
 
 	if !sub {
 		switch name {
-		case "model", "effort":
-			return c.executePicker("/" + name)
 		case "welcome":
+			if !save("ui", "welcome", !c.cfg.welcomeEnabled()) {
+				return nil
+			}
+
 			c.cfg.UI.Welcome = new(!c.cfg.welcomeEnabled())
 			if *c.cfg.UI.Welcome && !c.cfg.welcomeEnabled() {
 				c.add("Disabled by TOKI_WELCOME=0")
 			}
 		case "quota":
+			if !save("ui", "subscription_refresh", !c.cfg.refreshLimits()) {
+				return nil
+			}
+
 			c.cfg.UI.SubscriptionRefresh = new(!c.cfg.refreshLimits())
 			if c.cfg.refreshLimits() {
 				cmd = c.pollLimits(time.Now(), 5*time.Minute)
@@ -184,6 +206,10 @@ func (c *chat) settings(arg string) tea.Cmd {
 				c.stopLimits()
 			}
 		case "updates":
+			if !save("update", "automatic", !c.cfg.updatesEnabled()) {
+				return nil
+			}
+
 			c.cfg.Update.Automatic = new(!c.cfg.updatesEnabled())
 			if *c.cfg.Update.Automatic && !c.cfg.updatesEnabled() {
 				c.add("Disabled by TOKI_AUTO_UPDATE=0")
@@ -191,16 +217,63 @@ func (c *chat) settings(arg string) tea.Cmd {
 
 			cmd = c.autoUpdate()
 		case "mouse":
+			if !save("ui", "mouse", !c.view.MouseWheelEnabled) {
+				return nil
+			}
+
 			cmd = c.toggleMouse()
+			c.cfg.UI.Mouse = new(c.view.MouseWheelEnabled)
 		case "bash":
+			if !save("ui", "show_bash", !c.expanded) {
+				return nil
+			}
+
 			c.toggleBash()
+			c.cfg.UI.ShowBash = c.expanded
 		default:
 			c.setInput(settingsPrefix + name + " ")
 			return nil
 		}
+	} else if name == "model" {
+		if err := c.cfg.saveDefaultModel(value); err != nil {
+			c.add("! Default model: " + err.Error())
+			return nil
+		}
+
+		c.add("Default model · " + value)
+	} else if name == "effort" {
+		alias := c.agent.Session().Alias
+
+		if value == "default" {
+			value = ""
+		}
+
+		if !save("effort", alias, value) {
+			return nil
+		}
+
+		if c.cfg.Effort == nil {
+			c.cfg.Effort = make(map[string]string)
+		}
+
+		c.cfg.Effort[alias] = value
+		if err := c.agent.SetEffort(value); err != nil {
+			c.add("! Default saved, but chat unchanged: " + err.Error())
+		}
 	} else {
 		switch name {
+		case "extended":
+			if !save("context", "extended", value == "on") {
+				return nil
+			}
+
+			c.cfg.Context.Extended = new(value == "on")
+			c.cfg.configureContext(c.agent)
 		case "budget":
+			if !save("context", "budget", value) {
+				return nil
+			}
+
 			if err := c.cfg.Context.Budget.UnmarshalText([]byte(value)); err != nil {
 				c.add(err.Error())
 				return nil
@@ -212,16 +285,32 @@ func (c *chat) settings(arg string) tea.Cmd {
 				c.add("Paused in this chat · /context auto to resume")
 			}
 		case "environment":
+			if !save("bash", "inherit", value) {
+				return nil
+			}
+
 			c.cfg.Bash.Inherit = value
 			c.agent.SetBashEnv(c.cfg.Bash)
 		case "retention":
+			if !save("cache", "retention", value) {
+				return nil
+			}
+
 			c.cfg.Cache.Retention = value
 		case "keepalive":
+			if !save("cache", "keepalive", value == "on") {
+				return nil
+			}
+
 			enabled := value == "on"
 			c.cfg.Cache.Keepalive = &enabled
 		case "after":
 			if value == "auto" {
 				value = "0s"
+			}
+
+			if !save("cache", "after", value) {
+				return nil
 			}
 
 			c.cfg.Cache.After, _ = time.ParseDuration(value)

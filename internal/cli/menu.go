@@ -102,6 +102,10 @@ func (c *chat) suggest() {
 		name = "/model"
 	}
 
+	c.commandChoices(name, q, name+" ")
+}
+
+func (c *chat) commandChoices(name, q, prefix string) {
 	var choices []choice
 
 	switch name {
@@ -226,11 +230,24 @@ func (c *chat) suggest() {
 	}
 
 	for _, item := range filter(choices, q) {
-		c.menu = append(c.menu, choice{name + " " + item.value, strings.Map(clean, item.detail)})
+		c.menu = append(c.menu, choice{prefix + item.value, strings.Map(clean, item.detail)})
+	}
+
+	selected := strings.TrimSpace(prefix + q)
+	if q == "" {
+		switch name {
+		case "/model":
+			selected = prefix + c.agent.Session().Alias
+			if prefix == settingsPrefix+"model " && c.cfg.Default != "" {
+				selected = prefix + c.cfg.Default
+			}
+		case "/effort":
+			selected = prefix + c.currentEffort()
+		}
 	}
 
 	for i, item := range c.menu {
-		if item.value == strings.TrimSpace(name+" "+q) || q == "" && (item.value == "/model "+c.agent.Session().Alias || item.value == "/effort "+c.currentEffort()) {
+		if item.value == selected {
 			c.selected = i
 		}
 	}

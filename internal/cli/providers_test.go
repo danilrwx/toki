@@ -682,3 +682,26 @@ func TestNativeAnthropicCatalog(t *testing.T) {
 		t.Fatal("gateway bearer mode lost")
 	}
 }
+
+func TestStandardInputSetting(t *testing.T) {
+	c := testChat(t)
+	m := agent.Model{ID: "gpt-6.3-astra", ChatGPT: true, Provider: "openai", Responses: true}
+	c.cfg.Models["main"] = m
+	c.setInput("/settings extended off")
+	c.settings("extended off")
+
+	if n, _ := c.contextWindow(); n != 272000 || c.cfg.Context.AllowsExtended() {
+		t.Fatal(n, c.View())
+	}
+
+	if p := c.cfg.contextPolicy(agent.Model{ID: m.ID, Provider: "other", ContextWindow: 500000}); p.StandardLimit != 0 || p.Window != 500000 {
+		t.Fatal(p)
+	}
+
+	c.setInput("/settings extended on")
+	c.settings("extended on")
+
+	if n, _ := c.contextWindow(); n != 872000 {
+		t.Fatal(n)
+	}
+}

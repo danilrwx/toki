@@ -21,12 +21,49 @@ import (
 
 // Usage includes counters reported on rejected responses. A missing counter is not a measured zero.
 type Usage struct {
+	Standard                        TierUsage `json:",omitzero"`
+	Extended                        TierUsage `json:",omitzero"`
 	Misses, Drops                   int
 	Requests, Input, Output, Cached int
 	Complete, CacheKnown, CostKnown bool
 	Cost                            float64
 	ReferenceCost                   bool `json:",omitempty"`
 	CacheWrite                      int  `json:",omitempty"`
+}
+
+// Only requests with known tariff boundaries enter these counters. Do not
+// infer a tier from a session total or reprice undated historical balances.
+type TierUsage struct {
+	Requests, Input, Cached, Output int
+	Cost                            float64
+	CacheKnown, CostKnown           bool
+}
+
+func (t *TierUsage) add(v TierUsage) {
+	if v.Requests == 0 {
+		return
+	}
+
+	if t.Requests == 0 {
+		*t = v
+		return
+	}
+
+	t.Requests += v.Requests
+	t.Input += v.Input
+	t.Output += v.Output
+	t.Cached += v.Cached
+	t.Cost += v.Cost
+	t.CacheKnown = t.CacheKnown && v.CacheKnown
+	t.CostKnown = t.CostKnown && v.CostKnown
+}
+
+func (p *Prices) rate(input int) *Prices {
+	if p != nil && p.Long != nil && input > p.Above {
+		return p.Long
+	}
+
+	return p
 }
 
 func measure(m completion, p *Prices) Usage {
@@ -36,9 +73,8 @@ func measure(m completion, p *Prices) Usage {
 		u.Cached = *m.cached
 	}
 
-	if p != nil && p.Long != nil && u.Input > p.Above {
-		p = p.Long
-	}
+	base := p
+	p = p.rate(u.Input)
 
 	if p != nil && (u.CacheWrite == 0 || p.CacheWrite != nil && validRate(*p.CacheWrite)) && u.Complete && u.CacheKnown && p.Input > 0 && p.Output > 0 && validRate(p.Input) && validRate(p.Output) && (u.Cached == 0 || p.Cached != nil && validRate(*p.Cached)) {
 		u.Cost = float64(u.Input-u.Cached-u.CacheWrite)*p.Input + float64(u.Output)*p.Output
@@ -59,6 +95,15 @@ func measure(m completion, p *Prices) Usage {
 		}
 	}
 
+	if u.Complete && base != nil && base.Long != nil && base.Above > 0 {
+		tier := TierUsage{Requests: 1, Input: u.Input, Cached: u.Cached, Output: u.Output, Cost: u.Cost, CostKnown: u.CostKnown, CacheKnown: u.CacheKnown}
+		if p == base {
+			u.Standard = tier
+		} else {
+			u.Extended = tier
+		}
+	}
+
 	return u
 }
 
@@ -74,6 +119,8 @@ func (u *Usage) add(v Usage) {
 		return
 	}
 
+	u.Standard.add(v.Standard)
+	u.Extended.add(v.Extended)
 	u.Misses += v.Misses
 	u.Drops += v.Drops
 	u.Requests += v.Requests

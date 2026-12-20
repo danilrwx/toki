@@ -72,16 +72,24 @@ func (cfg *configFile) saveDefaultModel(name string) error {
 		return errors.New("invalid model reference")
 	}
 
-	path := cfg.path + defaultModelSuffix
+	if err := writePreference(cfg.path+defaultModelSuffix, []byte(name+"\n")); err != nil {
+		return err
+	}
 
-	f, err := os.CreateTemp(filepath.Dir(path), ".default-model-")
+	cfg.Default = name
+
+	return nil
+}
+
+func writePreference(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".preference-")
 	if err != nil {
 		return err
 	}
 
 	defer func() { _ = os.Remove(f.Name()) }()
 
-	if _, err := io.WriteString(f, name+"\n"); err != nil {
+	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
 		return err
 	}
@@ -90,13 +98,7 @@ func (cfg *configFile) saveDefaultModel(name string) error {
 		return err
 	}
 
-	if err := os.Rename(f.Name(), path); err != nil {
-		return err
-	}
-
-	cfg.Default = name
-
-	return nil
+	return os.Rename(f.Name(), path)
 }
 
 func (c *chat) markDefaultModel() {

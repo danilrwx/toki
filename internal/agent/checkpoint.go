@@ -67,9 +67,19 @@ func (b Budget) String() string {
 }
 
 type ContextPolicy struct {
-	Budget    Budget `yaml:"budget"`
-	KeepTurns int    `yaml:"keep_turns"`
-	Window    int    `yaml:"-"`
+	Extended      *bool  `yaml:"extended"`
+	StandardLimit int    `yaml:"-"`
+	Budget        Budget `yaml:"budget"`
+	KeepTurns     int    `yaml:"keep_turns"`
+	Window        int    `yaml:"-"`
+}
+
+func (p ContextPolicy) AllowsExtended() bool { return p.Extended == nil || *p.Extended }
+
+// A safety margin covers message framing, tools and uncertainty in the tail.
+// This is an estimate, not a server-enforced token ceiling.
+func (p ContextPolicy) exceedsStandard(input int) bool {
+	return !p.AllowsExtended() && p.StandardLimit > 0 && input > p.StandardLimit-p.StandardLimit/20
 }
 
 func (p ContextPolicy) Validate() error {
@@ -571,8 +581,9 @@ func (a *Agent) worthCompacting(saving int) bool {
 		return false
 	}
 
-	if p := a.model.Prices; p != nil && !p.Reference && p.Input > 0 && p.Cached != nil && *p.Cached >= 0 {
-		return float64(saving)*p.Input > float64(sample.Read)*(p.Input-*p.Cached)
+	if p := a.model.Prices.rate(sample.Input); p != nil && !p.Reference && p.Input > 0 && p.Cached != nil && *p.Cached >= 0 {
+		cold := a.model.Prices.rate(max(0, sample.Input-saving))
+		return float64(max(0, sample.Input-saving))*cold.Input < float64(sample.Input-sample.Read)*p.Input+float64(sample.Read)*(*p.Cached)
 	}
 
 	return saving > sample.Read

@@ -27,6 +27,10 @@ import (
 
 func (c *chat) contextWindow() (int, string) {
 	m := c.cfg.Models[c.agent.Session().Alias]
+	if p := c.cfg.contextPolicy(m); !p.AllowsExtended() && p.StandardLimit > 0 && p.Window == p.StandardLimit {
+		return p.Window, "standard input tier"
+	}
+
 	if m.ContextWindow > 0 {
 		if m.Provider != "" && c.cfg.Providers[m.Provider].Models[m.ID].ContextWindow == 0 {
 			return m.ContextWindow, "catalog"
@@ -373,7 +377,7 @@ func (c *chat) editorHint() string {
 	} else if c.modelMenu() && len(c.menu) > 0 {
 		spacer = dim.Render(ansi.Truncate("↑↓ select · Enter switch · Ctrl+D default · Esc cancel", c.width, "…"))
 	} else if strings.HasPrefix(c.editor.Value(), settingsPrefix) {
-		spacer = dim.Render(ansi.Truncate("Settings · ↑↓ select · Enter apply · Esc back · no YAML writes", c.width, "…"))
+		spacer = dim.Render(ansi.Truncate("Settings · ↑↓ select · Enter save · Esc back", c.width, "…"))
 	} else if c.picker != "" {
 		spacer = dim.Render(ansi.Truncate(c.picker+" · ↑↓ select · Enter edit · Esc cancel", c.width, "…"))
 	} else if c.editIndex != 0 {
