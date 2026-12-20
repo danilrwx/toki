@@ -83,7 +83,7 @@ For Zsh (with `compinit` loaded): `source <(tk completion zsh)`. For Fish: `tk c
 - `tk doctor` checks paths, dependencies and authorization presence without reaching any provider. `tk whoami` reports local credential sources, not verified account identities.
 - `tk config show` prints a fixed allowlist of effective settings, not the raw YAML. `tk config validate` checks the config and MCP manifests. `tk config edit` opens the file with `VISUAL` or `EDITOR`. Use `tk config --config FILE validate` for a custom file.
 - `tk sessions list` and `tk usage` scope their results to the current directory. Use `tk sessions --json list` or `tk sessions list --json` for JSON output. `tk sessions --json export ID` emits JSONL; without the flag export is Markdown. Exports include conversation text, commands and local diagnostics, but not image payloads or tool results. Review before sharing.
-- `tk sessions remove ID` removes an unlocked chat and its artifacts. `tk sessions prune --older-than 720h` previews old chats; pass `--apply` to delete them. Age refers to the last selection, not the conversation's token usage or an individual request time.
+- `tk sessions remove ID` removes an unlocked chat and its artifacts. `tk sessions prune --older-than 720h` previews old chats; pass `--apply` to delete them. Age refers to the last selection, not the conversation's token usage or an individual request time. For a draft-only chat, age starts at the last draft edit.
 - `tk --no-color` or `NO_COLOR=1` turns off TUI styling. See the [man page](man/tk.1), available in release archives.
 
 ## Login

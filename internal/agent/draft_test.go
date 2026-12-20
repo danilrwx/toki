@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDraftIsolation(t *testing.T) {
@@ -199,5 +200,34 @@ func TestDraftMetadataAfterFailedCommit(t *testing.T) {
 
 	if s.save() == nil || !s.DraftOnly || s.Title != "Draft" {
 		t.Fatal(s.Title, s.DraftOnly)
+	}
+}
+
+func TestPruneKeepsRecentlyEditedDraft(t *testing.T) {
+	a := persistedAgent(t, t.TempDir())
+
+	s, _, err := a.Branch(false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	if err = s.SaveDraft(Input{Text: "old"}); err != nil {
+		t.Fatal(err)
+	}
+
+	old := time.Now().Add(-40 * 24 * time.Hour)
+	if err = os.Chtimes(filepath.Join(s.dir, "session.json"), old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = s.SaveDraft(Input{Text: "new"}); err != nil {
+		t.Fatal(err)
+	}
+
+	s.Close()
+
+	if removed, err := a.session.PruneSaved(s.ID(), time.Now().Add(-30*24*time.Hour)); err != nil || removed {
+		t.Fatal(removed, err)
 	}
 }

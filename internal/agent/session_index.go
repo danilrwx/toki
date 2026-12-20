@@ -137,6 +137,12 @@ func sessionUpdated(dir string) (time.Time, error) {
 
 	if selected, err := os.Lstat(filepath.Join(dir, "selected")); err == nil && selected.Mode().IsRegular() {
 		info = selected
+	} else if draft, err := os.Lstat(filepath.Join(dir, "draft.json")); err == nil && draft.Mode().IsRegular() && draft.ModTime().After(info.ModTime()) {
+		// A draft-only chat has no selection. Edits replace only draft.json.
+		saved := Session{dir: dir}
+		if saved.loadMeta() == nil && saved.DraftOnly {
+			info = draft
+		}
 	}
 
 	return info.ModTime(), nil
