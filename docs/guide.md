@@ -160,6 +160,8 @@ Open `/statusline` to [preview and edit the status line](screenshots/terminal-st
 - **←/→** enables the widget on the left or right. Moving it to another side places it at the end of that side. **Shift+↑/↓** changes the order within a group.
 - **R** previews the default layout. **Enter** saves the layout to the active config. **Esc** discards your changes.
 
+The preview reads usage and cost from the current session without sending a model request. It shows zero before the first request in a new chat, `…` while checking Git or subscription limits, and `—` when a value is unavailable. If the provider omits cache counts, **Usage** shows total input and output without splitting the input. If the line is too narrow, select an enabled widget to see its value above the shortcuts.
+
 You can also edit `ui.statusline` in `config.yaml` and run `/reload`. The default layout is:
 
 ```yaml

@@ -5,6 +5,7 @@ package tui
 
 import (
 	"slices"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -116,10 +117,21 @@ func (e *statuslineEditor) nextGroup(step int, last bool) {
 	}
 }
 
-func (c *chat) openStatuslineEditor() {
+func (c *chat) openStatuslineEditor() tea.Cmd {
 	c.stashDraft()
 	c.statuslineEdit = newStatuslineEditor(c.cfg.UI.Statusline)
 	c.setInput("/statusline")
+
+	return c.refreshPreview()
+}
+
+func (c *chat) refreshPreview() tea.Cmd {
+	var limits tea.Cmd
+	if c.displayStatusline().Has(config.WidgetLimits) {
+		limits = c.refreshPreviewWidget(config.WidgetLimits)
+	}
+
+	return tea.Batch(c.refreshGit(), limits)
 }
 
 func (c *chat) statuslineKey(key string) tea.Cmd {
@@ -135,7 +147,7 @@ func (c *chat) statuslineKey(key string) tea.Cmd {
 		return c.saveStatusline()
 	case "r", "R":
 		c.statuslineEdit = newStatuslineEditor(config.Statusline{})
-		return c.refreshGit()
+		return c.refreshPreview()
 	case "tab", "pgdown":
 		e.nextGroup(1, false)
 	case "shift+tab", "pgup":
@@ -165,7 +177,7 @@ func (c *chat) statuslineKey(key string) tea.Cmd {
 	case " ":
 		item.enabled = !item.enabled
 		if item.enabled {
-			return c.previewGit(item.widget)
+			return c.refreshPreviewWidget(item.widget)
 		}
 	case "left", "right":
 		side := statusLeft
@@ -183,14 +195,16 @@ func (c *chat) statuslineKey(key string) tea.Cmd {
 			item.enabled = true
 		}
 
-		return c.previewGit(w)
+		return c.refreshPreviewWidget(w)
 	}
 
 	return nil
 }
 
-func (c *chat) previewGit(w config.Widget) tea.Cmd {
+func (c *chat) refreshPreviewWidget(w config.Widget) tea.Cmd {
 	switch w {
+	case config.WidgetLimits:
+		return c.pollLimits(time.Now(), 5*time.Minute)
 	case config.WidgetGit, config.WidgetGitDirty, config.WidgetGitSync, config.WidgetGitDiff:
 		return c.refreshGit()
 	}

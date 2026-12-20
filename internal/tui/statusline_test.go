@@ -4,11 +4,14 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/config"
 )
 
@@ -76,5 +79,89 @@ func TestStatuslineHiddenReclaimsRow(t *testing.T) {
 	rows := strings.Split(ansi.Strip(c.View()), "\n")
 	if c.visibleRows() != height+1 || len(rows) != c.height || !strings.Contains(rows[len(rows)-1], "┃ draft") {
 		t.Fatal(c.View())
+	}
+}
+
+func TestPreviewUsage(t *testing.T) {
+	c := testChat(t)
+
+	c.cfg.UI.Statusline = config.Statusline{Left: []config.Widget{config.WidgetUsage, config.WidgetCost}, Right: []config.Widget{}}
+	if cmd := c.openStatuslineEditor(); cmd != nil || c.status() != "Σ ↑0/0 ↓0 · $0" {
+		t.Fatal(c.status())
+	}
+
+	c.agent.Session().Total = agent.Usage{Requests: 1}
+	if got := c.status(); got != "Σ — · $—" {
+		t.Fatal(got)
+	}
+
+	c.agent.Session().Total = agent.Usage{Requests: 1, Complete: true, Input: 300, Output: 40}
+	if got := c.status(); got != "Σ ↑300 ↓40 · $—" {
+		t.Fatal(got)
+	}
+
+	c.statuslineKey("esc")
+
+	if got := c.status(); got != "" {
+		t.Fatal(got)
+	}
+
+	c.agent.Session().Total = agent.Usage{Requests: 2, Complete: true, CacheKnown: true, Input: 300, Cached: 100, Output: 40, CostKnown: true, Cost: 0.03}
+	c.openStatuslineEditor()
+
+	if got := c.status(); got != "Σ ↑200/100 ↓40 · ~$0.0300" {
+		t.Fatal(got)
+	}
+
+	c.width = 24
+	if !strings.Contains(ansi.Strip(c.View()), "Σ ↑200/100 ↓40") {
+		t.Fatal(c.View())
+	}
+}
+
+func TestPreviewLimits(t *testing.T) {
+	c := testChat(t)
+	c.cfg.Models["main"] = agent.Model{ID: "test", ChatGPT: true}
+	c.readLimits = func(context.Context) (agent.Limits, error) {
+		return agent.Limits{Weekly: agent.Quota{Remaining: 42, Seen: time.Now()}}, nil
+	}
+
+	cmd := c.openStatuslineEditor()
+	if cmd == nil || !strings.Contains(c.status(), "Limits …") {
+		t.Fatal(c.status())
+	}
+
+	if c.refreshPreview() != nil {
+		t.Fatal("overlapping limits checks")
+	}
+
+	c.Update(cmd())
+
+	if !strings.Contains(c.status(), "42% left") || c.refreshPreview() != nil {
+		t.Fatal(c.status())
+	}
+
+	c.statuslineKey("tab")
+	c.statuslineKey("down")
+	c.statuslineKey("down")
+	c.statuslineKey(" ")
+
+	c.lastLimits = time.Time{}
+	if c.refreshPreview() != nil {
+		t.Fatal("limits disabled")
+	}
+
+	cmd = c.statuslineKey(" ")
+	if cmd == nil {
+		t.Fatal("missing limits refresh")
+	}
+
+	c.Update(cmd())
+	c.lastLimits = time.Time{}
+	off := false
+
+	c.cfg.UI.SubscriptionRefresh = &off
+	if c.refreshPreview() != nil {
+		t.Fatal("ignored refresh preference")
 	}
 }

@@ -38,6 +38,55 @@ func (c *chat) statusRows() int {
 type widgetText struct{ full, compact string }
 
 func (c *chat) statusWidget(w config.Widget) widgetText {
+	text := c.widgetValue(w)
+	if c.statuslineEdit == nil || text.full != "" {
+		return text
+	}
+
+	// Missing provider counters are not measured zeroes. Only an idle, empty
+	// session is known to have no usage before its first request.
+	switch w {
+	case config.WidgetUsage, config.WidgetCost:
+		total := c.agent.Stats().Total
+		if c.cancel == nil && total.Requests == 0 && !c.agent.Session().HasTranscript() {
+			if w == config.WidgetUsage {
+				return widgetText{full: "Σ ↑0/0 ↓0"}
+			}
+
+			return widgetText{full: "$0"}
+		}
+
+		if w == config.WidgetUsage {
+			// Without a cache breakdown show total input, not a guessed split.
+			if total.Requests > 0 && total.Complete {
+				return widgetText{full: "Σ ↑" + terminal.TokenCount(total.Input) + " ↓" + terminal.TokenCount(total.Output)}
+			}
+
+			return widgetText{full: "Σ —"}
+		}
+
+		return widgetText{full: "$—"}
+	case config.WidgetQueue:
+		return widgetText{full: "↳ 0"}
+	}
+
+	value := "—"
+
+	switch w {
+	case config.WidgetGit, config.WidgetGitDirty, config.WidgetGitDiff, config.WidgetGitSync:
+		if c.checkingGit != nil {
+			value = "…"
+		}
+	case config.WidgetLimits:
+		if c.checkingLimits != nil {
+			value = "…"
+		}
+	}
+
+	return widgetText{full: statuslineLabels[w].name + " " + value}
+}
+
+func (c *chat) widgetValue(w config.Widget) widgetText {
 	alias := c.agent.Session().Alias
 
 	// The Git widget can be shown before the user selects a model.

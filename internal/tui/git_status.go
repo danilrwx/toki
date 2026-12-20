@@ -23,11 +23,11 @@ func (c *chat) refreshGit() tea.Cmd {
 	s := c.displayStatusline()
 	dir := c.cfg.Paths.Project
 
-	if c.checkingGit || dir == "" || !s.Has(config.WidgetGit) && !s.Has(config.WidgetGitDiff) && !s.Has(config.WidgetGitDirty) && !s.Has(config.WidgetGitSync) {
+	if c.checkingGit != nil || dir == "" || !s.Has(config.WidgetGit) && !s.Has(config.WidgetGitDiff) && !s.Has(config.WidgetGitDirty) && !s.Has(config.WidgetGitSync) {
 		return nil
 	}
 
-	c.checkingGit = true
+	c.checkingGit = &s
 	ctx := c.ctx
 
 	return func() tea.Msg {

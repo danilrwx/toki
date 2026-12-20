@@ -89,7 +89,7 @@ type chat struct {
 	terminalActions
 	runState
 	git            gitStatus
-	checkingGit    bool
+	checkingGit    *config.Statusline
 	lastLimits     time.Time
 	checkingLimits *subscriptionResult
 	codexLimits    agent.Limits
@@ -329,7 +329,18 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.notices.focusKnown = true
 		c.notices.focused = false
 	case gitStatus:
-		c.git, c.checkingGit = m, false
+		checked := c.checkingGit
+		c.git, c.checkingGit = m, nil
+		// A widget enabled during a Git check may need data that was not requested.
+		if checked != nil {
+			current := c.displayStatusline()
+			for _, w := range []config.Widget{config.WidgetGitDiff, config.WidgetGitDirty, config.WidgetGitSync} {
+				if current.Has(w) && !checked.Has(w) {
+					cmd = c.refreshGit()
+					break
+				}
+			}
+		}
 	case *subscriptionResult:
 		c.showSubscription(m)
 	case updateNotice:

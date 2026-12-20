@@ -153,7 +153,13 @@ func (c *chat) statuslineView() string {
 
 	selected := e.groups[e.group][e.index]
 
-	help := statuslineGroups[e.group] + " · " + statuslineLabels[selected.widget].help
+	help := statuslineLabels[selected.widget].help
+	// The footer can drop widgets to fit. Always show the selected value here.
+	if selected.enabled {
+		help = singleLine(c.statusWidget(selected.widget).full) + " · " + help
+	}
+
+	help = statuslineGroups[e.group] + " · " + help
 	if e.problem != "" {
 		help = e.problem
 	}

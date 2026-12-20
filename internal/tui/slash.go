@@ -221,7 +221,7 @@ func (c *chat) execute(text string) tea.Cmd {
 	case "/prompts":
 		c.openGallery()
 	case "/statusline":
-		c.openStatuslineEditor()
+		return c.openStatuslineEditor()
 	case "/archive":
 		c.contextCommand("archive")
 	case "/retry":

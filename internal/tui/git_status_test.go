@@ -57,6 +57,37 @@ func TestGitStatusWorktrees(t *testing.T) {
 		t.Fatal(extra)
 	}
 
+	preview := testChat(t)
+	preview.cfg.Paths.Project = repo
+
+	first := preview.openStatuslineEditor()
+	if first == nil || !strings.Contains(preview.status(), "Git …") {
+		t.Fatal(preview.status())
+	}
+
+	e := preview.statuslineEdit
+	for i, item := range e.groups[statusDisabled] {
+		if item.widget == config.WidgetGitDirty {
+			e.focus(statusDisabled, i)
+			break
+		}
+	}
+
+	if preview.statuslineKey(" ") != nil {
+		t.Fatal("overlapping Git checks")
+	}
+
+	_, followUp := preview.Update(first())
+	if followUp == nil {
+		t.Fatal("missing dirty check")
+	}
+
+	preview.Update(followUp())
+
+	if !strings.Contains(preview.status(), "● 1") || !strings.Contains(preview.status(), "main") {
+		t.Fatal(preview.status())
+	}
+
 	linked := filepath.Join(root, "other tree")
 	git(repo, "worktree", "add", "-b", "topic", linked)
 

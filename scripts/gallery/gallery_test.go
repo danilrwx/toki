@@ -327,7 +327,7 @@ providers:
 	wait("gpt-5.4 · medium")
 	resize(90, 18)
 	keys("/statusline", "Enter", "Down")
-	frames["statusline"] = wait("Configure status line", "❯ [x] Reasoning", "Disabled", "Space Toggle", "gpt-5.4 · medium")
+	frames["statusline"] = wait("Configure status line", "❯ [x] Reasoning", "Disabled", "Space Toggle", "gpt-5.4 · medium", "Git —", "Limits —")
 	keys("Space")
 	wait("❯ [ ] Reasoning")
 	keys("Space")
