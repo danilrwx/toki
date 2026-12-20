@@ -253,7 +253,8 @@ func (c *chat) continueWork(ok bool) tea.Cmd {
 		}
 	}
 
-	if c.steer.Len() == 0 && len(c.queue) == 0 {
+	empty := c.steer.Len() == 0 && len(c.queue) == 0
+	if empty && (c.queueDraft == nil || ok && !c.stopping) {
 		return nil
 	}
 
@@ -330,23 +331,18 @@ func (c *chat) showDelivered() {
 
 func (c *chat) recoverPending() {
 	updates := c.steer.drain()
-	if len(updates)+len(c.queue) == 0 {
+	if len(updates)+len(c.queue) == 0 && c.queueDraft == nil {
 		return
 	}
 
-	var texts, images []string
+	inputs := make([]agent.Input, 0, len(updates)+len(c.queue)+1)
 	for _, msg := range append(updates, c.queue...) {
-		texts = append(texts, msg.Text)
-		images = append(images, msg.Images...)
+		inputs = append(inputs, msg.Input)
 	}
 
-	c.queue = nil
-
-	c.images = append(images, c.images...)
-	if draft := c.editor.Value(); draft != "" {
-		texts = append(texts, c.expand(draft))
-	}
-
-	c.pastes = nil
-	c.setInput(c.foldPaste(strings.Join(texts, "\n")))
+	inputs = append(inputs, c.unsentInput())
+	c.queue, c.queuePicker, c.queueDraft, c.draft = nil, nil, nil, nil
+	c.picker = ""
+	c.setDraft(joinInputs(inputs...))
+	c.draftDirty = true
 }

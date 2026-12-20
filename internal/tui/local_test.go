@@ -184,3 +184,48 @@ func TestDraftRestart(t *testing.T) {
 		t.Fatal("sent prompt recovered as draft")
 	}
 }
+
+func TestRecoverQueueWithParkedDraft(t *testing.T) {
+	for _, edit := range []bool{false, true} {
+		c := localChat(t)
+
+		_ = c.send("start")
+		if edit {
+			c.setDraft(agent.Input{Text: "edit", Images: []string{"edit-img"}})
+			c.enqueue("edit")
+		}
+
+		c.enqueue("pending")
+		c.setDraft(agent.Input{Text: "prior", Images: []string{"prior-img"}})
+
+		want := "pending\nprior"
+		images := 1
+
+		if edit {
+			c.Update(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
+			c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+			want = "pending\nedit\nprior"
+			images = 2
+		} else {
+			c.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+		}
+
+		c.Update(result{err: context.Canceled})
+
+		if got := c.currentInput(); got.Text != want || len(got.Images) != images {
+			t.Fatalf("restored %q with %d images", got.Text, len(got.Images))
+		}
+
+		c.Update(tea.KeyMsg{Type: tea.KeyCtrlD})
+
+		if err := c.saveDraft(); err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := c.agent.Session().LoadDraft()
+		if err != nil || got.Text != want || len(got.Images) != images || got.Images[images-1] != "prior-img" {
+			t.Fatal(got, err)
+		}
+	}
+}

@@ -326,11 +326,6 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 				return nil
 			}
 
-			if c.queueDraft != nil {
-				c.afterDraftSent()
-				return nil
-			}
-
 			return tea.Quit
 		}
 	case "ctrl+p":

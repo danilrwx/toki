@@ -64,14 +64,14 @@ func (c *chat) open(a *agent.Agent) {
 	c.transcript = transcript{view: c.view, expanded: c.cfg.UI.ShowBash}
 	c.view.SetContent("")
 	c.view.GotoTop()
-	c.inputState = inputState{editor: c.editor}
+	c.composer = composer{editor: c.editor}
 	c.sessions = nil
 	c.panelNotice = ""
 	c.renameID, c.renameText = "", ""
 	c.warned = time.Time{}
 	c.lastActive = time.Now()
 	c.recapShown = false
-	c.queue, c.queuePicker, c.queueDraft = nil, nil, nil
+	c.queue, c.queuePicker = nil, nil
 	c.steer.drain()
 	c.steer.deliveredInputs()
 	c.setInput("")

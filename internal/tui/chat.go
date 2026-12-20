@@ -50,7 +50,8 @@ type entry struct {
 
 const inputPrompt = "┃ "
 
-type inputState struct {
+type composer struct {
+	queueDraft               *agent.Input
 	toast                    *briefNotice
 	searchFilter, matchPos   int
 	matches                  []int
@@ -103,11 +104,10 @@ type chat struct {
 	welcomeUpdate  string
 	stopUpdate     context.CancelFunc
 	transcript
-	inputState
+	composer
 	queue         []queuedInput
 	queueID       uint64
 	queuePicker   *queuePicker
-	queueDraft    *agent.Input
 	warned        time.Time
 	startupSkills []string
 	sessionListing
@@ -136,7 +136,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 
 	c := &chat{
 		terminal: out, ctx: ctx, cfg: cfg, initial: input, workspace: workspace,
-		inputState: inputState{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, choiceList: choiceList{width: 80, height: 24},
+		composer: composer{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, choiceList: choiceList{width: 80, height: 24},
 	}
 	c.commandUsage = readCommandUsage(cfg.Paths.Config)
 	c.editor.ShowLineNumbers = false

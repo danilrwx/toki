@@ -25,16 +25,7 @@ func (c *chat) saveDraft() error {
 		return nil
 	}
 
-	var input agent.Input
-
-	switch {
-	case c.queueDraft != nil:
-		input = *c.queueDraft
-	case c.draft != nil:
-		input = *c.draft
-	default:
-		input = c.currentInput()
-	}
+	input := c.unsentInput()
 
 	if strings.HasPrefix(input.Text, "!") || strings.HasPrefix(input.Text, "/") || agent.PossibleSecret(input.Text) {
 		input = agent.Input{}
@@ -60,4 +51,35 @@ func (c *chat) recoverDraft() {
 		c.setDraft(input)
 		c.add("Draft restored · not sent")
 	}
+}
+
+// A picker temporarily replaces the editor, not the user's draft. A queue
+// edit instead owns a second unsent input until the edit is submitted.
+func (c *composer) unsentInput() agent.Input {
+	input := c.currentInput()
+	if c.draft != nil {
+		input = *c.draft
+	} else if c.picker != "" || strings.HasPrefix(input.Text, "/") || strings.HasPrefix(input.Text, "!") {
+		input = agent.Input{}
+	}
+
+	if c.queueDraft != nil {
+		input = joinInputs(input, *c.queueDraft)
+	}
+
+	return input
+}
+
+func joinInputs(inputs ...agent.Input) agent.Input {
+	var texts, images []string
+
+	for _, in := range inputs {
+		if in.Text != "" {
+			texts = append(texts, in.Text)
+		}
+
+		images = append(images, in.Images...)
+	}
+
+	return agent.Input{Text: strings.Join(texts, "\n"), Images: images}
 }

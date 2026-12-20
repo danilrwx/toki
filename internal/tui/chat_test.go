@@ -44,7 +44,7 @@ func testChat(t *testing.T) *chat {
 		"other":  {ID: "model-secondary", URL: "https://example.test"},
 		"remote": {ID: "different", URL: "https://elsewhere.test"},
 	}}
-	c := &chat{ctx: t.Context(), cfg: cfg, agent: agent.New(cfg.Models["main"], nil, ""), inputState: inputState{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 16)}, workspace: skills.Workspace{Root: t.TempDir()}}
+	c := &chat{ctx: t.Context(), cfg: cfg, agent: agent.New(cfg.Models["main"], nil, ""), composer: composer{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 16)}, workspace: skills.Workspace{Root: t.TempDir()}}
 
 	c.cfg.Path = filepath.Join(c.workspace.Root, "config.yaml")
 	if err := os.WriteFile(c.cfg.Path, []byte("{}\n"), 0o600); err != nil {

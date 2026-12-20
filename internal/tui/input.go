@@ -259,7 +259,7 @@ func (c *chat) completeFile() {
 
 type pasteError struct{ err error }
 
-func (c *chat) foldPaste(text string) string {
+func (c *composer) foldPaste(text string) string {
 	if utf8.RuneCountInString(text) <= 1000 {
 		return text
 	}
@@ -272,7 +272,7 @@ func (c *chat) foldPaste(text string) string {
 	return label
 }
 
-func (c *chat) expand(text string) string {
+func (c *composer) expand(text string) string {
 	if len(c.pastes) == 0 {
 		return text
 	}
@@ -324,7 +324,7 @@ func (c *chat) loadHistory() {
 	c.pos = len(c.history)
 }
 
-func (c *chat) currentInput() agent.Input {
+func (c *composer) currentInput() agent.Input {
 	return agent.Input{Text: c.expand(c.editor.Value()), Images: slices.Clone(c.images)}
 }
 
@@ -335,7 +335,7 @@ func (c *chat) setDraft(input agent.Input) {
 	c.setInput(c.foldPaste(input.Text))
 }
 
-func (c *chat) stashDraft() {
+func (c *composer) stashDraft() {
 	draft := c.currentInput()
 	c.draft = &draft
 	c.images = nil
