@@ -46,18 +46,21 @@ func (c *chat) toolKey(key string) tea.Cmd {
 	case "enter", " ":
 		t.expanded = !t.expanded
 		p.offset = 0
-	case "up", "down", "pgup", "pgdown":
+	case "up", "down", "pgup", "pgdown", "ctrl+d", "ctrl+u":
 		step := 1
-		if strings.HasPrefix(key, "pg") {
+		if key == "ctrl+d" || key == "ctrl+u" {
+			step = max(1, (c.height-2)/2)
+		} else if strings.HasPrefix(key, "pg") {
 			step = max(1, c.height-3)
 		}
 
-		if strings.HasSuffix(key, "up") {
+		if key == "ctrl+u" || strings.HasSuffix(key, "up") {
 			step = -step
 		}
 
 		if t.expanded {
-			p.offset = max(0, p.offset+step)
+			last := max(0, len(t.outputLines(c.width))-c.height+2)
+			p.offset = max(0, min(last, min(last, p.offset)+step))
 		} else {
 			t.selected = max(0, min(len(t.calls)-1, t.selected+step))
 		}
@@ -102,11 +105,20 @@ func toolLabel(call agent.ToolRecord) string {
 	return label
 }
 
+func (t *toolPanel) outputLines(width int) []string {
+	text := t.calls[t.selected].Output
+	if agent.PossibleSecret(text) {
+		text = "Possible secret · output hidden"
+	}
+
+	return strings.Split(ansi.Hardwrap(terminal.ExpandTabs(strings.Map(terminal.Clean, text)), max(1, width), true), "\n")
+}
+
 func (t *toolPanel) view(width, height, offset int) string {
 	rows := make([]string, height)
 	rows[0] = "Tools · newest first"
 
-	rows[height-1] = "↑↓ Select · Enter Inspect · Esc Close"
+	rows[height-1] = "↑↓ Select · Ctrl+D/U Half page · Enter Inspect · Esc Close"
 	if !t.expanded {
 		n := min(len(t.calls), height-2)
 
@@ -123,15 +135,10 @@ func (t *toolPanel) view(width, height, offset int) string {
 		call := t.calls[t.selected]
 		rows[0] = toolLabel(call)
 
-		text := call.Output
-		if agent.PossibleSecret(text) {
-			text = "Possible secret · output hidden"
-		}
-
-		lines := strings.Split(ansi.Hardwrap(terminal.ExpandTabs(strings.Map(terminal.Clean, text)), width, true), "\n")
+		lines := t.outputLines(width)
 		start := min(offset, max(0, len(lines)-height+2))
 		copy(rows[1:height-1], lines[start:])
-		rows[height-1] = "↑↓ Scroll · C Copy command · O Copy output · Esc Back"
+		rows[height-1] = "↑↓ Scroll · Ctrl+D/U Half page · C Copy command · O Copy output · Esc Back"
 	}
 
 	if t.notice != "" {

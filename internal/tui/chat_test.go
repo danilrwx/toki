@@ -1581,3 +1581,38 @@ func TestContextBars(t *testing.T) {
 		}
 	}
 }
+
+func TestToolHalfPage(t *testing.T) {
+	c := testChat(t)
+	c.Update(tea.WindowSizeMsg{Width: 80, Height: 10})
+
+	tools := &toolPanel{calls: make([]agent.ToolRecord, 11)}
+	tools.calls[0].Output = strings.Repeat("row\n", 13) + "last"
+	c.statsPanel = &statsPanel{tools: tools, period: -1}
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+	press(tea.KeyCtrlD)
+
+	if tools.selected != 4 {
+		t.Fatal(tools.selected)
+	}
+
+	press(tea.KeyCtrlU)
+
+	if tools.selected != 0 {
+		t.Fatal(tools.selected)
+	}
+
+	press(tea.KeyEnter)
+
+	for i, want := range []int{4, 6, 6, 2, 0} {
+		if i < 3 {
+			press(tea.KeyCtrlD)
+		} else {
+			press(tea.KeyCtrlU)
+		}
+
+		if c.statsPanel.offset != want {
+			t.Fatalf("step %d: offset %d, want %d", i, c.statsPanel.offset, want)
+		}
+	}
+}
