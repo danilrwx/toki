@@ -5,7 +5,18 @@ SPDX-License-Identifier: Apache-2.0
 
 # Toki benchmarks
 
-Three different measurements: tool result bytes, offline agent token estimates and a separate historical run with real provider counters. Only the last one measured actual cache reads.
+## Startup and memory
+
+[Toki v0.4.1](https://github.com/danilrwx/toki/releases/tag/v0.4.1), Linux ARM64, 100 × 32 pseudoterminal. The unpacked `tk` binary was 18,546,848 bytes (17.7 MiB).
+
+| Measurement | Median | Range |
+| --- | ---: | ---: |
+| Launch to first prompt | 24.4 ms | 23.3–26.2 ms |
+| Resident memory one second later | 23.4 MiB | 22.4–24.6 MiB |
+
+We discarded one warm-up run and measured 20 new processes on the same host. Each had a fresh home directory, the welcome screen enabled, updates disabled and a single model configured on a loopback endpoint. A Python harness timed process launch until it read both the input marker and the model name from the terminal. It sampled RSS from `/proc/<pid>/statm` one second later.
+
+These numbers describe a fresh chat with a warm filesystem cache. They exclude model latency and do not predict memory use in a long session with tool output or images.
 
 ## Tool output size
 
