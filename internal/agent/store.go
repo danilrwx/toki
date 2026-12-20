@@ -392,7 +392,7 @@ func latestID(root string) (string, error) {
 		return legacy, nil
 	}
 
-	return "", errors.New("no saved session in this directory")
+	return "", ErrNoSession
 }
 
 func savedDirectory(dir string) bool {

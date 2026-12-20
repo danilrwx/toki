@@ -14,6 +14,7 @@ aliases:
 
 # Default layout. Use [] to clear a side.
 # ui:
+#   resume_last_viewed: false  # true: -r and -c reopen the last chat viewed
 #   statusline:
 #     left: [model, effort, git]
 #     right: [context, cost, limits]

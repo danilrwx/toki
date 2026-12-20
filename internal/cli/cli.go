@@ -53,7 +53,7 @@ func Run(ctx context.Context, args []string, version string, in *os.File, out, l
 func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *os.File) error {
 	home, cwd, root := paths.Home, paths.Project, paths.Config
 	out, log := c.Writer, c.ErrWriter
-	print, resume := c.Bool("print"), c.Bool("resume")
+	print, resume := c.Bool("print"), c.Bool("resume") || c.Bool("continue")
 	alias, sessionID, names := c.String("model"), c.String("session"), c.StringSlice("skill")
 
 	if c.NArg() > 1 {
@@ -107,19 +107,46 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 		return errors.New("missing prompt or stdin")
 	}
 
-	if sessionID != "" && resume {
-		return errors.New("choose --session ID or --resume, not both")
+	if sessionID != "" && resume || c.Bool("resume") && c.Bool("continue") {
+		return errors.New("choose only one of --session ID, --resume or --continue")
 	}
 
-	session, err := agent.OpenSessionAt(home, cwd, resume)
-	if err == nil && sessionID != "" {
-		session, err = session.OpenSaved(sessionID)
-		resume = true
+	file, tty := out.(*os.File)
+	interactive := tty && !print && term.IsTerminal(in.Fd()) && term.IsTerminal(file.Fd())
+
+	picker := interactive && c.Bool("resume") && !cfg.UI.ResumeLastViewed
+	if picker && input != "" {
+		return errors.New("use --continue with a prompt, or --session ID for a specific chat")
+	}
+
+	session, err := agent.OpenSessionAt(home, cwd, resume && !picker)
+	notice := ""
+
+	if errors.Is(err, agent.ErrNoSession) && c.Bool("continue") && !cfg.UI.ResumeLastViewed {
+		session, err = agent.OpenSessionAt(home, cwd, false)
+	} else if errors.Is(err, agent.ErrSessionBusy) && interactive && input == "" && c.Bool("continue") && !cfg.UI.ResumeLastViewed {
+		picker = true
+		notice = "Last session is open elsewhere. Choose another or press Esc."
+		session, err = agent.OpenSessionAt(home, cwd, false)
 	}
 
 	if err != nil {
 		return err
 	}
+
+	if picker {
+		session, err = tui.PickSession(ctx, in, file, session, cfg, notice)
+		if err != nil || session == nil {
+			return err
+		}
+	} else if sessionID != "" {
+		session, err = session.OpenSaved(sessionID)
+		if err != nil {
+			return err
+		}
+	}
+
+	resume = session.Saved()
 
 	defer session.Close()
 
@@ -132,9 +159,6 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 		return err
 	}
 
-	file, tty := out.(*os.File)
-
-	interactive := tty && !print && term.IsTerminal(in.Fd()) && term.IsTerminal(file.Fd())
 	onExit := func(s *agent.Session) { printResume(log, s, customConfig) }
 
 	if interactive {
@@ -187,7 +211,7 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 		}
 	}
 
-	a, err := session.Start(model, alias, emit, instructions)
+	a, err := cfg.StartSession(session, model, alias, emit, instructions)
 	if err != nil {
 		return err
 	}

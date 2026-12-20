@@ -302,3 +302,26 @@ func TestSettingsPanel(t *testing.T) {
 		t.Fatal(c.View())
 	}
 }
+
+func TestResumeLastViewedSetting(t *testing.T) {
+	c := testChat(t)
+	c.setInput("/settings resume")
+
+	if !strings.Contains(c.View(), "Resume last viewed") {
+		t.Fatal(c.View())
+	}
+
+	if c.cfg.UI.ResumeLastViewed {
+		t.Fatal("legacy default")
+	}
+
+	for _, want := range []bool{true, false} {
+		c.setInput("/settings resume")
+		c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+		saved, err := (config.Paths{}).Inspect(c.cfg.Path)
+		if err != nil || saved.UI.ResumeLastViewed != want || c.cfg.UI.ResumeLastViewed != want {
+			t.Fatal(err, c.View())
+		}
+	}
+}

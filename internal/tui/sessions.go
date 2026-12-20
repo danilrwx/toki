@@ -124,7 +124,7 @@ func (c *chat) startAgent(s *agent.Session, model agent.Model, alias string, nam
 		return nil, err
 	}
 
-	a, err := s.Start(model, alias, c.emit, instructions)
+	a, err := c.cfg.StartSession(s, model, alias, c.emit, instructions)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +319,7 @@ func (c *chat) renameKey(k tea.KeyMsg) {
 	case tea.KeyEnter:
 		id, title := c.renameID, c.renameText
 		c.renameID, c.renameText = "", ""
-		c.refreshListing(id, c.agent.Session().RenameSaved(id, title))
+		c.refreshListing(id, c.sessionSource().RenameSaved(id, title))
 	case tea.KeyBackspace:
 		if text := []rune(c.renameText); len(text) > 0 {
 			c.renameText = string(text[:len(text)-1])

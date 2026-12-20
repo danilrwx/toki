@@ -338,8 +338,28 @@ func TestResume(t *testing.T) {
 		t.Fatalf("output = %q, want suffix %q", log.String(), want)
 	}
 
+	if err := run("-c"); err != nil || !strings.Contains(log.String(), "latest\nanswer") {
+		t.Fatal("viewing an older chat displaced active work", err, log.String())
+	}
+
+	if err := run("-c", "-r"); err == nil {
+		t.Fatal("ambiguous selection")
+	}
+
+	if err := os.WriteFile(config, []byte(`{"ui":{"resume_last_viewed":true},`+cfg[1:]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := run("--session", firstID); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := run("-r"); err != nil || !strings.Contains(log.String(), "again\nanswer") {
-		t.Fatal("-r did not follow --session", err, log.String())
+		t.Fatal("Resume last viewed did not follow --session", err, log.String())
+	}
+
+	if err := os.WriteFile(config, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
 	if err := run("--session", "../"+firstID); err == nil {
@@ -375,6 +395,10 @@ func TestResume(t *testing.T) {
 
 	if err := run("--resume", "-p", "next"); err == nil || !strings.Contains(err.Error(), "no saved session") {
 		t.Fatal(err)
+	}
+
+	if err := run("-c", "--model", "work", "-p", "new"); err != nil || out.String() != "answer\n" {
+		t.Fatal(err, out.String())
 	}
 }
 

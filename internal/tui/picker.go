@@ -192,7 +192,7 @@ func (c *chat) forkForEdit() error {
 
 func (c *chat) sessionMenu(query string, reference bool) {
 	if c.sessions == nil {
-		list, err := c.agent.Session().List()
+		list, err := c.sessionSource().List()
 		if err != nil {
 			c.add("! " + err.Error())
 			return

@@ -36,7 +36,8 @@ import (
 
 func rootFlags() []command.Flag {
 	return []command.Flag{
-		&command.BoolFlag{Name: "resume", Local: true, Aliases: []string{"r", "continue", "c"}, Usage: "Continue the last session in this directory"},
+		&command.BoolFlag{Name: "resume", Local: true, Aliases: []string{"r"}, Usage: "Pick a session here (latest with --print or ui.resume_last_viewed)"},
+		&command.BoolFlag{Name: "continue", Local: true, Aliases: []string{"c"}, Usage: "Continue the last active session here, or start a new one"},
 		&command.BoolFlag{Name: "print", Local: true, Aliases: []string{"p"}, Usage: "Read optional stdin and print the answer"},
 		&command.BoolFlag{Name: "version", Local: true, Aliases: []string{"v"}, Usage: "Print the version"},
 		&command.BoolFlag{Name: "no-color", Usage: "Disable terminal styling"},

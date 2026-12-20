@@ -43,10 +43,15 @@ func (c *chat) choicePanel(title, query, hint string, details []string, label fu
 
 	copy(rows[count-len(details):], details)
 
+	if c.browser != nil {
+		return panelScreen(title, rows, hint, c.width, c.height-1) + "\n"
+	}
+
 	return panelScreen(title, rows, hint, c.width, c.height-1) + "\n" + terminal.Dim.Render(ansi.Truncate(c.status(), c.width, "…"))
 }
 
 var settingInfo = map[string]struct{ group, help string }{
+	"resume":      {"Sessions", "Off: -r lists chats, -c continues work. On: both reopen the last viewed chat."},
 	"model":       {"Model", "Default for new chats. Use /model for this chat only."},
 	"effort":      {"Model", "Default reasoning for the current model. Use /reasoning for this chat."},
 	"mouse":       {"Interface", "Enable mouse scrolling and selection. Hold Shift for native selection."},

@@ -261,7 +261,7 @@ func TestDirectorySessions(t *testing.T) {
 		return s.ID()
 	}
 	id := save(first, "first")
-	save(first, "later")
+	later := save(first, "later")
 	other := save(second, "other")
 	nested := save(child, "nested")
 
@@ -295,7 +295,7 @@ func TestDirectorySessions(t *testing.T) {
 
 	chosen.Close()
 
-	for dir, want := range map[string]string{first: id, link: id, second: other, child: nested} {
+	for dir, want := range map[string]string{first: later, link: later, second: other, child: nested} {
 		t.Chdir(dir)
 
 		s, err := OpenSessionAt(home, ".", true)

@@ -114,6 +114,7 @@ type chat struct {
 	warned        time.Time
 	startupSkills []string
 	sessions      []agent.Summary
+	browser       *agent.Session // Project handle before a chat is opened.
 	resumeTree    bool
 	toolFinished  func(agent.ToolFinished)
 	emit          func(agent.ToolEvent)

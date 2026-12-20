@@ -205,7 +205,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 				return c.previewSession()
 			}
 		case "ctrl+f":
-			c.refreshListing(id, c.agent.Session().TogglePin(id))
+			c.refreshListing(id, c.sessionSource().TogglePin(id))
 			return nil
 		case "ctrl+t":
 			c.renameID = id
@@ -217,7 +217,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 
 	if key == " " && c.settingsPanel() && value == settingsPrefix && len(c.menu) > 0 {
 		switch strings.TrimPrefix(c.menu[c.selected].value, settingsPrefix) {
-		case "welcome", "updates", "quota", "mouse", "bash":
+		case "resume", "welcome", "updates", "quota", "mouse", "bash":
 			return c.execute(value)
 		}
 	}

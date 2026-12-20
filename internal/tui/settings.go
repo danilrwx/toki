@@ -29,7 +29,7 @@ import (
 const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
-	"statusline": "Status line", "model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
+	"resume": "Resume last viewed", "statusline": "Status line", "model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
 	"welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "action": "When context fills", "extended": "Extended context",
 }
 
@@ -103,6 +103,7 @@ func (c *chat) settingsMenu(query string) {
 		{"action", c.cfg.Context.FillAction()},
 		{"extended", onOff(c.cfg.Context.AllowsExtended())},
 		{"statusline", "→"},
+		{"resume", onOff(c.cfg.UI.ResumeLastViewed)},
 	}
 	name, q, sub := strings.Cut(query, " ")
 	current := ""
@@ -204,6 +205,12 @@ func (c *chat) settings(arg string) tea.Cmd {
 
 	if !sub {
 		switch name {
+		case "resume":
+			if !save("ui", "resume_last_viewed", !c.cfg.UI.ResumeLastViewed) {
+				return nil
+			}
+
+			c.cfg.UI.ResumeLastViewed = !c.cfg.UI.ResumeLastViewed
 		case "statusline":
 			c.restoreDraft()
 			return c.openStatuslineEditor()

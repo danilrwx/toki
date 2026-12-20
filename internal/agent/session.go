@@ -25,6 +25,11 @@ import (
 	"time"
 )
 
+var (
+	ErrNoSession   = errors.New("no saved session in this directory")
+	ErrSessionBusy = errors.New("session already open")
+)
+
 // Session owns the transcript and its durable accounting.
 type Session struct {
 	Pinned              bool `json:"pinned,omitempty"`
@@ -197,7 +202,12 @@ func (s *Session) acquire() error {
 
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("cannot lock session (already open?): %w", err)
+
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return fmt.Errorf("%w: %w", ErrSessionBusy, err)
+		}
+
+		return fmt.Errorf("cannot lock session: %w", err)
 	}
 
 	s.lock = f
@@ -287,19 +297,23 @@ func (s *Session) Start(model Model, alias string, emit Emit, instructions strin
 		return nil, err
 	}
 
-	// Selecting an existing chat is enough to resume it next time. A new
-	// draft must not displace the last saved chat until its first checkpoint.
+	// Restoring a chat for inspection does not count as a new turn.
 	if s.HasTurns() {
 		if err := s.materialize(s.Archived); err != nil {
 			return nil, fmt.Errorf("restore checkpoint: %w", err)
 		}
-
-		if err := s.activate(); err != nil {
-			return nil, err
-		}
 	}
 
 	return a, nil
+}
+
+// SelectOpened publishes an explicit selection for clients that continue on open.
+func (s *Session) SelectOpened() error {
+	if !s.HasTurns() {
+		return nil
+	}
+
+	return s.activate()
 }
 
 // Only the Responses prompt key follows the branch. Transport session headers

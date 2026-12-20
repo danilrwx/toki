@@ -121,6 +121,10 @@ func TestResumeRecoversSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := resumed.SelectOpened(); err != nil {
+		t.Fatal(err)
+	}
+
 	if id, err := os.ReadFile(pointer); err != nil || string(id) != resumed.ID() {
 		t.Fatal("latest not repaired", err)
 	}

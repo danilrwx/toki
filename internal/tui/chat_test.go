@@ -1883,3 +1883,67 @@ func TestTreeRootColumns(t *testing.T) {
 		}
 	}
 }
+
+func TestStartupPicker(t *testing.T) {
+	home := t.TempDir()
+
+	base, err := agent.OpenSessionAt(home, home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err := agent.OpenSessionAt(home, home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer saved.Close()
+
+	a, err := saved.Start(agent.Model{ID: "fixture"}, "test", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.IncludeLocal("fixture", "done"); err != nil {
+		t.Fatal(err)
+	}
+
+	c := &chat{ctx: t.Context(), browser: base, width: 90, height: 18, inputState: inputState{editor: textarea.New()}}
+	c.setInput("/resume ")
+	p := startupPicker{c: c}
+
+	key := func(k tea.KeyType) tea.Cmd { _, cmd := p.Update(tea.KeyMsg{Type: k}); return cmd }
+	if !strings.Contains(p.View(), "Local Bash") || key(tea.KeyEnter) != nil || !strings.Contains(p.View(), "open elsewhere") {
+		t.Fatal(p.View())
+	}
+
+	if key(tea.KeyEsc) == nil || p.selected != nil {
+		t.Fatal("Esc selected a session")
+	}
+
+	saved.Close()
+	key(tea.KeyTab)
+	p.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("fixture-missing")})
+
+	if len(c.menu) != 0 {
+		t.Fatal(p.View())
+	}
+
+	key(tea.KeyCtrlU)
+
+	if cmd := key(tea.KeyCtrlR); cmd != nil {
+		p.Update(cmd())
+		key(tea.KeyEsc)
+	} else {
+		t.Fatal("missing preview")
+	}
+
+	if key(tea.KeyEnter) == nil || p.selected == nil || p.selected.ID() != saved.ID() {
+		t.Fatal(p.View())
+	}
+
+	p.selected.Close()
+
+	if list, err := base.List(); err != nil || len(list) != 1 {
+		t.Fatal(err, len(list))
+	}
+}

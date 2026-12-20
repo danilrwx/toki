@@ -48,7 +48,8 @@ Set `base_url` to the API prefix **without** `/chat/completions`. Export the var
 ```sh
 tk                                     # interactive chat
 tk 'Find the source of the test failure' # start with a task
-tk -r                                  # continue the latest saved session here
+tk -r                                  # pick a saved session here
+tk -c                                  # continue the last active session here
 tk -p 'Explain the package layout'      # answer once and exit
 git diff | tk -p 'Review this diff'     # stdin is data, not a second prompt
 ```
@@ -226,7 +227,13 @@ In `@` and `@@` menus, Ctrl+P selects the previous match and Ctrl+N the next. Ta
 
 On resume, the transcript shows saved turn errors and warnings about commands that may have run. These local diagnostics are not sent to the model. Toki stores recognized error codes or a generic failure category, not raw server errors.
 
-Sessions belong to the exact working directory, not the Git root. Subdirectories have separate histories; symlinks to the same directory share one. `tk -r` and `tk -c` resume the last saved chat opened here, including a chat selected with `/resume` or `--session` even if you sent nothing. An empty new chat does not replace it. A first failed request also becomes resumable once the diagnostic is saved. If the `latest` pointer is lost, Toki recovers the last explicit selection from local markers, not background cache writes. On interactive exit, Toki prints the command to reopen the **exact** saved session on a separate line below the save confirmation, including a custom `--config` if used. Run it from the same directory.
+Sessions belong to the exact working directory, not the Git root. Subdirectories have separate histories; symlinks to the same directory share one.
+
+- `tk -r` (`--resume`) opens the session picker. Esc exits without creating a chat. Use `--session ID` to open a specific chat. With `--print` or without an interactive terminal, `-r` still resumes the latest saved chat for compatibility.
+- `tk -c` (`--continue`) continues the last active chat or starts a new one if there is none. Sending a prompt, including local Bash output or saving a fork makes a chat active. Opening, previewing or closing a chat does not. Windows in the same directory share this choice. If another process holds the chat lock, interactive `tk -c` without a prompt opens the picker. With a prompt or `--print`, it reports the lock instead of redirecting input.
+- To restore the old behavior, enable **Resume last viewed** in `/settings` (`ui.resume_last_viewed: true`). Both flags then reopen the last selected chat, including a chat with conversation history opened via `/resume` or `--session` without sending a message. Both require an existing chat.
+
+An empty new chat does not replace it. A first failed request also becomes resumable once the diagnostic is saved. If the `latest` pointer is lost, Toki recovers the last explicit selection from local markers, not background cache writes. On interactive exit, Toki prints the command to reopen the **exact** saved session on a separate line below the save confirmation, including a custom `--config` if used. Run it from the same directory.
 
 ```sh
 tk --session chat-1234567890      # example ID; use the one printed on exit
@@ -235,7 +242,7 @@ tk -c -p 'Which tests are left?'  # latest session, one more turn
 
 | Goal | Action | What carries over |
 |---|---|---|
-| Continue | `/resume` to pick, `-r` or `-c` for latest | Saved conversation, model alias and skill instructions |
+| Continue | `tk -r` or `/resume` to pick, `tk -c` for latest | Saved conversation, model alias and skill instructions |
 | Start over | `/new` | Current model, effort and startup skills, no conversation |
 | Try another approach | `/fork` | Full history and independent copies of output logs; no model call |
 | Focus on a new goal | `/handoff GOAL` | One tool-free request extracts a brief. Review the draft, then press Enter to send it. |
