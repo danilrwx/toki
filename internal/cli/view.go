@@ -162,41 +162,19 @@ func (c *chat) viewScreen() string {
 		return "tk"
 	}
 
-	if c.statsPanel == nil && c.showMascot() {
+	if c.statsPanel != nil {
+		return c.statsPanel.view(c.width, c.height)
+	}
+
+	if c.showMascot() {
 		return c.mascot()
 	}
 
 	var rows []string
 
-	history := c.visibleRows()
-	visible := history
-	panel := ""
-
-	if c.statsPanel != nil {
-		room := c.height - c.editor.Height() - 1 - c.hintRows() - c.activityRows() - c.queueHeight()
-		available := room
-		// Keep the transcript viewport intact. Only crop the copy drawn above
-		// the panel, so closing it restores the exact scroll position.
-		if history > 0 {
-			room -= min(5, history+1, max(0, room-14))
-		}
-
-		if room < 3 {
-			return c.statsPanel.view(c.width, c.height)
-		}
-
-		panelHeight := min(20, room)
-		panel = c.statsPanel.view(c.width, panelHeight)
-		visible = max(0, min(history, available-panelHeight-1))
-	}
-
-	if visible > 0 {
+	if height := c.visibleRows(); height > 0 {
 		v := c.view
-
-		v.Height = visible
-		if visible < history {
-			v.SetYOffset(v.YOffset + history - visible)
-		}
+		v.Height = height
 
 		hint := ""
 		if !c.view.AtBottom() {
@@ -206,7 +184,7 @@ func (c *chat) viewScreen() string {
 		rows = append(rows, v.View(), hint)
 	}
 
-	if n := c.visible(); n > 0 && panel == "" {
+	if n := c.visible(); n > 0 {
 		start := c.menuStart(n)
 		for i, item := range c.menu[start : start+n] {
 			label := strings.Map(clean, item.value)
@@ -268,10 +246,6 @@ func (c *chat) viewScreen() string {
 
 	if c.activityRows() > 0 {
 		rows = append(rows, c.activityLabel())
-	}
-
-	if panel != "" {
-		rows = append(rows, panel)
 	}
 
 	hint := c.editorHint()
