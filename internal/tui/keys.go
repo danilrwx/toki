@@ -32,6 +32,19 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return tea.Suspend
 	}
 
+	if c.gallery.preview != "" {
+		switch k.String() {
+		case " ", "esc", "ctrl+c":
+			c.gallery.preview = ""
+		case "up":
+			c.gallery.offset = max(0, c.gallery.offset-1)
+		case "down":
+			c.gallery.offset++
+		}
+
+		return nil
+	}
+
 	if c.statsPanel != nil {
 		if !k.Paste {
 			return c.statsKey(k)

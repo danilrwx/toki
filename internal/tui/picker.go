@@ -49,6 +49,11 @@ func (c *chat) promptMenu(query string) {
 	}
 	query = strings.ToLower(strings.TrimSpace(query))
 
+	if c.picker == "prompts" {
+		c.galleryMenu(query)
+		return
+	}
+
 	if c.picker == "search" {
 		c.searchMenu(query)
 		return
@@ -70,6 +75,17 @@ func (c *chat) promptMenu(query string) {
 func (c *chat) closePicker() { c.picker = ""; c.restoreDraft(); c.pos = len(c.history) }
 
 func (c *chat) pickKey(k tea.KeyMsg) bool {
+	if c.picker == "prompts" && c.galleryKey(k.String()) {
+		return true
+	}
+
+	if k.String() == "ctrl+s" && (c.picker == "edit" || c.picker == "history") && len(c.menu) > 0 {
+		index, _ := strconv.Atoi(c.menu[c.selected].value)
+		c.savePrompt(index)
+
+		return true
+	}
+
 	switch k.String() {
 	case "esc", "ctrl+c":
 		c.closePicker()

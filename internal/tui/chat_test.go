@@ -1416,3 +1416,35 @@ func TestResumeTree(t *testing.T) {
 		t.Fatal(c.menu)
 	}
 }
+
+func TestPromptGallery(t *testing.T) {
+	c := testChat(t)
+	c.cfg.Paths.Config = t.TempDir()
+
+	c.cfg.Paths.Project = t.TempDir()
+	if err := writePrompt(filepath.Join(c.cfg.Paths.Project, ".toki", "prompts", "local.md"), "---\nname: Fixture\n---\n!echo example"); err != nil {
+		t.Fatal(err)
+	}
+
+	c.execute("/prompts")
+	c.setInput("Fixture")
+	c.key(tea.KeyMsg{Type: tea.KeySpace})
+
+	if !strings.Contains(c.View(), "!echo example") {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+	c.key(tea.KeyMsg{Type: tea.KeyCtrlF})
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.editor.Value() != "Prompt: !echo example" || c.cancel != nil {
+		t.Fatal(c.editor.Value())
+	}
+
+	c.execute("/prompts")
+
+	if !strings.HasPrefix(c.menu[0].detail, "★ Fixture") {
+		t.Fatal(c.menu)
+	}
+}
