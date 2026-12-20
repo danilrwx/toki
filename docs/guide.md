@@ -108,7 +108,7 @@ Toki stores credentials in private files, **not an encrypted keychain**. Bash ru
 
 Set `TOKI_WELCOME=0` to skip the animated ibis in new chats. Typing dismisses it immediately.
 
-Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, Tab to complete and Enter to run. The interface uses your terminal palette. Code fences with a recognized language tag (such as `go`, `python`, or `diff`) get syntax highlighting. Styling is display-only: the code block’s Copy button copies plain code, and saved responses and `-p` output keep the original Markdown.
+Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, Tab to complete and Enter to run. By default, the interface uses your terminal palette. Code fences with a recognized language tag (such as `go`, `python`, or `diff`) get syntax highlighting. Styling is display-only: the code block’s Copy button copies plain code, and saved responses and `-p` output keep the original Markdown.
 
 | Action | Key or command |
 |---|---|
@@ -120,6 +120,7 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Edit an earlier request in a new branch | Double Esc or Tab on empty input → ↑/↓ → Enter → edit → Enter |
 | Inspect MCP servers, tools and OAuth logins | `/mcp` |
 | Sign in / forget a local login | `/login` / `/logout` |
+| Preview and save a color theme | `/theme` |
 | Open quick settings | `/settings` |
 | Customize the status line | `/statusline` |
 | Choose a model / reasoning level | Ctrl+P or `/model` / `/reasoning` |
@@ -146,6 +147,17 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 **Temporary provider errors.** On HTTP 429, 502, 503 or 504, Toki retries the same model request up to twice after 1 and 2 seconds. A longer `Retry-After` takes precedence; over 30 seconds, Toki stops instead. Esc cancels the wait. There is no automatic replay of tools or partial streams. Reported usage, explicit quota exhaustion and cache refreshes disable retries.
 
 **Quick settings.** `/settings` shows current values. Type to filter, use ↑/↓ and Enter to choose, and Esc to go back. Enter saves the choice to the active configuration file, including a custom `--config` file. For example, `/settings extended off` sets `context.extended: false` immediately and on future launches. Mouse and Bash display use `ui.mouse` and `ui.show_bash`. `/settings effort low` saves `low` for the active model and applies it immediately. Other models keep their own defaults. `/reasoning` (also `/effort`) overrides it for the current chat. New chats use the saved default, and resumed chats keep their override only if that default has not changed. Model sets the launch default in `<config>.default-model` without switching the current chat. Use `/model`, `/effort`, `/mouse` or `/bash` for changes that leave these defaults alone. `keepalive` can incur charges; `environment all` may expose credentials. Existing `allow` and `deny` rules still apply.
+
+### Color themes
+
+Open `/theme` or choose **Color theme** in `/settings`. Use ↑ and ↓ to preview the colors in the current chat. Press Esc to cancel or Enter to save the theme to the active configuration file. To apply a theme directly, type `/theme gruvbox-dark-hard` and press Enter.
+
+```yaml
+ui:
+  theme: gruvbox-dark-hard
+```
+
+Choose `terminal` (the default) to use the terminal palette. The other themes use 24-bit color: `gruvbox-dark-hard`, `gruvbox-dark`, `gruvbox-light`, `catppuccin-mocha`, `tokyo-night`, `nord` and `dracula`. With `--no-color` or `NO_COLOR=1`, the interface stays unstyled even during preview.
 
 ### Status line
 

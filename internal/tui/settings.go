@@ -30,7 +30,7 @@ const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
 	"model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
-	"welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "action": "When context fills", "extended": "Extended context",
+	"welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "action": "When context fills", "extended": "Extended context", "theme": "Color theme",
 }
 
 func settingDuration(d time.Duration) string {
@@ -102,6 +102,7 @@ func (c *chat) settingsMenu(query string) {
 		{"budget", budget},
 		{"action", c.cfg.Context.FillAction()},
 		{"extended", onOff(c.cfg.Context.AllowsExtended())},
+		{"theme", cmp.Or(c.cfg.UI.Theme, "terminal")},
 	}
 	name, q, sub := strings.Cut(query, " ")
 	current := ""
@@ -112,6 +113,9 @@ func (c *chat) settingsMenu(query string) {
 		query = q
 
 		switch name {
+		case "theme":
+			c.themeMenu(q, prefix)
+			return
 		case "model", "effort":
 			c.commandChoices("/"+name, q, prefix)
 			return
@@ -245,6 +249,8 @@ func (c *chat) settings(arg string) tea.Cmd {
 			c.setInput(settingsPrefix + name + " ")
 			return nil
 		}
+	} else if name == "theme" {
+		c.saveTheme(value)
 	} else if name == "model" {
 		if err := c.cfg.SaveDefaultModel(value); err != nil {
 			c.add("! Default model: " + err.Error())

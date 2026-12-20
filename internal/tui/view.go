@@ -79,7 +79,11 @@ func (c *chat) View() string {
 		return ansi.Strip(screen)
 	}
 
-	return screen
+	if c.drag != nil {
+		return screen
+	}
+
+	return terminal.ApplyTheme(screen, c.displayTheme(), c.width)
 }
 
 // Keep the input area at the bottom, even when the transcript is empty.
@@ -329,6 +333,8 @@ func (c *chat) editorHint() string {
 		}
 	} else if c.modelMenu() && len(c.menu) > 0 {
 		spacer = terminal.Dim.Render(ansi.Truncate("↑↓ select · Enter switch · Ctrl+D default · Esc cancel", c.width, "…"))
+	} else if strings.HasPrefix(c.editor.Value(), "/theme ") || strings.HasPrefix(c.editor.Value(), settingsPrefix+"theme ") {
+		spacer = terminal.Dim.Render(ansi.Truncate("Theme · ↑↓ preview · Enter save · Esc cancel", c.width, "…"))
 	} else if strings.HasPrefix(c.editor.Value(), settingsPrefix) {
 		spacer = terminal.Dim.Render(ansi.Truncate("Settings · ↑↓ select · Enter save · Esc back", c.width, "…"))
 	} else if strings.HasPrefix(c.editor.Value(), "/resume ") {

@@ -77,6 +77,17 @@ func (c *chat) execute(text string) tea.Cmd {
 		return nil
 	}
 
+	if name == "/theme" {
+		if arg == "" {
+			c.setInput("/theme ")
+		} else if len(c.menu) > 0 {
+			c.restoreDraft()
+			c.saveTheme(arg)
+		}
+
+		return nil
+	}
+
 	if name == "/settings" {
 		return c.settings(arg)
 	}

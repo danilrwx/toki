@@ -64,6 +64,7 @@ var commands = []choice{
 	{"/copy", "Copy the last answer as Markdown · Alt+C"},
 	{"/exit", "Quit"},
 	{"/q", "Quit · same as /exit"},
+	{"/theme", "Preview and save a color theme"},
 }
 
 func (c *chat) visible() int {
@@ -155,6 +156,9 @@ func (c *chat) commandChoices(name, q, prefix string) {
 		for _, p := range terminal.Periods {
 			choices = append(choices, choice{p.ID, p.Label})
 		}
+	case "/theme":
+		c.themeMenu(q, prefix)
+		return
 	case "/settings":
 		c.settingsMenu(q)
 		return

@@ -172,3 +172,16 @@ func TestRuntimeFieldsAreNotConfigurable(t *testing.T) {
 		}
 	}
 }
+
+func TestThemeConfig(t *testing.T) {
+	for _, name := range Themes() {
+		cfg, err := (File{}).decode("fixture", []byte("ui: {theme: "+name+"}"))
+		if err != nil || cfg.UI.Theme != name {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	if _, err := (File{}).decode("fixture", []byte("ui: {theme: typo}")); err == nil || !strings.Contains(err.Error(), "ui.theme") {
+		t.Fatal("expected a theme diagnostic", err)
+	}
+}

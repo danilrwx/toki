@@ -23,6 +23,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,11 +60,16 @@ func (cfg File) ConfigureAgent(a *agent.Agent) {
 	cfg.ConfigureContext(a)
 }
 
+func Themes() []string {
+	return []string{"terminal", "gruvbox-dark-hard", "gruvbox-dark", "gruvbox-light", "catppuccin-mocha", "tokyo-night", "nord", "dracula"}
+}
+
 type File struct {
 	NoColor bool                `yaml:"-"`
 	Paths   Paths               `yaml:"-"`
 	Context agent.ContextPolicy `yaml:"context"`
 	UI      struct {
+		Theme               string     `yaml:"theme"`
 		Mouse               *bool      `yaml:"mouse"`
 		ShowBash            bool       `yaml:"show_bash"`
 		Welcome             *bool      `yaml:"welcome"`
@@ -125,6 +131,10 @@ func (cfg File) decode(config string, data []byte) (File, error) {
 
 	if err := cfg.Bash.Validate(); err != nil {
 		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
+
+	if cfg.UI.Theme != "" && !slices.Contains(Themes(), cfg.UI.Theme) {
+		return cfg, fmt.Errorf("%s: unknown ui.theme %q (choose %s)", config, cfg.UI.Theme, strings.Join(Themes(), ", "))
 	}
 
 	if err := cfg.UI.Statusline.normalize(); err != nil {
