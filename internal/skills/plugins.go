@@ -141,8 +141,14 @@ func (inst Installer) InstallPlugin(ctx context.Context, root, repo, name string
 
 	dest := filepath.Join(root, name)
 	if !update {
-		if _, err := os.Lstat(dest); !os.IsNotExist(err) {
+		if _, err := os.Lstat(dest); err == nil {
+			if _, err := Info(root, name); err == nil {
+				return "", fmt.Errorf("plugin %q is already installed; run tk plugins update %s", name, name)
+			}
+
 			return "", fmt.Errorf("plugin destination not available: %s", name)
+		} else if !os.IsNotExist(err) {
+			return "", err
 		}
 	}
 
