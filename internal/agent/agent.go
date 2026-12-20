@@ -153,11 +153,8 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 		return "", err
 	}
 
-	if s.stored > 0 {
-		if err := s.activate(); err != nil {
-			return "", err
-		}
-	}
+	s.pendingActivity = time.Now()
+	defer func() { s.pendingActivity = time.Time{} }()
 
 	a.retry = nil
 	failedRequest := false

@@ -891,7 +891,15 @@ func TestPruneRechecksSelection(t *testing.T) {
 		t.Fatal(list, err)
 	}
 
-	if err := s.activate(); err != nil {
+	opened, err := s.OpenSaved(s.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = opened.SelectOpened()
+	opened.Close()
+
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -906,4 +914,63 @@ func TestPruneRechecksSelection(t *testing.T) {
 	if removed, err := s.PruneSaved(s.ID(), age); err != nil || !removed || s.Saved() {
 		t.Fatal("did not prune old session", err)
 	}
+}
+
+func TestActivityRequiresLockAndDurableTurn(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	a, b := persistedAgent(t, home), persistedAgent(t, home)
+	check := func(want *Session) {
+		t.Helper()
+
+		if id, err := latestID(want.root); err != nil || id != want.ID() {
+			t.Fatalf("latest %s, want %s: %v", id, want.ID(), err)
+		}
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) {
+		cancel()
+		return completion{}, context.Canceled
+	})
+	if _, err := a.Turn(ctx, "cancel"); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+
+	check(b.session)
+
+	a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) {
+		if err := b.IncludeLocal("later", "done"); err != nil {
+			t.Fatal(err)
+		}
+
+		return completion{message: message{Role: "assistant", Content: "slow answer"}}, nil
+	})
+	if _, err := a.Turn(t.Context(), "slow"); err != nil {
+		t.Fatal(err)
+	}
+
+	check(b.session)
+
+	if err := os.Remove(filepath.Join(b.session.root, "latest")); err != nil {
+		t.Fatal(err)
+	}
+
+	check(b.session)
+
+	a.backend = b.backend
+	if _, err := a.Turn(t.Context(), "active"); err != nil {
+		t.Fatal(err)
+	}
+
+	check(a.session)
+	b.session.Close()
+
+	if err := b.session.SelectOpened(); err == nil {
+		t.Fatal("activated closed session")
+	}
+
+	check(a.session)
 }

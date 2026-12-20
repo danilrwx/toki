@@ -73,6 +73,7 @@ type Session struct {
 	root                string      // Fixed to the canonical working directory at OpenSession.
 	dir                 string
 	lock                *os.File
+	pendingActivity     time.Time // Consumed by the first durable turn checkpoint.
 }
 
 type projectPaths struct{ cwd, home string }
@@ -185,7 +186,7 @@ func (current *Session) OpenSaved(name string) (*Session, error) {
 		}
 	}
 
-	// Start will refresh the selection marker. Keep its old value for the
+	// Capture activity before any explicit selection for the
 	// local welcome-back view, including journals without prompt timestamps.
 	s.previousActivity, _ = sessionUpdated(dir)
 

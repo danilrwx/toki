@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -29,7 +30,7 @@ import (
 // A failed metadata write leaves the old journal offset authoritative.
 type sessionStore interface {
 	commit(*Session) error
-	activate(*Session) error
+	activate(*Session, time.Time) error
 }
 
 type fileStore struct{}
@@ -42,23 +43,36 @@ func (s *Session) save() error {
 	return fileStore{}.commit(s)
 }
 
-func (s *Session) activate() error {
+func (s *Session) activate() error { return s.activateAt(time.Now()) }
+
+func (s *Session) activateAt(at time.Time) error {
+	if s.dir != "" && s.lock == nil {
+		return errors.New("session not locked")
+	}
+
 	if s.store != nil {
-		return s.store.activate(s)
+		return s.store.activate(s, at)
 	}
 
 	if s.dir == "" {
 		return nil
 	}
 
-	return fileStore{}.activate(s)
+	return fileStore{}.activate(s, at)
 }
 
-// Only the first durable record of a new chat needs to publish its ID.
+// Publish activity once, never on a later tool checkpoint or background save.
 func (s *Session) saveTurn() error {
 	first := s.stored == 0 && !s.Saved()
 	if err := s.save(); err != nil {
 		return err
+	}
+
+	if !s.pendingActivity.IsZero() {
+		at := s.pendingActivity
+		s.pendingActivity = time.Time{}
+
+		return s.activateAt(at)
 	}
 
 	if first {
@@ -280,18 +294,49 @@ func (fileStore) commit(s *Session) error {
 	return nil
 }
 
-func (fileStore) activate(s *Session) error {
+func (fileStore) activate(s *Session, at time.Time) error {
+	// Serialize only marker publication across windows, not the turn itself.
+	root, err := os.Open(s.root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+
+	if err := syscall.Flock(int(root.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	defer func() { _ = syscall.Flock(int(root.Fd()), syscall.LOCK_UN) }()
+
+	id, err := latestID(s.root)
+	if err != nil && !errors.Is(err, ErrNoSession) {
+		return err
+	}
+
+	newer := false
+
+	if id != "" {
+		marker, err := os.Lstat(filepath.Join(s.root, id, "selected"))
+
+		newer = err == nil && marker.ModTime().After(at)
+		if newer && id == s.ID() {
+			return nil
+		}
+	}
+
 	// An independent user-activity marker survives a lost index. Never use
 	// the journal mtime for ordering once a marker is available: idle writes
 	// are not user selections.
 	markerErr := writePrivate(s.dir, "selected", nil)
 	if markerErr == nil {
 		// Creation timestamps may be rounded to an entire filesystem clock tick.
-		now := time.Now()
-		markerErr = os.Chtimes(filepath.Join(s.dir, "selected"), now, now)
+		markerErr = os.Chtimes(filepath.Join(s.dir, "selected"), at, at)
 	}
 
-	err := writePrivate(s.root, "latest", []byte(s.ID()))
+	if newer {
+		return markerErr
+	}
+
+	err = writePrivate(s.root, "latest", []byte(s.ID()))
 	if err == nil {
 		return nil
 	}
