@@ -16,6 +16,7 @@ package tui
 
 import (
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -24,6 +25,9 @@ import (
 )
 
 func (c *chat) key(k tea.KeyMsg) tea.Cmd {
+	previousEscape := c.lastEscape
+	c.lastEscape = time.Time{}
+
 	if k.Type == tea.KeyCtrlZ && !k.Paste {
 		return tea.Suspend
 	}
@@ -199,6 +203,17 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 
 		if value == "" && c.queueDraft != nil {
 			c.afterDraftSent()
+			return nil
+		}
+
+		if key == "esc" && value == "" && c.draft == nil && !c.pasting {
+			now := time.Now()
+			if now.Sub(previousEscape) < 450*time.Millisecond {
+				c.pick("edit")
+			} else {
+				c.lastEscape = now
+			}
+
 			return nil
 		}
 
