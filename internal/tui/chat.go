@@ -57,6 +57,7 @@ type inputState struct {
 	editIndex     int
 	mention       string
 	files         []choice
+	fileDir       string
 	pastes        []string
 	images        []string
 	pasting       bool
