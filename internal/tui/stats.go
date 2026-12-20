@@ -15,6 +15,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -26,6 +27,8 @@ import (
 )
 
 type statsPanel struct {
+	stopRecap       context.CancelFunc
+	recap           string
 	contextPanel    *contextPanel
 	card            *statusCard
 	savings         *agent.ContextStats
@@ -95,6 +98,21 @@ func (c *chat) statusLimits() tea.Cmd {
 
 func (c *chat) statsKey(key tea.KeyMsg) tea.Cmd {
 	p := c.statsPanel
+
+	if p.recap != "" {
+		switch key.String() {
+		case "ctrl+r", "esc", "q", "ctrl+c", "enter":
+			p.stopRecap()
+
+			c.statsPanel = nil
+		case "up", "k":
+			p.offset = max(0, p.offset-1)
+		case "down", "j":
+			p.offset++
+		}
+
+		return nil
+	}
 
 	if p.contextPanel != nil {
 		c.contextKey(key.String())
@@ -170,6 +188,10 @@ func (p statsPanel) tabs(width int) string {
 }
 
 func (p statsPanel) view(width, height int) string {
+	if p.recap != "" {
+		return p.recapView(width, height)
+	}
+
 	if p.contextPanel != nil {
 		return p.contextView(width, height)
 	}

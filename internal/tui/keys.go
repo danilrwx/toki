@@ -163,6 +163,10 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 
 	switch key {
 	case "ctrl+r":
+		if strings.HasPrefix(value, "/resume ") {
+			return c.previewSession()
+		}
+
 		if c.cancel == nil && c.editIndex == 0 && c.draft == nil {
 			c.pick("history")
 		}

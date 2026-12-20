@@ -1468,3 +1468,29 @@ func TestQuitAliasBeforeQueue(t *testing.T) {
 		t.Fatal(c.menu)
 	}
 }
+
+func TestResumeRecapKeepsSelection(t *testing.T) {
+	c := testChat(t)
+	c.sessions = []agent.Summary{{ID: "first"}, {ID: "second"}}
+	c.setInput("/resume ")
+	c.selected = 1
+
+	cmd := c.key(tea.KeyMsg{Type: tea.KeyCtrlR})
+	if cmd == nil || c.statsPanel == nil {
+		t.Fatal("missing recap")
+	}
+
+	panel := c.statsPanel
+	c.Update(recapResult{panel, recapText(agent.Recap{Prompt: "question", Answer: "reply"})})
+
+	if !strings.Contains(c.View(), "question") || !strings.Contains(c.View(), "reply") {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+	c.Update(recapResult{panel, "late"})
+
+	if c.statsPanel != nil || c.selected != 1 || c.editor.Value() != "/resume " {
+		t.Fatal("lost selection")
+	}
+}

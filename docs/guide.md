@@ -239,7 +239,7 @@ tk -c -p 'Which tests are left?'  # latest session, one more turn
 
 The rewind picker shows local prompt times and relative ages for today, dates for older prompts, and no time for legacy entries.
 
-`/session` shows the full ID, model and message count. In `/resume`, Tab switches between recent sessions and a nested tree. The picker supports fuzzy search and marks branches with `↳ #parent`. Editing an earlier request branches just before that message. Neither branching nor resuming restores project files, changes the working tree or replays old commands.
+`/session` shows the full ID, model and message count. In `/resume`, Tab switches between recent sessions and a nested tree. Ctrl+R previews the selected chat’s last prompt, answer, recent tool calls and recorded usage without opening it. Esc returns to the same selection. The picker supports fuzzy search and marks branches with `↳ #parent`. Editing an earlier request branches just before that message. Neither branching nor resuming restores project files, changes the working tree or replays old commands.
 
 Handoff sends the current history to the selected provider and can cost as much as another full-context request. The extraction counts toward the source chat. The original remains intact. Preparing the draft alone does not make the new chat the latest saved conversation.
 

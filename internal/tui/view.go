@@ -332,7 +332,7 @@ func (c *chat) editorHint() string {
 	} else if strings.HasPrefix(c.editor.Value(), settingsPrefix) {
 		spacer = terminal.Dim.Render(ansi.Truncate("Settings · ↑↓ select · Enter save · Esc back", c.width, "…"))
 	} else if strings.HasPrefix(c.editor.Value(), "/resume ") {
-		spacer = terminal.Dim.Render(ansi.Truncate("Tab list/tree · ↑↓ select · Enter resume · Esc cancel", c.width, "…"))
+		spacer = terminal.Dim.Render(ansi.Truncate("Ctrl+R recap · Tab list/tree · ↑↓ select · Enter resume · Esc cancel", c.width, "…"))
 	} else if c.picker == "prompts" {
 		spacer = terminal.Dim.Render(ansi.Truncate("Prompts · Space preview · Ctrl+F favorite · Enter insert · Esc cancel", c.width, "…"))
 	} else if c.picker == "search" {

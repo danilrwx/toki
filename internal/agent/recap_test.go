@@ -1,0 +1,47 @@
+// Copyright 2026 Daniil Antoshin
+// SPDX-License-Identifier: Apache-2.0
+
+package agent
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+func TestSavedRecapDoesNotActivate(t *testing.T) {
+	home := t.TempDir()
+	first := persistedAgent(t, home)
+
+	list, err := first.session.List()
+	if err != nil || len(list) != 1 {
+		t.Fatal(err, list)
+	}
+
+	latest := persistedAgent(t, home)
+
+	r, err := list[0].Recap(t.Context())
+	if err != nil || r.Prompt != "test" || r.Answer != "answer" || r.Reply == nil || r.At.IsZero() {
+		t.Fatal(err, r)
+	}
+
+	if id, err := latestID(latest.session.root); err != nil || id != latest.session.ID() {
+		t.Fatal("preview activated chat", id, err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if _, err := list[0].Recap(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
+func TestRecapUsesOnlyLastExchange(t *testing.T) {
+	s := Session{Messages: []message{{Role: "user", Content: "past"}, {Role: "assistant", Content: "old answer"}, {Role: "user", Content: "new"}, {Role: "assistant", Content: "commentary", Calls: []call{invocationFor("a", "bash", `{"command":"pwd"}`)}}, {Role: "tool", Content: "private"}, {Role: "assistant", Content: "done"}}}
+
+	r := s.LastRecap()
+	if r.Prompt != "new" || r.Answer != "done" || r.Tools != 1 || r.Calls[0] != "pwd" {
+		t.Fatal(r)
+	}
+}

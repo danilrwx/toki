@@ -307,6 +307,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	switch m := msg.(type) {
+	case recapResult:
+		if c.statsPanel == m.panel {
+			m.panel.recap = m.text
+		}
 	case tea.FocusMsg:
 		c.notices.focusKnown = true
 		c.notices.focused = true
