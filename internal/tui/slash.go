@@ -158,6 +158,8 @@ func (c *chat) execute(text string) tea.Cmd {
 	}
 
 	switch name {
+	case "/statusline":
+		c.openStatuslineEditor()
 	case "/retry":
 		if !c.agent.CanRetry() {
 			c.add("No failed model request to retry")

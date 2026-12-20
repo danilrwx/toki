@@ -10,13 +10,13 @@ import (
 )
 
 func TestStatuslineConfig(t *testing.T) {
-	cfg, err := (File{}).decode("fixture.yaml", []byte("ui: {statusline: {left: [git_worktree, model, git_branch], right: []}}"))
+	cfg, err := (File{}).decode("fixture.yaml", []byte("ui: {statusline: {left: [git_worktree, model], right: [limits, git_branch]}}"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	left, right := cfg.UI.Statusline.Widgets()
-	if !slices.Equal(left, []Widget{WidgetGitWorktree, WidgetModel, WidgetGitBranch}) || len(right) != 0 {
+	if !slices.Equal(left, []Widget{WidgetGit, WidgetModel}) || !slices.Equal(right, []Widget{WidgetLimits}) {
 		t.Fatal(left, right)
 	}
 
@@ -33,6 +33,7 @@ func TestStatuslineConfig(t *testing.T) {
 	for _, tc := range []struct{ value, want string }{
 		{"{left: [typo]}", `unknown widget "typo"`},
 		{"{left: [limits]}", `duplicate widget "limits"`},
+		{"{left: [git], right: [git]}", `duplicate widget "git"`},
 		{"{left: [model, model]}", `duplicate widget "model"`},
 		{"{left: [model], rigth: []}", "field rigth not found"},
 	} {

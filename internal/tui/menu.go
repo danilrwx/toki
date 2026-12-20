@@ -31,6 +31,7 @@ var commands = []choice{
 	{"/model", "Choose a model"},
 	{"/models", "Choose or mark a default model"},
 	{"/settings", "Model, UI, cache and Bash environment"},
+	{"/statusline", "Choose and reorder status line widgets"},
 	{"/login", "Sign in to a provider"},
 	{"/logout", "Remove a saved credential"},
 	{"/skills", "Attach a skill"},
@@ -77,6 +78,11 @@ func (c *chat) suggest() {
 	text := c.editor.Value()
 
 	c.mention = ""
+	if c.statuslineEdit != nil {
+		c.statuslineMenu("")
+		return
+	}
+
 	if c.picker != "" {
 		c.promptMenu(text)
 		return

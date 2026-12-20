@@ -121,7 +121,7 @@ func (cfg File) decode(config string, data []byte) (File, error) {
 		return cfg, fmt.Errorf("%s: %w", config, err)
 	}
 
-	if err := cfg.UI.Statusline.validate(); err != nil {
+	if err := cfg.UI.Statusline.normalize(); err != nil {
 		return cfg, fmt.Errorf("%s: %w", config, err)
 	}
 

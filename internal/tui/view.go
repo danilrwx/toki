@@ -309,6 +309,10 @@ func (c *chat) activityLabel() string {
 }
 
 func (c *chat) editorHint() string {
+	if c.statuslineEdit != nil {
+		return terminal.Dim.Render(ansi.Truncate("↑↓ Select · ←→ Move · Space Left/Right/Hidden · Enter Save · Esc Cancel", c.width, "…"))
+	}
+
 	spacer := ""
 
 	if c.cancel != nil {

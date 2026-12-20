@@ -40,7 +40,7 @@ func TestGitStatusWorktrees(t *testing.T) {
 	repo := filepath.Join(root, "repo")
 	git(root, "init", "-b", "main", repo)
 
-	if got := readGitStatus(t.Context(), repo, true, true); got != (gitStatus{branch: "main"}) {
+	if got := readGitStatus(t.Context(), repo); got != (gitStatus{branch: "main"}) {
 		t.Fatal(got)
 	}
 
@@ -61,7 +61,7 @@ func TestGitStatusWorktrees(t *testing.T) {
 		t.Fatal("Git should not run when neither widget is enabled")
 	}
 
-	c.cfg.UI.Statusline.Left = []config.Widget{config.WidgetGitBranch, config.WidgetGitWorktree}
+	c.cfg.UI.Statusline.Left = []config.Widget{config.WidgetGit}
 
 	cmd := c.refreshGit()
 	if cmd == nil || c.refreshGit() != nil {
@@ -83,11 +83,7 @@ func TestGitStatusWorktrees(t *testing.T) {
 		t.Fatal(c.git)
 	}
 
-	if got := readGitStatus(t.Context(), sub, false, true); got != (gitStatus{worktree: "other tree"}) {
-		t.Fatal(got)
-	}
-
-	if got := readGitStatus(t.Context(), root, true, true); got != (gitStatus{}) {
+	if got := readGitStatus(t.Context(), root); got != (gitStatus{}) {
 		t.Fatal(got)
 	}
 }

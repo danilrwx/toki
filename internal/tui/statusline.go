@@ -13,8 +13,16 @@ import (
 	"github.com/danilrwx/toki/internal/config"
 )
 
+func (c *chat) displayStatusline() config.Statusline {
+	if c.statuslineEdit != nil {
+		return *c.statuslineEdit
+	}
+
+	return c.cfg.UI.Statusline
+}
+
 func (c *chat) statusRows() int {
-	left, right := c.cfg.UI.Statusline.Widgets()
+	left, right := c.displayStatusline().Widgets()
 	if len(left)+len(right) == 0 {
 		return 0
 	}
@@ -27,16 +35,23 @@ type widgetText struct{ full, compact string }
 func (c *chat) statusWidget(w config.Widget) widgetText {
 	alias := c.agent.Session().Alias
 
-	// Git widgets can be shown before the user selects a model.
+	// The Git widget can be shown before the user selects a model.
 	switch w {
-	case config.WidgetGitBranch:
-		if c.git.branch != "" {
-			return widgetText{full: " " + c.git.branch}
+	case config.WidgetGit:
+		if c.git.branch == "" {
+			if c.git.worktree != "" {
+				return widgetText{full: "(" + c.git.worktree + ")"}
+			}
+
+			return widgetText{}
 		}
-	case config.WidgetGitWorktree:
+
+		branch := " " + c.git.branch
 		if c.git.worktree != "" {
-			return widgetText{full: "(" + c.git.worktree + ")"}
+			return widgetText{full: branch + " (" + c.git.worktree + ")", compact: branch}
 		}
+
+		return widgetText{full: branch}
 	case config.WidgetModel:
 		if c.nextModel != nil {
 			return widgetText{full: alias + " → " + c.nextModel.alias}
@@ -81,7 +96,7 @@ func (c *chat) statusWidget(w config.Widget) widgetText {
 }
 
 func (c *chat) status() string {
-	left, right := c.cfg.UI.Statusline.Widgets()
+	left, right := c.displayStatusline().Widgets()
 	labels := make(map[config.Widget]widgetText, len(left)+len(right))
 
 	for _, side := range [][]config.Widget{left, right} {
@@ -95,21 +110,10 @@ func (c *chat) status() string {
 	join := func(side []config.Widget) string {
 		var parts []string
 
-		var prev config.Widget
-
 		for _, w := range side {
-			text := labels[w].full
-			if text == "" {
-				continue
-			}
-
-			if w == config.WidgetGitWorktree && prev == config.WidgetGitBranch {
-				parts[len(parts)-1] += " " + text
-			} else {
+			if text := labels[w].full; text != "" {
 				parts = append(parts, text)
 			}
-
-			prev = w
 		}
 
 		return strings.Join(parts, " · ")
@@ -140,8 +144,8 @@ func (c *chat) status() string {
 	}{
 		{config.WidgetModel, true},
 		{config.WidgetEffort, false},
-		{config.WidgetGitWorktree, false},
-		{config.WidgetGitBranch, false},
+		{config.WidgetGit, true},
+		{config.WidgetGit, false},
 		{config.WidgetModel, false},
 		{config.WidgetCost, false},
 		{config.WidgetContext, true},

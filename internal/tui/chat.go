@@ -70,6 +70,8 @@ type chat struct {
 	statsPanel *statsPanel
 	lastAnswer string
 	nextModel  *modelChoice
+
+	statuslineEdit *config.Statusline
 	terminalActions
 	runState
 	git            gitStatus

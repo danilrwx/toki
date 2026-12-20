@@ -45,6 +45,14 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 
+	if c.statuslineEdit != nil {
+		if !k.Paste {
+			return c.statuslineKey(k.String())
+		}
+
+		return nil
+	}
+
 	if c.queuePicker != nil {
 		if k.Paste || c.queuePickerKey(k.String()) {
 			return nil

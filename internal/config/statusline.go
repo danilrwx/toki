@@ -11,19 +11,25 @@ import (
 type Widget string
 
 const (
-	WidgetModel       Widget = "model"
-	WidgetEffort      Widget = "effort"
-	WidgetContext     Widget = "context"
-	WidgetUsage       Widget = "usage"
-	WidgetCost        Widget = "cost"
-	WidgetLimits      Widget = "limits"
-	WidgetGitBranch   Widget = "git_branch"
-	WidgetGitWorktree Widget = "git_worktree"
+	WidgetModel   Widget = "model"
+	WidgetEffort  Widget = "effort"
+	WidgetContext Widget = "context"
+	WidgetUsage   Widget = "usage"
+	WidgetCost    Widget = "cost"
+	WidgetLimits  Widget = "limits"
+	WidgetGit     Widget = "git"
+
+	legacyGitBranch   Widget = "git_branch"
+	legacyGitWorktree Widget = "git_worktree"
 )
 
 type Statusline struct {
-	Left  []Widget `yaml:"left"`
-	Right []Widget `yaml:"right"`
+	Left  []Widget `yaml:"left" json:"left"`
+	Right []Widget `yaml:"right" json:"right"`
+}
+
+func StatuslineWidgets() []Widget {
+	return []Widget{WidgetModel, WidgetEffort, WidgetContext, WidgetUsage, WidgetCost, WidgetLimits, WidgetGit}
 }
 
 func (s Statusline) Widgets() (left, right []Widget) {
@@ -44,16 +50,15 @@ func (s Statusline) Has(w Widget) bool {
 	return slices.Contains(left, w) || slices.Contains(right, w)
 }
 
-func (s Statusline) validate() error {
+func (s *Statusline) normalize() error {
 	left, right := s.Widgets()
 
+	available := StatuslineWidgets()
 	seen := make(map[Widget]bool)
 
 	for _, side := range [][]Widget{left, right} {
 		for _, w := range side {
-			switch w {
-			case WidgetModel, WidgetEffort, WidgetContext, WidgetUsage, WidgetCost, WidgetLimits, WidgetGitBranch, WidgetGitWorktree:
-			default:
+			if w != legacyGitBranch && w != legacyGitWorktree && !slices.Contains(available, w) {
 				return fmt.Errorf("ui.statusline: unknown widget %q", w)
 			}
 
@@ -63,6 +68,27 @@ func (s Statusline) validate() error {
 
 			seen[w] = true
 		}
+	}
+
+	// Keep the first Git entry in display order, even when old names span both sides.
+	gitSeen := false
+
+	for _, side := range []*[]Widget{&s.Left, &s.Right} {
+		out := (*side)[:0]
+		for _, w := range *side {
+			switch w {
+			case WidgetGit, legacyGitBranch, legacyGitWorktree:
+				if gitSeen {
+					continue
+				}
+
+				gitSeen, w = true, WidgetGit
+			}
+
+			out = append(out, w)
+		}
+
+		*side = out
 	}
 
 	return nil
