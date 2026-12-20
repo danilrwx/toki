@@ -57,7 +57,7 @@ func TestOverrides(t *testing.T) {
 
 func TestStdio(t *testing.T) {
 	if os.Getenv("TOKI_MCP_FIXTURE") == "1" {
-		if os.Getenv("SECRET") != "" || os.Getenv("CHOSEN") != "ok" {
+		if os.Getenv("SECRET") != "" || os.Getenv("CHOSEN") != "ok" || os.Getenv("https_proxy") != "http://override.invalid:3128" || os.Getenv("no_proxy") != "localhost" {
 			os.Exit(2)
 		}
 
@@ -74,6 +74,8 @@ func TestStdio(t *testing.T) {
 	}
 
 	t.Setenv("SECRET", "not-for-server")
+	t.Setenv("https_proxy", "http://parent.invalid:3128")
+	t.Setenv("no_proxy", "localhost")
 	t.Setenv("SELECTED", "ok")
 
 	bin, err := os.Executable()
@@ -81,7 +83,7 @@ func TestStdio(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hub := New(Servers{"test": {Command: bin, Args: []string{"-test.run=^TestStdio$"}, Env: map[string]string{"TOKI_MCP_FIXTURE": "1", "CHOSEN": "${SELECTED}"}}})
+	hub := New(Servers{"test": {Command: bin, Args: []string{"-test.run=^TestStdio$"}, Env: map[string]string{"TOKI_MCP_FIXTURE": "1", "CHOSEN": "${SELECTED}", "https_proxy": "http://override.invalid:3128"}}})
 	defer hub.Close()
 
 	run := func(name, args string) (Result, error) {

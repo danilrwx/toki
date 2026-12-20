@@ -123,11 +123,13 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Move the prompt to the top | Ctrl+L or `/clear`; scroll up or press PgUp to see earlier messages |
 | Scroll / jump to the beginning or end | Wheel or PgUp/PgDn / Ctrl+Home or Ctrl+End |
 | Paste a screenshot or text | Ctrl+V or `/paste` |
-| Copy text to clipboard | Left drag (with wheel scrolling enabled) |
+| Copy text to clipboard | Left drag, then release (with wheel scrolling enabled) |
 | Select text for native copy | Shift+drag, or `/mouse` then drag |
 | Cancel the active turn / quit while idle | Esc / Ctrl+D on empty input or `/exit` |
 
 **Quick settings.** `/settings` shows current values. Type to filter, use ↑/↓ and Enter to choose, and Esc to go back. Model and effort use the normal session commands. Mouse and Bash display toggle directly. Retention, keepalive, refresh delay and Bash inheritance apply to this running Toki process, not to `config.yaml`. `keepalive` can incur charges; `environment all` may expose credentials. Existing `allow` and `deny` rules still apply.
+
+**Mouse copy.** Release the left button to copy the selection. Toki tries a local clipboard writer first, using `xclip` or `xsel` first on Xorg and `wl-copy` first on Wayland or headless Box, then sends OSC 52 to the terminal. The terminal or SSH bridge must allow clipboard writes. In Box, enable `clipboard_write: true` only for trusted targets; inside tmux, `set-clipboard` must allow applications to copy. If the terminal takes over mouse selection (for example with Shift held), its own copy behavior applies instead.
 
 **Screenshots.** With a vision model, press Ctrl+V even while Toki is working or use `/paste` if your terminal intercepts the shortcut. Wait for `[Image]`, add a question and press Enter. During a turn, Enter steers with the screenshot and Ctrl+Q queues it for the next turn. With no question Toki asks for a description. Esc removes the last draft attachment before cancelling a turn; Ctrl+C cancels directly. Up to four PNG or JPEG images per message (8 MiB and 40 megapixels each). Linux and OpenBSD need `wl-paste` or `xclip` with access to the image; a remote shell needs a clipboard bridge. macOS uses the system pasteboard. Images go to the provider when you send, stay in the local session and are replayed with its history. `@@` references only export text.
 
@@ -373,8 +375,10 @@ bash:
 ```
 
 - `minimal` (default): `PATH`, `HOME`, nonempty `SSH_AUTH_SOCK` and `LANG=C.UTF-8`. Allow `LANG` to inherit the parent locale instead. Deny `SSH_AUTH_SOCK` to omit the agent socket.
-- `none`: inherit only variables matched by `allow`. For example, `bash: {inherit: none, allow: [PATH, HOME]}`.
+- `none`: inherit proxy variables and variables matched by `allow`. For example, `bash: {inherit: none, allow: [PATH, HOME]}`.
 - `all`: inherit the entire parent environment except `deny`. This can expose credentials and enable startup code such as `BASH_ENV`. Prefer explicit allowlists.
+
+Toki's HTTP clients use Go's standard `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` handling. Bash, the Codex subscription helper and stdio MCP servers inherit these names and `ALL_PROXY` in both cases, including proxy URLs with credentials. Do not print these values in command output. Use `bash.deny: ['*_PROXY', '*_proxy']` to withhold them from Bash without disabling them for Toki itself. A stdio server's `env` can override inherited values.
 
 Rules are case-sensitive names, prefixes (`'GO*'`) or suffixes (`'*_TOKEN'`); quote wildcards in YAML. `deny` wins over `allow`. No values are configured here. Toki always supplies its own session `TOKI_OUTPUT`, never the parent value. Bash itself may initialize variables such as `PWD` and `PATH`. This is not a sandbox: commands can still read files, access the network and use inherited agent sockets.
 

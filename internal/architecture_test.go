@@ -29,8 +29,8 @@ import (
 // Integration tests may import other packages, but must never swap global HTTP state.
 func TestPackageBoundaries(t *testing.T) {
 	allowed := map[string][]string{
-		"cli":   {"agent", "auth", "mcp", "skills", "update"},
-		"agent": {"auth", "mcp"}, "mcp": {"auth"}, "skills": {}, "auth": {}, "update": {},
+		"cli":   {"agent", "auth", "mcp", "skills", "update", "proxyenv"},
+		"agent": {"auth", "mcp", "proxyenv"}, "mcp": {"auth", "proxyenv"}, "skills": {}, "auth": {}, "update": {},
 	}
 
 	files, err := filepath.Glob("*/*.go")

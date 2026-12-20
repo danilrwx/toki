@@ -30,9 +30,12 @@ func TestCodexSubscription(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", home)
 	t.Setenv("OPENAI_API_KEY", "not-for-codex")
+	t.Setenv("http_proxy", "http://proxy.invalid:3128")
+	t.Setenv("no_proxy", "localhost,127.0.0.1")
 
 	script := `#!/bin/sh
 [ "$1" = app-server ] && [ -z "$OPENAI_API_KEY" ] || exit 1
+[ "$http_proxy" = http://proxy.invalid:3128 ] && [ "$no_proxy" = localhost,127.0.0.1 ] || exit 1
 read -r init
 case "$init" in *initialize*) ;; *) exit 1;; esac
 echo '{"id":1,"result":{}}'

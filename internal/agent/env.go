@@ -18,6 +18,8 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+
+	"github.com/danilrwx/toki/internal/proxyenv"
 )
 
 // BashEnv controls inheritance, not access to files or other processes.
@@ -73,7 +75,7 @@ func (e BashEnv) build(parent []string, output string) []string {
 		}
 
 		base := minimal && (name == "PATH" || name == "HOME" || name == "SSH_AUTH_SOCK" && value != "")
-		if base || e.Inherit == "all" || matchesEnv(name, e.Allow) {
+		if base || proxyenv.Contains(name) || e.Inherit == "all" || matchesEnv(name, e.Allow) {
 			env = append(env, pair)
 		}
 	}
