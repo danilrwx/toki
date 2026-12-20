@@ -4,9 +4,13 @@
 package tui
 
 import (
+	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/danilrwx/toki/internal/terminal"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -37,6 +41,59 @@ func (c *chat) statusWidget(w config.Widget) widgetText {
 
 	// The Git widget can be shown before the user selects a model.
 	switch w {
+	case config.WidgetCWD:
+		path := c.cfg.Paths.Project
+		if home := c.cfg.Paths.Home; home != "" {
+			if rel, err := filepath.Rel(home, path); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+				path = filepath.Join("~", rel)
+			}
+		}
+
+		if path != "" {
+			return widgetText{path, filepath.Base(path)}
+		}
+	case config.WidgetSession:
+		id := c.agent.Session().ID()
+		if id != "." {
+			return widgetText{full: "#" + id[max(0, len(id)-5):]}
+		}
+	case config.WidgetGitDirty:
+		return widgetText{full: c.git.dirty}
+	case config.WidgetGitDiff:
+		return widgetText{full: c.git.diff}
+	case config.WidgetGitSync:
+		return widgetText{full: c.git.sync}
+	case config.WidgetQueue:
+		if n := len(c.queue) + c.steer.Len(); n > 0 {
+			return widgetText{full: fmt.Sprintf("↳ %d", n)}
+		}
+	case config.WidgetDuration:
+		if c.cancel != nil {
+			return widgetText{full: time.Since(c.started).Truncate(time.Second).String()}
+		}
+	case config.WidgetCache, config.WidgetFresh:
+		sample := c.agent.Stats().Cache
+		if sample.Input > 0 {
+			if w == config.WidgetFresh {
+				return widgetText{full: terminal.TokenCount(sample.Input-sample.Read) + " fresh"}
+			}
+
+			pct := fmt.Sprintf("%.0f%%", 100*float64(sample.Read)/float64(sample.Input))
+
+			return widgetText{pct + " cached", pct}
+		}
+	case config.WidgetSpeed, config.WidgetTurnCost:
+		if c.cancel == nil {
+			if r, ok := c.agent.Session().LastReplyStats(); ok {
+				if w == config.WidgetTurnCost {
+					return widgetText{full: costLabel(r.Turn)}
+				}
+
+				if r.Elapsed > 0 && r.Turn.Complete {
+					return widgetText{full: fmt.Sprintf("%.1f tok/s", float64(r.Turn.Output)/r.Elapsed.Seconds())}
+				}
+			}
+		}
 	case config.WidgetGit:
 		if c.git.branch == "" {
 			if c.git.worktree != "" {
@@ -142,6 +199,19 @@ func (c *chat) status() string {
 		id      config.Widget
 		compact bool
 	}{
+		{config.WidgetCWD, true},
+		{config.WidgetCache, true},
+		{config.WidgetSession, false},
+		{config.WidgetSpeed, false},
+		{config.WidgetGitSync, false},
+		{config.WidgetGitDirty, false},
+		{config.WidgetTurnCost, false},
+		{config.WidgetGitDiff, false},
+		{config.WidgetFresh, false},
+		{config.WidgetCWD, false},
+		{config.WidgetDuration, false},
+		{config.WidgetQueue, false},
+		{config.WidgetCache, false},
 		{config.WidgetModel, true},
 		{config.WidgetGit, true},
 		{config.WidgetGit, false},

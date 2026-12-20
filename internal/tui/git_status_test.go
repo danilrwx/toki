@@ -46,6 +46,17 @@ func TestGitStatusWorktrees(t *testing.T) {
 
 	git(repo, "-c", "user.name=Toki", "-c", "user.email=toki@example.org", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "test")
 
+	if err := os.WriteFile(filepath.Join(repo, "file"), []byte("new\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	git(repo, "add", "file")
+
+	extra := readGitWidgets(t.Context(), repo, config.Statusline{Left: []config.Widget{config.WidgetGitDiff, config.WidgetGitDirty}})
+	if extra.diff != "+1 −0" || extra.dirty != "● 1" {
+		t.Fatal(extra)
+	}
+
 	linked := filepath.Join(root, "other tree")
 	git(repo, "worktree", "add", "-b", "topic", linked)
 

@@ -28,7 +28,7 @@ func TestStatuslineEditorMovesAndSaves(t *testing.T) {
 	c.setInput("/statusline")
 	press(tea.KeyMsg{Type: tea.KeyEnter})
 
-	if len(c.menu) != 7 || c.menu[0] != (choice{"model", "Left · 1"}) || !strings.Contains(c.View(), "Space Left/Right/Hidden") {
+	if len(c.menu) != len(config.StatuslineWidgets()) || c.menu[0] != (choice{"model", "Left · 1"}) || !strings.Contains(c.View(), "Space Left/Right/Hidden") {
 		t.Fatal(c.View())
 	}
 
