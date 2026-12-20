@@ -170,7 +170,7 @@ func (c *chat) pickKey(k tea.KeyMsg) bool {
 		c.pos = len(c.history)
 
 		return true
-	case "ctrl+r", "ctrl+p", "ctrl+g", "ctrl+q", "ctrl+d":
+	case "ctrl+r", "ctrl+g", "ctrl+q", "ctrl+d":
 		return true
 	}
 

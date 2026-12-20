@@ -40,6 +40,21 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 
+	// Translate list shortcuts before any modal handler consumes the key.
+	if !k.Paste && !k.Alt && (k.Type == tea.KeyCtrlP || k.Type == tea.KeyCtrlN) {
+		modal := c.gallery.preview != "" || c.statsPanel != nil || c.statuslineEdit != nil || c.queuePicker != nil
+		if !modal && len(c.menu) == 0 {
+			value := c.editor.Value()
+			if c.picker != "" || c.mention != "" || c.modelMenu() || c.resumePanel() || c.settingsPanel() || c.editIndex == 0 && strings.HasPrefix(value, "/") && !strings.Contains(value, " ") {
+				return nil
+			}
+		} else if k.Type == tea.KeyCtrlP {
+			k.Type = tea.KeyUp
+		} else {
+			k.Type = tea.KeyDown
+		}
+	}
+
 	if c.gallery.preview != "" {
 		switch k.String() {
 		case " ", "esc", "ctrl+c":
@@ -101,22 +116,6 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	key := k.String()
 	if key != "enter" && key != "ctrl+q" && key != "ctrl+enter" {
 		c.confirmation = [32]byte{}
-	}
-
-	if key == "ctrl+p" || key == "ctrl+n" {
-		value := c.editor.Value()
-
-		slashMenu := c.picker == "" && c.editIndex == 0 && strings.HasPrefix(value, "/") && (len(c.menu) > 0 || !strings.Contains(value, " "))
-		if c.mention != "" || c.modelMenu() || slashMenu {
-			if len(c.menu) == 0 {
-				return nil
-			}
-
-			key = "down"
-			if k.Type == tea.KeyCtrlP {
-				key = "up"
-			}
-		}
 	}
 
 	if c.modelPanel() && len(c.menu) > 0 && (key == "left" || key == "right") {

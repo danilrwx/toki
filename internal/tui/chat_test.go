@@ -1751,3 +1751,41 @@ func TestChoicePanelBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestPanelNavigationAliases(t *testing.T) {
+	c := testChat(t)
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+	pair := func(index func() int) {
+		t.Helper()
+		press(tea.KeyCtrlN)
+
+		if index() != 1 {
+			t.Fatal(c.View())
+		}
+
+		press(tea.KeyCtrlP)
+
+		if index() != 0 {
+			t.Fatal(c.View())
+		}
+	}
+	tools := &toolPanel{calls: []agent.ToolRecord{{Output: strings.Repeat("result\n", 40)}, {}}}
+	c.statsPanel = &statsPanel{tools: tools, period: -1}
+
+	pair(func() int { return tools.selected })
+	press(tea.KeyEnter)
+	pair(func() int { return c.statsPanel.offset })
+	press(tea.KeyEsc)
+	press(tea.KeyEsc)
+	c.openStatuslineEditor()
+	pair(func() int { return c.statuslineEdit.index })
+	press(tea.KeyEsc)
+	c.message("", "find one")
+	c.message("", "find two")
+	c.setInput("/search find")
+	press(tea.KeyEnter)
+	pair(func() int { return c.selected })
+	press(tea.KeyEsc)
+	c.openContext("")
+	pair(func() int { return c.statsPanel.offset })
+}
