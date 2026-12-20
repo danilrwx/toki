@@ -26,28 +26,12 @@ import (
 // A Codex login may belong to another account, so never merge the two sources.
 type subscriptionResult struct {
 	cancel context.CancelFunc
-	row    int
-	report string
+	card   *statusCard
 	limits agent.Limits
 	err    error
 }
 
-func (c *chat) showUsage() tea.Cmd {
-	stats := c.agent.Stats()
-
-	report := usageReport(stats.Total, stats.Turn)
-	if !c.cfg.Models[c.agent.Session().Alias].ChatGPT {
-		c.add(report)
-		return nil
-	}
-
-	if native := formatLimits(c.agent.Limits(), time.Now(), limitDetail); native != "" {
-		c.add(report + "\n\n" + native)
-		return nil
-	}
-
-	return c.startLimits(time.Now(), report)
-}
+func (c *chat) showStatus() tea.Cmd { return c.openStatus("") }
 
 func (cfg configFile) refreshLimits() bool {
 	return cfg.UI.SubscriptionRefresh == nil || *cfg.UI.SubscriptionRefresh
@@ -63,19 +47,19 @@ func (c *chat) pollLimits(now time.Time, interval time.Duration) tea.Cmd {
 		return nil
 	}
 
-	return c.startLimits(now, "")
+	return c.startLimits(now, nil)
 }
 
-func (c *chat) startLimits(now time.Time, report string) tea.Cmd {
+func (c *chat) startLimits(now time.Time, card *statusCard) tea.Cmd {
 	msg := c.checkingLimits
 	if msg == nil {
-		msg = &subscriptionResult{row: -1}
+		msg = &subscriptionResult{}
 	}
-	// A manual /usage during a background check joins the same request.
-	if report != "" && msg.row < 0 {
-		msg.row = len(c.thread)
-		msg.report = report
-		c.add(report + "\n\nChecking Codex account limits…")
+	// A manual /status during a background check joins the same request.
+	if card != nil {
+		msg.card = card
+		card.source = "Codex CLI"
+		card.notice = "Checking limits…"
 	}
 
 	if c.checkingLimits != nil {
@@ -106,9 +90,8 @@ func (c *chat) stopLimits() {
 	if msg := c.checkingLimits; msg != nil {
 		msg.cancel()
 
-		if msg.row >= 0 {
-			c.thread[msg.row].text = msg.report
-			c.reflow()
+		if msg.card != nil {
+			msg.card.notice = "Check cancelled"
 		}
 
 		c.checkingLimits = nil
@@ -127,20 +110,19 @@ func (c *chat) showSubscription(msg *subscriptionResult) {
 		c.codexLimits = msg.limits
 	}
 
-	if msg.row < 0 {
+	if msg.card == nil {
 		return
 	}
 
-	label := formatLimits(msg.limits, time.Now(), limitDetail)
-	switch {
-	case msg.err != nil:
-		label = "Subscription · " + msg.err.Error()
-	case label == "":
-		label = "Subscription · no current 5h or weekly quota from Codex CLI"
-	default:
-		label = "Codex CLI account · may differ from Toki\n" + label
-	}
+	card := msg.card
+	card.at = time.Now()
+	card.limits = msg.limits
+	card.source = "Codex CLI · account may differ"
 
-	c.thread[msg.row].text = msg.report + "\n\n" + label
-	c.reflow()
+	card.notice = ""
+	if msg.err != nil {
+		card.notice = msg.err.Error()
+	} else if len(quotaWindows(msg.limits, card.at)) == 0 {
+		card.notice = "No current 5h or weekly quota"
+	}
 }

@@ -214,7 +214,7 @@ func (a *Agent) turn(ctx context.Context, input Input, steer *Steering, maxReque
 
 		level := a.contextPolicy.pressure(used)
 		if !s.ContextPaused && level != skip {
-			if saved, err := a.shrink(level, used); err != nil {
+			if saved, err := a.shrink(level, used, false); err != nil {
 				return "", err
 			} else if saved > 0 {
 				history = a.context(correction)
@@ -225,12 +225,14 @@ func (a *Agent) turn(ctx context.Context, input Input, steer *Steering, maxReque
 		if errors.Is(err, errContextFull) && !retried && !final && ctx.Err() == nil && !s.ContextPaused && a.contextPolicy.Budget != DisabledBudget {
 			used, _ = a.ContextSize()
 
-			saved, compactErr := a.shrink(emergency, used)
+			before := len(s.Archived)
+
+			_, compactErr := a.shrink(emergency, used, true)
 			if compactErr != nil {
 				return "", errors.Join(err, compactErr)
 			}
 
-			if saved > 0 {
+			if len(s.Archived) > before {
 				retried = true
 				continue
 			}

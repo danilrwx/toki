@@ -35,7 +35,7 @@ func (e providerFailure) diagnostic() error {
 		case "context_length_exceeded", "context_window_exceeded", "input_too_long", "max_context_length_exceeded":
 			return fmt.Errorf("%s: %w · try /context compact or /new", code, errContextFull)
 		case "rate_limit_exceeded", "rate_limit_error", "insufficient_quota", "usage_limit_reached", "usage_limit_exceeded", "too_many_requests":
-			return fmt.Errorf("%s · check /usage", code)
+			return fmt.Errorf("%s · check /status", code)
 		case "invalid_api_key", "authentication_error", "invalid_token", "token_expired":
 			return fmt.Errorf("%s · check /login", code)
 		case "invalid_prompt", "invalid_image", "invalid_value", "invalid_encrypted_content", "model_not_found", "unsupported_parameter", "server_error", "server_is_overloaded", "internal_error", "max_output_tokens", "content_filter", "safety_violation", "invalid_tool_call", "invalid_previous_response_id", "request_too_large", "invalid_request_error", "bad_request", "overloaded_error":

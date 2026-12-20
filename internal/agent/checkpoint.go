@@ -17,6 +17,7 @@ package agent
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -83,8 +84,9 @@ func (a *Agent) SetContextPolicy(p ContextPolicy) { a.contextPolicy = p }
 // No text or base64 is copied to the checkpoint. Journal indexes are stable
 // across append, resume and fork. An edited branch retains only its prefix.
 type checkpointEntry struct {
-	Index int  `json:"index"`
-	Stale bool `json:"stale,omitempty"`
+	Index int   `json:"index"`
+	Stale bool  `json:"stale,omitempty"`
+	Calls []int `json:"calls,omitempty"`
 }
 
 func (s *Session) inheritCheckpoint(parent *Session) {
@@ -117,6 +119,73 @@ func (e checkpointEntry) name(content string) string {
 	return fmt.Sprintf("context-%d-%x.log", e.Index, sum[:8])
 }
 
+// Match by batch position as well as ID: providers can reuse IDs in later turns.
+func assistantCheckpoint(messages []message, i int, replay bool) (checkpointEntry, bool) {
+	m := messages[i]
+
+	entry := checkpointEntry{Index: i}
+	for j, c := range m.Calls {
+		k := i + 1 + j
+		if k >= len(messages) || messages[k].Role != "tool" || messages[k].CallID != c.ID {
+			return entry, false
+		}
+
+		if len(c.Function.Arguments) >= 256 && archivableResult(messages[k]) {
+			entry.Calls = append(entry.Calls, j)
+		}
+	}
+
+	return entry, len(entry.Calls) > 0 || replay && slices.ContainsFunc(m.Items, reasoningItem)
+}
+
+func archivableResult(m message) bool {
+	return m.Role == "tool" && (m.BashOK || m.MCPOK) && !strings.HasSuffix(strings.TrimSpace(m.Command), " # raw")
+}
+
+func reasoningItem(raw json.RawMessage) bool {
+	var item struct{ Type string }
+	return json.Unmarshal(raw, &item) == nil && item.Type == "reasoning"
+}
+
+func (e checkpointEntry) projectAssistant(m *message) {
+	if len(e.Calls) > 0 {
+		m.Calls = slices.Clone(m.Calls)
+		for _, j := range e.Calls {
+			fn := &m.Calls[j].Function
+
+			fn.Arguments = `{"_archived":"/context restore"}`
+			if fn.Name == "bash" {
+				fn.Arguments = `{"command":"# Archived command; /context restore"}`
+			}
+		}
+	}
+	// Use portable replay for plain answers and tool batches. Mixed Responses
+	// output needs the original interleaving of text and function calls.
+	items := m.Items
+
+	m.Items = nil
+	if len(m.Calls) == 0 || m.Content == "" {
+		return
+	}
+
+	j := 0
+
+	for _, raw := range items {
+		var item struct{ Type string }
+		if json.Unmarshal(raw, &item) != nil || item.Type == "reasoning" {
+			continue
+		}
+
+		if item.Type == "function_call" && j < len(m.Calls) {
+			raw, _ = json.Marshal(responseCall(m.Calls[j]))
+
+			j++
+		}
+
+		m.Items = append(m.Items, raw)
+	}
+}
+
 func (s *Session) projection() []message {
 	if len(s.Archived) == 0 {
 		return requestHistory(s.Messages)
@@ -130,6 +199,8 @@ func (s *Session) projection() []message {
 
 		m := &history[e.Index]
 		switch m.Role {
+		case "assistant":
+			e.projectAssistant(m)
 		case "user":
 			m.Content += fmt.Sprintf("\n[%d earlier images in local journal; /context restore to include them]", len(m.Images))
 			m.Images = nil
@@ -192,7 +263,7 @@ func staleRead(root *os.Root, m message) bool {
 }
 
 // Keep complete recent turns, even when they contain many tool calls.
-func (a *Agent) candidates(emergency bool) []checkpointEntry {
+func (a *Agent) candidates(level pressure) []checkpointEntry {
 	s := a.session
 
 	keep := a.contextPolicy.KeepTurns
@@ -212,17 +283,21 @@ func (a *Agent) candidates(emergency bool) []checkpointEntry {
 		}
 	}
 
-	// Emergency mode may shorten older tool results inside a long turn,
+	// Emergency mode may shorten older tool batches inside a long turn,
 	// never the last tool batch or images in the protected turns.
 	imageEnd := end
 
-	if emergency {
+	if level == emergency {
 		i := len(s.Messages)
+		for i > 0 && s.Messages[i-1].Role == "user" {
+			i--
+		}
+
 		for i > 0 && s.Messages[i-1].Role == "tool" {
 			i--
 		}
 
-		if i > 0 && s.Messages[i-1].Role == "user" {
+		if i > 0 && s.Messages[i-1].Role == "assistant" {
 			i--
 		}
 
@@ -246,6 +321,8 @@ func (a *Agent) candidates(emergency bool) []checkpointEntry {
 		hidden[e.Index] = true
 	}
 
+	origin := a.replayOrigin()
+
 	var candidates []checkpointEntry
 
 	for i, m := range s.Messages[:end] {
@@ -258,12 +335,21 @@ func (a *Agent) candidates(emergency bool) []checkpointEntry {
 			continue
 		}
 
-		if m.Role != "tool" || (!m.BashOK && !m.MCPOK) || strings.HasSuffix(strings.TrimSpace(m.Command), " # raw") {
+		if m.Role == "assistant" {
+			replay := a.provider.Responses && !a.foreignReplay(m, origin)
+			if entry, ok := assistantCheckpoint(s.Messages[:end], i, replay); ok {
+				candidates = append(candidates, entry)
+			}
+
+			continue
+		}
+
+		if !archivableResult(m) {
 			continue
 		}
 
 		stale := staleRead(root, m)
-		if len(m.Content) >= 2048 || (stale || emergency) && len(m.Content) >= 256 {
+		if len(m.Content) >= 2048 || (stale || level >= force) && len(m.Content) >= 256 {
 			candidates = append(candidates, checkpointEntry{Index: i, Stale: stale})
 		}
 	}
@@ -280,6 +366,16 @@ func (s *Session) materialize(entries []checkpointEntry) error {
 		}
 
 		m := s.Messages[e.Index]
+		if m.Role == "assistant" {
+			for _, j := range e.Calls {
+				if j < 0 || j >= len(m.Calls) {
+					return errors.New("invalid context checkpoint call")
+				}
+			}
+
+			continue
+		}
+
 		if m.Role == "user" && len(m.Images) > 0 {
 			continue
 		}
@@ -364,6 +460,9 @@ func (p ContextPolicy) pressure(used int) pressure {
 	}
 }
 
+// ArchivedCount includes opaque replay items whose token cost is unknown.
+func (a *Agent) ArchivedCount() int { return len(a.session.Archived) }
+
 func (a *Agent) Compact(manual bool) (int, error) {
 	level := a.contextPolicy.pressure(a.session.contextSize())
 	if manual {
@@ -372,16 +471,16 @@ func (a *Agent) Compact(manual bool) (int, error) {
 		return 0, nil
 	}
 
-	return a.compact(level)
+	return a.compact(level, a.session.contextSize(), manual)
 }
 
-func (a *Agent) compact(level pressure) (int, error) {
+func (a *Agent) compact(level pressure, used int, explicit bool) (int, error) {
 	s := a.session
 	if level == skip || !s.Saved() {
 		return 0, nil
 	}
 
-	entries := a.candidates(level == emergency)
+	entries := a.candidates(level)
 	if len(entries) == 0 {
 		return 0, nil
 	}
@@ -390,7 +489,14 @@ func (a *Agent) compact(level pressure) (int, error) {
 	next.Archived = append(slices.Clone(s.Archived), entries...)
 
 	saving := estimateTokens(s.projection()) - estimateTokens(next.projection())
-	if saving <= 0 || level == economic && !a.worthCompacting(saving) {
+	// Do not invalidate an entire cached prefix to reclaim a handful of
+	// recent results. Only a user command or a rejected request can bypass this.
+	// Removing opaque reasoning alone has no measurable text delta.
+	if saving < 0 || !explicit && saving < max(1, used-used/2) {
+		return 0, nil
+	}
+
+	if level == economic && !a.worthCompacting(saving) {
 		return 0, nil
 	}
 
@@ -429,7 +535,7 @@ func (a *Agent) ResumeCompaction() error {
 }
 
 func (a *Agent) commitProjection(next *Session, delta int) error {
-	if delta != 0 {
+	if delta != 0 || len(next.Archived) != len(a.session.Archived) {
 		next.ContextTokens = next.contextSize() + delta
 		if next.ContextTokens <= 0 {
 			next.ContextTokens = estimateTokens(next.projection())
@@ -472,15 +578,15 @@ func (a *Agent) worthCompacting(saving int) bool {
 	return saving > sample.Read
 }
 
-func (a *Agent) shrink(level pressure, used int) (int, error) {
+func (a *Agent) shrink(level pressure, used int, rejected bool) (int, error) {
 	before := len(a.session.Archived)
 
-	saved, err := a.compact(level)
+	saved, err := a.compact(level, used, rejected)
 	if err != nil {
 		return 0, fmt.Errorf("context checkpoint: %w", err)
 	}
 
-	if saved > 0 {
+	if len(a.session.Archived) > before {
 		after := max(1, used-saved)
 
 		a.usageMu.Lock()

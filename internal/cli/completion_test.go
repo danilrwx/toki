@@ -16,12 +16,16 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	command "github.com/urfave/cli/v3"
 
 	"github.com/danilrwx/toki/internal/agent"
 )
@@ -44,6 +48,12 @@ func TestBashCandidates(t *testing.T) {
 	check("--session", "--se")
 	check("skills", "sk")
 	check("bash", "completion", "")
+	check("zsh", "completion", "z")
+	check("fish", "completion", "f")
+	check("--apply", "sessions", "prune", "--a")
+	check("export", "sessions", "--json", "ex")
+	check("--help", "config", "edit", "")
+	check("", "sessions", "remove", "chat-1", "")
 	check("openai", "login", "op")
 	check("openai/gpt-6.3-astra", "-p", "--model", "openai/gpt-6.3")
 	check("", "-p", "login", "")
@@ -111,11 +121,11 @@ func TestBashCandidates(t *testing.T) {
 func TestBashScript(t *testing.T) {
 	home := t.TempDir()
 	if err := os.WriteFile(filepath.Join(home, "tk"), []byte(`#!/bin/bash
-[[ $1 == completion && $2 == --words ]] || exit 1
-case "$3:$4" in
- '--model:op') echo openai/model;;
- '--skill:demo:f') echo demo:fix;;
- 'sk:') echo skills;;
+[[ ${!#} == --generate-shell-completion ]] || exit 1
+case "$1" in
+ '--model' ) echo openai/model;;
+ '--skill') echo demo:fix;;
+ '--generate-shell-completion') echo skills;;
 esac
 `), 0o700); err != nil {
 		t.Fatal(err)
@@ -125,12 +135,22 @@ esac
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "--noprofile", "--norc", "-c", bashCompletion+`
+	var script bytes.Buffer
+	if err := (appPaths{}).run(t.Context(), []string{"completion", "bash"}, "dev", nil, &script, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command("bash", "--noprofile", "--norc", "-c", script.String()+`
 set -e
-check(){ local want=$1;shift;COMP_WORDS=(tk "$@");COMP_CWORD=$#;_tk_complete;[[ ${COMPREPLY[0]} == "$want" ]]; }
+check(){ local want=$1;shift;COMP_WORDS=(tk "$@");COMP_CWORD=$#;__tk_bash_autocomplete;[[ ${COMPREPLY[0]} == "$want" ]]; }
 check skills sk
+COMP_WORDS=(tk '$(touch unexpected)' '')
+COMP_CWORD=2
+__tk_bash_autocomplete
+[[ ! -e unexpected ]]
 check openai/model --model = op
 check fix --skill demo : f
+check fix --skill = demo : f
 check 'my config.yaml' --config my
 `)
 	cmd.Env = []string{"HOME=" + home, "PATH=" + home + ":/usr/bin:/bin"}
@@ -142,7 +162,31 @@ check 'my config.yaml' --config my
 }
 
 func TestRootAndTreeContract(t *testing.T) {
-	paths := appPaths{}
+	parse := func(words []string) (*command.Command, bool) {
+		t.Helper()
+
+		root := (appPaths{}).commandTree("dev", nil, io.Discard, io.Discard)
+
+		service := serviceMode(words, root)
+		if !service {
+			root.Commands = nil
+		}
+
+		var selected *command.Command
+
+		if err := root.Walk(func(c *command.Command) error {
+			c.Action = func(_ context.Context, c *command.Command) error { selected = c; return nil }
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := root.Run(t.Context(), append([]string{"tk"}, words...)); err != nil {
+			t.Fatal(err)
+		}
+
+		return selected, service
+	}
 	for _, tc := range []struct {
 		words   []string
 		command string
@@ -156,14 +200,49 @@ func TestRootAndTreeContract(t *testing.T) {
 		{[]string{"--config=cfg", "login", "openai"}, "login", []string{"openai"}, true},
 		{[]string{"sessions", "--json", "export", "chat-123"}, "export", []string{"chat-123"}, true},
 	} {
-		cmd, service := paths.completionState(tc.words)
+		cmd, service := parse(tc.words)
 		if cmd == nil || cmd.Name != tc.command || service != tc.service || !slices.Equal(cmd.Args().Slice(), tc.args) {
 			t.Fatal(tc, service)
 		}
 	}
 
-	cmd, _ := paths.completionState([]string{"--skill", "a,b", "--skill", "second"})
+	cmd, _ := parse([]string{"--skill", "a,b", "--skill", "second"})
 	if cmd == nil || !slices.Equal(cmd.StringSlice("skill"), []string{"a,b", "second"}) {
 		t.Fatal("repeated skill semantics changed")
+	}
+}
+
+func TestNativeCompletion(t *testing.T) {
+	home := t.TempDir()
+	paths := appPaths{home: home, config: home, project: home, cache: home}
+
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		var out bytes.Buffer
+		if err := paths.run(t.Context(), []string{"completion", shell}, "dev", nil, &out, io.Discard); err != nil || !strings.Contains(out.String(), "github.com/urfave/cli") || strings.Contains(out.String(), "eval ") {
+			t.Fatal(shell, err)
+		}
+
+		if shell == "zsh" {
+			if _, err := exec.LookPath("zsh"); err != nil {
+				continue
+			}
+
+			cmd := exec.Command("zsh", "-f", "-c", `compdef(){ :; }; compadd(){ [[ $opts[1] == demo:fix ]]; }; _files(){ return 1; }; `+"\n"+out.String()+`
+words=(tk --skill demo:f ignored); CURRENT=3; _tk`)
+
+			cmd.Env = []string{"HOME=" + home, "PATH=" + home + ":/usr/bin:/bin"}
+			if err := os.WriteFile(filepath.Join(home, "tk"), []byte("#!/bin/sh\n[ \"$*\" = '--skill --generate-shell-completion' ] && echo demo:fix\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+
+			if data, err := cmd.CombinedOutput(); err != nil {
+				t.Fatal(err, string(data))
+			}
+		}
+	}
+
+	var out bytes.Buffer
+	if err := paths.run(t.Context(), []string{"--model=openai/gpt", completionFlag}, "dev", nil, &out, io.Discard); err != nil || !strings.Contains(out.String(), "--model=openai/gpt") {
+		t.Fatal(err, out.String())
 	}
 }

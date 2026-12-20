@@ -112,7 +112,7 @@ func TestGallery(t *testing.T) {
 		capture(t, server.URL, queue, frames)
 	}
 
-	for _, name := range []string{"chat", "settings", "queue", "cache"} {
+	for _, name := range []string{"chat", "settings", "queue", "cache", "status"} {
 		file := filepath.Join(out, "terminal-"+name+".png")
 
 		data := render(t, frames[name])
@@ -128,7 +128,10 @@ func TestGallery(t *testing.T) {
 
 func capture(t *testing.T, url string, queue bool, frames map[string]frame) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "retry-demo")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	write := func(name, text string) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -201,7 +204,8 @@ providers:
 				}
 			}
 
-			if ok && strings.Contains(raw, "\x1b[7m") {
+			// The status panel hides the editor cursor.
+			if ok && (strings.Contains(raw, "\x1b[7m") || strings.Contains(text, "← → tabs")) {
 				return frame{raw, width}
 			}
 		}
@@ -253,4 +257,11 @@ providers:
 	keys("/cache", "Enter")
 
 	frames["cache"] = wait("Retention · provider default", "Session alerts", "key stable · history append-only")
+	keys("C-l")
+	resize(80, 21)
+	wait("gpt-5.4 · medium")
+	keys("/status", "Enter")
+	frames["status"] = wait("[ Session ]", "retry-demo", "Last turn", "Without reads", "~$0.008503")
+	keys("Right", "Right")
+	wait("[ 7 days ]", "All projects", "All models", "23,160", "6,008")
 }

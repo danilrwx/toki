@@ -106,7 +106,7 @@ func (c *chat) settingsMenu(query string) {
 		case "budget":
 			current = budget
 
-			items = []choice{{"auto", "Follow the model context window"}, {"off", "Manual /context compact only"}}
+			items = []choice{{"auto", "Follow the model context window"}, {"off", "Manual /compact only"}}
 			for _, n := range []int{32000, 64000, 128000, 256000, 512000} {
 				items = append(items, choice{strconv.Itoa(n), "tokens · may invalidate cached input"})
 			}
@@ -180,7 +180,7 @@ func (c *chat) settings(arg string) tea.Cmd {
 			c.cfg.UI.SubscriptionRefresh = new(!c.cfg.refreshLimits())
 			if c.cfg.refreshLimits() {
 				cmd = c.pollLimits(time.Now(), 5*time.Minute)
-			} else if c.checkingLimits != nil && c.checkingLimits.row < 0 {
+			} else if c.checkingLimits != nil && c.checkingLimits.card == nil {
 				c.stopLimits()
 			}
 		case "updates":

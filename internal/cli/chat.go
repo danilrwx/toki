@@ -72,6 +72,7 @@ type inputState struct {
 	menu          []choice
 }
 type chat struct {
+	statsPanel              *statsPanel
 	lastAnswer              string
 	confirmModel, nextModel *modelChoice
 	resumeQueue             bool
@@ -442,6 +443,17 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = pulse()
 		}
 	case tea.MouseMsg:
+		if c.statsPanel != nil {
+			switch m.Button {
+			case tea.MouseButtonWheelDown:
+				c.statsPanel.offset += 3
+			case tea.MouseButtonWheelUp:
+				c.statsPanel.offset = max(0, c.statsPanel.offset-3)
+			}
+
+			break
+		}
+
 		cmd = c.mouse(m)
 	case clipboardResult:
 		c.pasting = false

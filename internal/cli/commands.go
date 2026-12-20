@@ -64,7 +64,7 @@ func serviceMode(args []string, root *command.Command) bool {
 		}
 
 		if !strings.HasPrefix(word, "-") || word == "-" {
-			return root.Command(word) != nil
+			return word == "completion" || root.Command(word) != nil
 		}
 
 		name, _, hasValue := strings.Cut(strings.TrimLeft(word, "-"), "=")
@@ -82,13 +82,24 @@ func serviceMode(args []string, root *command.Command) bool {
 }
 
 func (paths appPaths) run(ctx context.Context, args []string, version string, in *os.File, out, log io.Writer) error {
-	// Internal shell protocol takes literal words, not CLI options.
+	root := paths.commandTree(version, in, out, log)
+	// The native scripts omit a partial positional word; the shell filters it.
+	if len(args) > 0 && args[len(args)-1] == completionFlag {
+		words := args[:len(args)-1]
+		if len(words) == 0 || !strings.HasPrefix(words[len(words)-1], "--") || !strings.Contains(words[len(words)-1], "=") {
+			words = append(slices.Clone(words), "")
+		}
+
+		return paths.complete(ctx, root, words)
+	}
+	// Previously installed shell scripts still use this entry point.
 	if len(args) >= 2 && args[0] == "completion" && args[1] == "--words" {
-		return paths.completion(args[1:], out)
+		return paths.complete(ctx, root, args[2:])
 	}
 
-	root := paths.commandTree(version, in, out, log)
-	if !serviceMode(args, root) {
+	if serviceMode(args, root) {
+		root.ConfigureShellCompletionCommand = configureCompletion
+	} else {
 		root.Commands = nil
 	}
 
@@ -205,13 +216,15 @@ func (paths appPaths) services(version string, in *os.File, out, log io.Writer) 
 		sessions.Commands = append(sessions.Commands, child)
 	}
 
-	usageCmd := leaf("usage", "Show saved usage in this directory", "", 0, 0, func(_ context.Context, c *command.Command) error { return paths.usageCommand(c.Bool("json"), out) })
-	usageCmd.Flags = []command.Flag{&command.BoolFlag{Name: "json", Usage: "Print JSON"}}
+	usageCmd := leaf("usage", "Show local activity and token totals", "", 0, 0, func(_ context.Context, c *command.Command) error {
+		period := c.String("period")
+		if period != "" || c.Bool("all-projects") {
+			return paths.periodUsage(out, period, c.Bool("all-projects"), c.Bool("json"))
+		}
 
-	completion := group("completion", "Generate shell completion")
-	for _, name := range []string{"bash", "zsh", "fish"} {
-		completion.Commands = append(completion.Commands, leaf(name, "Generate "+name+" completion", "", 0, 0, func(_ context.Context, c *command.Command) error { return paths.completion([]string{c.Name}, out) }))
-	}
+		return paths.usageCommand(c.Bool("json"), out)
+	})
+	usageCmd.Flags = []command.Flag{&command.BoolFlag{Name: "json", Usage: "Print JSON"}, &command.StringFlag{Name: "period", Usage: "today, week (7 days), month (30 days) or all"}, &command.BoolFlag{Name: "all-projects", Usage: "Combine all local projects"}}
 
 	return []*command.Command{
 		leaf("login", "Sign in to a provider", "[PROVIDER]", 0, 1, account),
@@ -233,7 +246,7 @@ func (paths appPaths) services(version string, in *os.File, out, log io.Writer) 
 
 			return nil
 		}),
-		configs, sessions, usageCmd, completion, paths.extensionCommands(out), paths.pluginCommands(out), paths.skillCommands(out),
+		configs, sessions, usageCmd, paths.extensionCommands(out), paths.pluginCommands(out), paths.skillCommands(out),
 	}
 }
 
@@ -273,39 +286,4 @@ func (paths appPaths) skillCommands(out io.Writer) *command.Command {
 	}
 
 	return group("skills", "Manage available skills", leaf("install", "Install skills", "REPO [NAME ...]", 1, -1, action), leaf("list", "List skills", "", 0, 0, action), leaf("info", "Inspect a skill", "NAME", 1, 1, action), leaf("update", "Update skills", "[NAME ...]", 0, -1, action), leaf("remove", "Remove skills", "NAME ...", 1, -1, action))
-}
-
-// Parse already typed words using a copy of the real tree with inert actions.
-// No handler, profile refresh or network operation can run on Tab.
-func (paths appPaths) completionState(words []string) (*command.Command, bool) {
-	if slices.Contains(words, "--") {
-		return nil, false
-	}
-
-	tree := paths.commandTree("completion", nil, io.Discard, io.Discard)
-
-	service := serviceMode(words, tree)
-	if !service {
-		tree.Commands = nil
-	}
-
-	var (
-		selected *command.Command
-		disable  func(*command.Command)
-	)
-
-	disable = func(c *command.Command) {
-		c.Action = func(_ context.Context, c *command.Command) error { selected = c; return nil }
-		for _, child := range c.Commands {
-			disable(child)
-		}
-	}
-	disable(tree)
-
-	err := tree.Run(context.Background(), append([]string{"tk"}, words...))
-	if err != nil || selected != nil && selected.Bool("version") {
-		return nil, service
-	}
-
-	return selected, service
 }

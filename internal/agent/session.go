@@ -29,6 +29,7 @@ import (
 
 // Session owns the transcript and its durable accounting.
 type Session struct {
+	Daily               []DailyUsage      `json:"daily,omitempty"`
 	ModelChanges        []ModelChange     `json:"local_model_changes,omitempty"`
 	Binding             string            `json:"endpoint_binding,omitempty"`
 	ApprovedConnections []string          `json:"approved_connections,omitempty"`
