@@ -22,13 +22,23 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const doubleClickInterval = 350 * time.Millisecond
+const (
+	doubleClickInterval = 350 * time.Millisecond
+	lineFlashDuration   = 200 * time.Millisecond
+)
 
 type lineClick struct {
 	at           time.Time
 	x, y, offset int
 	text         string
+	button       tea.MouseButton
 }
+
+type lineFlash struct {
+	row  int
+	text string
+}
+type lineFlashDone struct{ flash *lineFlash }
 
 // Freeze the visible frame so streaming updates cannot move text under a drag.
 type selection struct {
@@ -87,6 +97,7 @@ func (s *selection) track(m tea.MouseMsg) {
 
 func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 	if m.Action == tea.MouseActionPress {
+		c.flash = nil
 		c.drag = nil
 		drag := &selection{screen: c.View(), start: m, end: m}
 
@@ -101,7 +112,7 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 			}
 		}
 
-		if m.Button != tea.MouseButtonLeft || drag.button != nil || drag.history == nil {
+		if drag.button != nil || drag.history == nil || c.lineClick.button != m.Button {
 			c.lineClick = lineClick{}
 		}
 
@@ -150,8 +161,8 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 	drag := c.drag
 
 	c.drag = nil
-	if !drag.moved && drag.start.Button == tea.MouseButtonLeft && drag.history != nil && c.confirmModel == nil {
-		return c.copyLineOnDoubleClick(drag, time.Now())
+	if !drag.moved && drag.history != nil && c.confirmModel == nil && (drag.start.Button == tea.MouseButtonLeft || c.picker == "") {
+		return c.doubleClickLine(drag, time.Now())
 	}
 
 	c.lineClick = lineClick{}
@@ -173,7 +184,7 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 	return c.copyClipboard(text, false)
 }
 
-func (c *chat) copyLineOnDoubleClick(drag *selection, now time.Time) tea.Cmd {
+func (c *chat) doubleClickLine(drag *selection, now time.Time) tea.Cmd {
 	x, y := drag.start.X, drag.start.Y
 	previous := c.lineClick
 	c.lineClick = lineClick{}
@@ -188,15 +199,50 @@ func (c *chat) copyLineOnDoubleClick(drag *selection, now time.Time) tea.Cmd {
 		return nil
 	}
 
-	current := lineClick{at: now, x: x, y: y, offset: drag.history.offset, text: text}
+	current := lineClick{at: now, x: x, y: y, offset: drag.history.offset, text: text, button: drag.start.Button}
 	// Leave a little room for small pointer movements between clicks.
-	if now.Sub(previous.at) <= doubleClickInterval && previous.y == y && previous.offset == current.offset && previous.text == text && x >= previous.x-2 && x <= previous.x+2 {
-		return c.copyClipboard(text, true)
+	if previous.button == current.button && now.Sub(previous.at) <= doubleClickInterval && previous.y == y && previous.offset == current.offset && previous.text == text && x >= previous.x-2 && x <= previous.x+2 {
+		flash := &lineFlash{row: current.offset + y, text: text}
+		c.flash = flash
+		done := tea.Tick(lineFlashDuration, func(time.Time) tea.Msg { return lineFlashDone{flash: flash} })
+
+		if current.button == tea.MouseButtonRight {
+			c.quoteDraft(text)
+			return done
+		}
+
+		return tea.Batch(c.copyClipboard(text, true), done)
 	}
 
 	c.lineClick = current
 
 	return nil
+}
+
+func (c *chat) flashLine(screen string) string {
+	if c.flash == nil || c.drag != nil {
+		return screen
+	}
+
+	y := c.flash.row - c.view.YOffset
+	if y < 0 || y >= c.visibleRows() {
+		return screen
+	}
+
+	rows := strings.Split(screen, "\n")
+	if y >= len(rows) {
+		return screen
+	}
+
+	plain := ansi.Strip(rows[y])
+	if strings.TrimSpace(plain) != c.flash.text {
+		return screen
+	}
+
+	line := strings.TrimRight(plain, " ")
+	rows[y] = "\x1b[7m" + line + "\x1b[0m" + plain[len(line):]
+
+	return strings.Join(rows, "\n")
 }
 
 func (s *selection) bounds() (tea.MouseMsg, tea.MouseMsg) {
@@ -304,6 +350,8 @@ func (c *chat) mouse(m tea.MouseMsg) tea.Cmd {
 
 	if c.view.MouseWheelEnabled && m.Action == tea.MouseActionPress && (m.Button == tea.MouseButtonWheelUp || m.Button == tea.MouseButtonWheelDown) {
 		c.lineClick = lineClick{}
+
+		c.flash = nil
 		if c.drag != nil {
 			delta := c.view.MouseWheelDelta
 			if m.Button == tea.MouseButtonWheelUp {

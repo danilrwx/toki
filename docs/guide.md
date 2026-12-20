@@ -125,13 +125,13 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Paste a screenshot or text | Ctrl+V or `/paste` |
 | Copy text to clipboard | Left drag and release, or double-click to copy a whole line without surrounding whitespace |
 | Copy the last answer as Markdown | `/copy` or Alt+C (`/clip` also works) |
-| Quote selected text in the draft | Right drag, then release (with mouse tracking enabled) |
+| Quote text in the draft | Right drag and release, or double right-click to quote a whole line |
 | Select text for native copy | Shift+drag, or `/mouse` then drag |
 | Cancel the active turn / quit while idle | Esc / Ctrl+D on empty input or `/exit` |
 
 **Quick settings.** `/settings` shows current values. Type to filter, use ↑/↓ and Enter to choose, and Esc to go back. Model and effort use the normal session commands. Mouse and Bash display toggle directly. Retention, keepalive, refresh delay and Bash inheritance apply to this running Toki process, not to `config.yaml`. `keepalive` can incur charges; `environment all` may expose credentials. Existing `allow` and `deny` rules still apply.
 
-**Code copy and quotes.** Click `[ Copy ]` in a code block header to copy the original code. Left drag copies the selection. Right drag appends it to the draft as a Markdown quote without sending it. You can scroll with the wheel while holding either button; the selection stays anchored to the transcript.
+**Code copy and quotes.** Click `[ Copy ]` in a code block header to copy the original code. Left drag copies the selection. Right drag appends it to the draft as a Markdown quote without sending it. A double-click copies (left) or quotes (right) the whole line and briefly highlights it. You can scroll with the wheel while holding either button; the selection stays anchored to the transcript.
 
 **Mouse copy.** Release the left button to copy the selection. Toki tries a local clipboard writer first, using `xclip` or `xsel` first on Xorg and `wl-copy` first on Wayland or headless Box, then sends OSC 52 to the terminal. The terminal or SSH bridge must allow clipboard writes. In Box, enable `clipboard_write: true` only for trusted targets; inside tmux, `set-clipboard` must allow applications to copy. If the terminal takes over mouse selection (for example with Shift held), its own copy behavior applies instead.
 
@@ -429,3 +429,7 @@ Reference environment: Linux, tmux, Bash, GNU sed, Python 3 and DejaVu Sans Mono
 ### Release signing
 
 For signed releases the maintainer configures the GitHub Actions variable `TOKI_RELEASE_PUBLIC_KEY` (raw 32-byte Ed25519 public key as 64 lowercase hex characters) and the Actions secret `TOKI_RELEASE_SIGNING_KEY` (matching Ed25519 PEM private key). Keep the private key out of the repository. The build jobs receive only the public key. The publish job signs each archive’s tag, filename and SHA-256 digest and publishes a detached `.sig`. If the configured keys do not match, publication fails. Without a configured public key, the workflow produces notification-only builds. Changing the pinned key requires a trusted manual reinstall.
+
+### Social preview
+
+`make social-preview` regenerates [the ibis cover](social-ibis.png) and [the terminal cover](social-terminal.png). Both are 1280 × 640 PNGs under 1 MiB. Upload one under **Settings → General → Social preview** on GitHub. Committing the PNG alone does not update the repository's Open Graph image.

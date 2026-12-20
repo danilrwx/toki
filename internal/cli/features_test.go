@@ -643,7 +643,18 @@ func TestDoubleClickCopiesTrimmedLine(t *testing.T) {
 	if cmd := click(6, 0); cmd == nil {
 		t.Fatal("double click missed")
 	} else {
-		c.Update(cmd())
+		batch := cmd().(tea.BatchMsg)
+		c.Update(batch[0]())
+
+		if !strings.Contains(c.View(), "\x1b[7m    one  two") {
+			t.Fatal("copied line did not flash", c.View())
+		}
+
+		c.Update(batch[1]())
+
+		if c.flash != nil || strings.Contains(c.View(), "\x1b[7m    one  two") {
+			t.Fatal("flash did not expire")
+		}
 	}
 
 	if copied != "one  two" {
@@ -653,4 +664,35 @@ func TestDoubleClickCopiesTrimmedLine(t *testing.T) {
 	if c.drag != nil || c.lineClick != (lineClick{}) {
 		t.Fatal("click state not cleared")
 	}
+}
+
+func TestDoubleRightClickQuotesAndFlashes(t *testing.T) {
+	c := testChat(t)
+	c.view.MouseWheelEnabled = true
+	c.message("stats", "  quote me  ")
+	c.copyText = func(string) error { t.Fatal("quote touched clipboard"); return nil }
+	c.setInput("draft")
+
+	click := func() tea.Cmd {
+		c.Update(tea.MouseMsg{Button: tea.MouseButtonRight, Action: tea.MouseActionPress, X: 5, Y: 0})
+		_, cmd := c.Update(tea.MouseMsg{Button: tea.MouseButtonNone, Action: tea.MouseActionRelease, X: 5, Y: 0})
+
+		return cmd
+	}
+	if cmd := click(); cmd != nil || c.editor.Value() != "draft" {
+		t.Fatal("single click changed draft")
+	}
+
+	done := click()
+	if done == nil || c.editor.Value() != "draft\n\n> quote me\n\n" || !strings.Contains(c.View(), "\x1b[7m    quote me") {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress})
+
+	if c.flash != nil || c.editor.Value() != "draft\n\n> quote me\n\n" {
+		t.Fatal(c.View())
+	}
+
+	c.Update(done())
 }
