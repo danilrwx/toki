@@ -19,10 +19,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-
-	"github.com/danilrwx/toki/internal/skills"
 )
 
 type choice struct{ value, detail string }
@@ -38,12 +37,13 @@ var commands = []choice{
 	{"/resume", "Choose a saved session"},
 	{"/session", "Current session and model"},
 	{"/bash", "Show or hide commands · Ctrl+O"},
-	{"/clear", "Clear display, keep context · Ctrl+L"},
+	{"/clear", "Move prompt to top, keep scrollback · Ctrl+L"},
 	{"/new", "Start a new chat"},
 	{"/fork", "Branch the current chat"},
 	{"/queue", "After this turn · Ctrl+Q"},
 	{"/handoff", "Draft a new chat for a goal · 1 request"},
-	{"/usage", "Tokens, cache and cost"},
+	{"/usage", "Tokens, cache, cost and subscription limits"},
+	{"/context", "Last input, context window and history breakdown"},
 	{"/cache", "Retention, refresh estimate, hits and usage"},
 	{"/effort", "Choose reasoning effort"},
 	{"/mouse", "Toggle wheel scrolling / native selection"},
@@ -134,8 +134,6 @@ func (c *chat) suggest() {
 
 		return
 	case "/model":
-		current := c.cfg.Models[c.session.Alias]
-
 		shortcuts := make(map[string]bool, len(c.cfg.Aliases))
 		for _, ref := range c.cfg.Aliases {
 			shortcuts[ref] = true
@@ -160,7 +158,9 @@ func (c *chat) suggest() {
 
 			if alias == c.session.Alias {
 				label = strings.TrimSpace(label + " · current")
-			} else if current.Provider != m.Provider || current.URL != m.URL {
+			} else if !c.agent.SameConnection(m) && m.Provider == "" {
+				label = strings.TrimSpace(label + " · different endpoint")
+			} else if !c.agent.SameConnection(m) && c.session.Alias != "" {
 				label = strings.TrimSpace(label + " · new chat")
 			} else {
 				label = strings.TrimSpace(label)
@@ -169,7 +169,7 @@ func (c *chat) suggest() {
 			choices = append(choices, choice{alias, label})
 		}
 	case "/skills":
-		names, err := skills.Available(c.skillDir)
+		names, err := c.workspace.Available()
 		if err != nil {
 			c.add(err.Error())
 			return
@@ -314,17 +314,24 @@ func (c *chat) execute(text string) tea.Cmd {
 			return nil
 		}
 
-		c.add("Reasoning · " + arg)
+		label := arg
 
 		if arg == "default" {
 			arg = ""
 		}
 
-		c.agent.SetEffort(arg)
+		if err := c.agent.SetEffort(arg); err != nil {
+			c.add("! " + err.Error())
+			return nil
+		}
+
+		c.add("Reasoning · " + label)
+	case "/context":
+		c.add(c.contextReport())
 	case "/cache":
 		c.add(c.cacheReport())
 	case "/usage":
-		c.add(usageReport(c.session.Total, c.agent.Usage()))
+		return c.showUsage()
 	case "/new", "/fork":
 		if err := c.branch(name == "/fork"); err != nil {
 			c.add("! " + err.Error())
@@ -345,9 +352,11 @@ func (c *chat) execute(text string) tea.Cmd {
 
 		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\nCtrl+Q queue · Alt+↑ edit queue · Ctrl+End latest · Shift+drag select\nEnter while working: steer · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Ctrl+J newline · Esc cancel · Ctrl+D quit\nBash and MCP run without confirmation.")
 	case "/session":
-		c.add(fmt.Sprintf("%s · %s · %s · %d saved messages", c.session.ID(), c.session.Alias, c.cfg.Models[c.session.Alias].ID, len(c.session.Messages)))
+		c.add(fmt.Sprintf("%s · %s · %s · %d saved messages", c.session.ID(), c.session.Alias, c.cfg.Models[c.session.Alias].ID, c.session.MessageCount()))
 	case "/model", "/skills":
 		if name == "/model" {
+			previous := c.session
+
 			model, alias, err := c.cfg.selectModel(arg)
 			if err == nil {
 				err = c.switchModel(alias, model)
@@ -356,10 +365,17 @@ func (c *chat) execute(text string) tea.Cmd {
 			if err != nil {
 				c.add("! " + err.Error())
 			} else {
-				c.add("Model · " + alias + " · " + model.ID)
+				label := "Model · " + alias
+				if previous != c.session && previous.HasTurns() {
+					label += " · new chat"
+				}
+
+				c.add(label)
+
+				return c.pollLimits(time.Now(), 5*time.Minute)
 			}
 		} else {
-			skill, err := skills.Instructions(c.skillDir, []string{arg})
+			skill, err := c.workspace.Instructions([]string{arg})
 			if err != nil {
 				c.add("! " + err.Error())
 			} else {
@@ -383,7 +399,7 @@ func (c *chat) executePicker(name string) tea.Cmd {
 		if name == "/model" {
 			c.add("No models · use /login or /model provider/id")
 		} else {
-			c.add("No installed skills. Use tk skills install REPO.")
+			c.add("No available skills. Use tk skills install REPO.")
 		}
 	}
 

@@ -17,7 +17,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/danilrwx/toki/internal/auth"
@@ -81,40 +80,68 @@ func (p CachePolicy) DefaultDelay() time.Duration {
 
 const refreshOutput = 16
 
+type CacheReason uint8
+
+const (
+	CacheScheduled CacheReason = iota
+	CacheOff
+	CacheUnsupported
+	CacheWaiting
+	CacheSkills
+	CacheNoHit
+	CacheIdleLimit
+	CacheUnpriced
+	CacheExpensive
+	CacheLate
+	CacheCancelled
+	CacheFailed
+	CacheUnknown
+	CacheMissed
+)
+
+type CacheDecision struct {
+	Reason              CacheReason
+	Next                time.Time
+	Limit               time.Duration
+	Total, Uncached     int
+	USD                 bool
+	Cost, Spent, Budget float64
+}
+
 // A single future cold request sets the budget for the entire idle period.
 // This state is not persisted: merely opening a chat must not start requests.
 type idleBudget struct {
 	ready   bool
 	first   CacheSample
 	spent   Usage
-	stopped string
+	stopped CacheReason
 }
 
-func (a *Agent) CachePlan(now time.Time) (bool, string) {
+func (a *Agent) CachePlan(now time.Time) (bool, CacheDecision) {
 	p := a.policy
 	if !p.KeepaliveEnabled() {
-		return false, "off"
+		return false, CacheDecision{Reason: CacheOff}
 	}
 
 	if a.Retention() == "" {
-		return false, "unsupported provider"
+		return false, CacheDecision{Reason: CacheUnsupported}
 	}
 
-	if a.idle.stopped != "" {
-		return false, a.idle.stopped
+	if a.idle.stopped != CacheScheduled {
+		return false, CacheDecision{Reason: a.idle.stopped}
 	}
 
 	if !a.idle.ready {
-		return false, "waiting for a new turn"
+		return false, CacheDecision{Reason: CacheWaiting}
 	}
 
 	if len(a.pendingSkills) > 0 {
-		return false, "pending skill changes"
+		return false, CacheDecision{Reason: CacheSkills}
 	}
 
 	s := a.session.Cache
 	if s.Input < 4000 || s.Read == 0 || s.At.IsZero() {
-		return false, "no substantial cache hit"
+		return false, CacheDecision{Reason: CacheNoHit}
 	}
 
 	after := p.After
@@ -136,7 +163,7 @@ func (a *Agent) CachePlan(now time.Time) (bool, string) {
 
 	due := s.At.Add(after)
 	if !now.Before(deadline) || !due.Before(deadline) {
-		return false, "idle limit · " + limit.String()
+		return false, CacheDecision{Reason: CacheIdleLimit, Limit: limit}
 	}
 
 	// The first refresh includes the last assistant reply. Later ones repeat
@@ -152,33 +179,35 @@ func (a *Agent) CachePlan(now time.Time) (bool, string) {
 	reusable := min(first.Read, s.Read)
 	cost, benefit := float64(fresh), float64(reusable)
 	used := float64(spent.Input - spent.Cached + spent.Output)
-	estimate := fmt.Sprintf("~%d total · ~%d without cache read · %d spent / %d budget", input+refreshOutput, fresh, int(used), reusable/2)
+	plan := CacheDecision{Total: input + refreshOutput, Uncached: fresh, Next: due}
 
 	if prices := a.model.Prices; prices != nil && prices.Cached != nil && *prices.Cached >= 0 && prices.Input > 0 && prices.Output > 0 {
 		cachedRate := *prices.Cached
 		cost = (float64(input-s.Read)*prices.Input + float64(s.Read)*cachedRate + refreshOutput*prices.Output) / 1e6
 		benefit = float64(reusable) * (prices.Input - cachedRate) / 1e6
 		used = spent.Cost
-		estimate = fmt.Sprintf("~%d total · ~%d without cache read · ~$%.6f next · $%.6f spent / $%.6f budget", input+refreshOutput, fresh, cost, used, max(0, benefit/2))
+		plan.USD = true
 	} else if !a.provider.ChatGPT {
-		return false, "missing API prices"
+		return false, CacheDecision{Reason: CacheUnpriced}
 	}
 
+	plan.Cost, plan.Spent, plan.Budget = cost, used, max(0, benefit/2)
 	if !(benefit > 2*(used+cost)) {
-		return false, "not economical · " + estimate
+		plan.Reason = CacheExpensive
+		return false, plan
 	}
 
 	if now.After(due.Add(time.Minute)) {
-		return false, "refresh window passed"
+		return false, CacheDecision{Reason: CacheLate}
 	}
 
-	return !now.Before(due), fmt.Sprintf("next in %s · %s", max(0, due.Sub(now)).Round(time.Second), estimate)
+	return !now.Before(due), plan
 }
 
 // RefreshCache never appends to history, invokes tools or replaces last-turn usage.
 func (a *Agent) RefreshCache(ctx context.Context) (Usage, error) {
-	if ok, reason := a.CachePlan(time.Now()); !ok {
-		return Usage{}, errors.New(reason)
+	if ok, _ := a.CachePlan(a.clock()); !ok {
+		return Usage{}, errors.New("cache refresh not due")
 	}
 
 	if a.idle.first.At.IsZero() {
@@ -188,10 +217,10 @@ func (a *Agent) RefreshCache(ctx context.Context) (Usage, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	reply, err := a.complete(ctx, a.context("Reply only OK."), cacheRefresh, a.remote.Definitions()...)
+	reply, err := a.complete(ctx, a.context("Reply only OK."), cacheRefresh, a.remote.Definitions())
 
 	var u Usage
-	if reply.measured || err == nil {
+	if reply.reported() || err == nil {
 		u = measure(reply, a.model.Prices)
 		a.usageMu.Lock()
 		a.observeCache(reply, &u)
@@ -204,13 +233,13 @@ func (a *Agent) RefreshCache(ctx context.Context) (Usage, error) {
 
 	switch {
 	case errors.Is(err, context.Canceled):
-		a.idle.stopped = "cancelled"
+		a.idle.stopped = CacheCancelled
 	case err != nil:
-		a.idle.stopped = "refresh failed"
+		a.idle.stopped = CacheFailed
 	case !u.Complete || !u.CacheKnown:
-		a.idle.stopped = "missing refresh counters"
+		a.idle.stopped = CacheUnknown
 	case u.Cached == 0:
-		a.idle.stopped = "refresh missed"
+		a.idle.stopped = CacheMissed
 	}
 
 	return u, err

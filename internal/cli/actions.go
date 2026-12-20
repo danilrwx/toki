@@ -16,7 +16,6 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -24,11 +23,7 @@ import (
 )
 
 func (c *chat) currentEffort() string {
-	value := c.cfg.Models[c.session.Alias].Reasoning
-	if c.session.Effort != nil {
-		value = *c.session.Effort
-	}
-
+	value := c.agent.Effort()
 	if value == "" {
 		return "default"
 	}
@@ -46,7 +41,18 @@ func (c *chat) efforts() []string {
 }
 
 func (c *chat) branch(fork bool) error {
-	next, a, err := c.agent.Branch(fork, c.instructions)
+	var instructions string
+
+	if !fork {
+		text, err := c.workspace.Startup(c.startupSkills)
+		if err != nil {
+			return err
+		}
+
+		instructions = text
+	}
+
+	next, a, err := c.agent.Branch(fork, instructions)
 	if err != nil {
 		return err
 	}
@@ -105,25 +111,27 @@ func usageReport(total, last agent.Usage) string {
 	return strings.Join(lines, "\n")
 }
 
-// A provider change needs a pristine chat with a fresh output directory.
-// Never carry over a draft, skills or references to the new connection.
+// Cross-provider choices always start a clean session. Never silently send
+// existing history, pasted data or a pending draft to a different endpoint.
 func (c *chat) switchModel(alias string, m agent.Model) error {
-	err := c.agent.SwitchModel(alias, m)
-	if err == nil || m.Provider == "" || c.session.HasTurns() || c.session.Parent != "" || c.instructions != "" || c.editor.Value() != "" {
-		return err
+	if c.agent.SameConnection(m) {
+		return c.agent.SwitchModel(alias, m)
 	}
 
-	home, err := os.UserHomeDir()
+	if m.Provider == "" {
+		return fmt.Errorf("different endpoint · start tk --model %s", alias)
+	}
+
+	if c.editor.Value() != "" || len(c.startupSkills) != 0 || c.pasting || len(c.images) != 0 || c.session.HasTurns() && !c.session.Saved() {
+		return fmt.Errorf("cannot move pending work or startup skills to another provider · start tk --model %s", alias)
+	}
+
+	next, err := c.session.NewChat()
 	if err != nil {
 		return err
 	}
 
-	next, err := agent.OpenSession(home, false)
-	if err != nil {
-		return err
-	}
-
-	a, err := next.Start(m, alias, c.log, "")
+	a, err := c.startAgent(next, m, alias, nil)
 	if err != nil {
 		next.Close()
 		return err
@@ -138,6 +146,8 @@ func (c *chat) switchModel(alias string, m agent.Model) error {
 func (c *chat) open(next *agent.Session, a *agent.Agent) {
 	c.session.Close()
 	c.session, c.agent = next, a
+	c.stopLimits()
+	c.codexLimits = agent.Limits{}
 	c.cfg.configureAgent(a)
 	c.transcript = transcript{view: c.view}
 	c.view.SetContent("")
@@ -149,4 +159,121 @@ func (c *chat) open(next *agent.Session, a *agent.Agent) {
 	c.steer.Take()
 	c.setInput("")
 	c.showHistory()
+}
+
+func contextBytes(n int) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+
+	if n < 1024*1024 {
+		return fmt.Sprintf("%.1f KiB", float64(n)/1024)
+	}
+
+	return fmt.Sprintf("%.1f MiB", float64(n)/(1024*1024))
+}
+
+func (c *chat) contextReport() string {
+	n := c.agent.LastInput()
+
+	input := "unknown"
+	if n > 0 {
+		input = fmt.Sprintf("%d tokens", n)
+	}
+
+	window := "unknown"
+	if limit, source := c.contextWindow(); limit > 0 {
+		window = fmt.Sprintf("%d tokens · %s", limit, source)
+		if n > limit {
+			window += " · smaller than reported input"
+		}
+	}
+
+	used, _ := c.agent.ContextSize()
+
+	lines := []string{"Last input · " + input, "Window · " + window, fmt.Sprintf("Context · %s · %d tokens", c.contextLabel(), used)}
+	if sample := c.agent.Stats().Cache; sample.Input > 0 {
+		lines = append(lines, fmt.Sprintf("Last cache sample · %d read + %d uncached = %d input", sample.Read, sample.Input-sample.Read, sample.Input))
+	}
+
+	s := c.agent.ContextStats()
+
+	lines = append(lines, "", "Current history · bytes, not tokens", "Instructions · "+contextBytes(s.Instructions), fmt.Sprintf("User text · %s · %d prompts", contextBytes(s.User), s.Prompts), "Assistant text · "+contextBytes(s.Assistant), "Tool arguments · "+contextBytes(s.Calls), fmt.Sprintf("Tool results · %s · %d results", contextBytes(s.Tools), s.Results))
+	if s.Reasoning > 0 {
+		lines = append(lines, "Reasoning items · "+contextBytes(s.Reasoning))
+	}
+
+	if s.Attachments > 0 {
+		lines = append(lines, fmt.Sprintf("Images · %s encoded · %d attached", contextBytes(s.Images), s.Attachments))
+	}
+
+	if s.Repeats > 0 {
+		lines = append(lines, fmt.Sprintf("Omitted · %s across %d exact repeats", contextBytes(s.SavedBytes), s.Repeats))
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+type limitStyle int
+
+const (
+	limitCompact limitStyle = iota
+	limitDetail
+)
+
+func (c *chat) limitLabel(now time.Time) string {
+	if !c.cfg.Models[c.session.Alias].ChatGPT {
+		return ""
+	}
+
+	if native := formatLimits(c.agent.Limits(), now, limitCompact); native != "" {
+		return native
+	}
+
+	if fallback := formatLimits(c.codexLimits, now, limitCompact); fallback != "" {
+		return "Codex · " + fallback
+	}
+
+	return ""
+}
+
+func formatLimits(limits agent.Limits, now time.Time, style limitStyle) string {
+	var parts []string
+
+	for _, item := range []struct {
+		name  string
+		quota agent.Quota
+	}{{"5h", limits.FiveHour}, {"7d", limits.Weekly}} {
+		q := item.quota
+		if q.Seen.IsZero() || !q.Reset.IsZero() && !now.Before(q.Reset) || q.Reset.IsZero() && now.Sub(q.Seen) > 15*time.Minute {
+			continue
+		}
+
+		pct := fmt.Sprintf("%.0f%%", q.Remaining)
+		if q.Remaining > 0 && q.Remaining < 1 {
+			pct = "<1%"
+		}
+
+		text := item.name + " " + pct
+		if style == limitDetail {
+			text += " left"
+			if !q.Reset.IsZero() {
+				text += " · resets " + q.Reset.Local().Format("02 Jan 15:04 MST")
+			}
+
+			text += " · as of " + q.Seen.Local().Format("15:04")
+		}
+
+		parts = append(parts, text)
+	}
+
+	if len(parts) == 0 {
+		return ""
+	}
+
+	if style == limitDetail {
+		return "Subscription\n" + strings.Join(parts, "\n")
+	}
+
+	return strings.Join(parts, " · ") + " left"
 }

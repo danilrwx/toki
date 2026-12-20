@@ -60,17 +60,23 @@ func (c *chat) animate() tea.Cmd {
 
 func (c *chat) mascot() string {
 	blinking := c.frame%14 == 7
+
 	version := c.cfg.version
 	if version == "" {
 		version = "dev"
 	}
+
 	labels := []string{accent.Render("Toki"), dim.Render(version)}
 	if c.welcomeUpdate != "" {
 		labels = append(labels, c.welcomeUpdate)
 	}
+
 	available := c.height - len(labels) - 2
+
 	var lines []string
+
 	bodyWidth := 0
+
 	switch {
 	case available >= 17 && c.width >= 46:
 		lines = largeMascot(blinking)
@@ -83,6 +89,7 @@ func (c *chat) mascot() string {
 		if blinking {
 			eye = "⠒⠂"
 		}
+
 		lines = []string{
 			" ⣠⠴⠒⠢⣄",
 			"⠜⠋⠉⣩⠞⠉⠙⢦",
@@ -96,22 +103,28 @@ func (c *chat) mascot() string {
 	for _, line := range lines {
 		width = max(width, ansi.StringWidth(line))
 	}
+
 	left := (c.width - width) / 2
 	if bodyWidth > 0 {
 		left = min((c.width-bodyWidth)/2, c.width-width)
 	}
+
 	pad := strings.Repeat(" ", max(0, left))
 	for i, line := range lines {
 		lines[i] = pad + ansi.Truncate(line, c.width-len(pad), "…")
 	}
+
 	if available > len(lines) {
 		lines = append(lines, "")
 	}
+
 	for _, label := range labels {
 		label = ansi.Truncate(label, c.width-2, "…")
 		lines = append(lines, strings.Repeat(" ", (c.width-ansi.StringWidth(label))/2)+label)
 	}
+
 	space := c.height - len(lines)
+
 	return strings.Repeat("\n", space/2) + strings.Join(lines, "\n") + strings.Repeat("\n", space-space/2)
 }
 
@@ -120,6 +133,7 @@ func mediumMascot(blinking bool) []string {
 	if blinking {
 		brow, eye = "⠲⠤⠤", "   "
 	}
+
 	return []string{
 		"    ⢀⣠⠴⠒⠒⠒⠒⠒⠦⣄⡀",
 		"   ⠐⠛⠉⠉⠉⠉⠉⠙⠒⠤⣀⠙⠲⣄",
@@ -142,6 +156,7 @@ func largeMascot(blinking bool) []string {
 	if blinking {
 		eye, lid = "  ⠉⠉", "   "
 	}
+
 	return []string{
 		"     ⣀⡤⠔⠒⠒⠒⠒⠒⠦⢤⣀",
 		"  ⢀⡴⠯⠓⠒⠒⠒⠒⠒⠦⠤⣀⡀⠈⠑⠦⣀",

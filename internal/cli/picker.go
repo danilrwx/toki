@@ -51,10 +51,9 @@ func (c *chat) promptMenu(query string) {
 			add(i, c.history[i])
 		}
 	} else {
-		for i := len(c.session.Messages) - 1; i >= 1; i-- {
-			m := c.session.Messages[i]
-			if m.Role == "user" {
-				add(i, m.Content)
+		for i := c.session.MessageCount() - 1; i >= 1; i-- {
+			if m, ok := c.session.Input(i); ok {
+				add(i, imageLabel(len(m.Images))+m.Text)
 			}
 		}
 	}
@@ -87,8 +86,11 @@ func (c *chat) pickKey(k tea.KeyMsg) bool {
 
 		c.pastes = nil
 		if mode == "edit" {
-			c.editIndex = index
-			c.setInput(c.session.Messages[index].Content)
+			if input, ok := c.session.Input(index); ok {
+				c.editIndex = index
+				c.images = input.Images
+				c.setInput(c.foldPaste(input.Text))
+			}
 		} else {
 			c.setInput(c.foldPaste(c.history[index]))
 		}

@@ -50,7 +50,7 @@ func plugins(ctx context.Context, root string, args []string, out io.Writer) err
 			name = args[2]
 		}
 
-		name, err := skills.InstallPlugin(ctx, dir, args[1], name, false)
+		name, err := skills.InstallPlugin(ctx, dir, args[1], name, false, mcp.StagePlugin)
 		if err != nil {
 			return err
 		}
@@ -69,7 +69,7 @@ func plugins(ctx context.Context, root string, args []string, out io.Writer) err
 
 		for _, name := range names {
 			if args[0] == "update" {
-				if _, err := skills.InstallPlugin(ctx, dir, "", name, true); err != nil {
+				if _, err := skills.InstallPlugin(ctx, dir, "", name, true, mcp.StagePlugin); err != nil {
 					return err
 				}
 			}
@@ -232,13 +232,13 @@ func listTools(ctx context.Context, servers mcp.Servers, name string, out io.Wri
 	hub := mcp.New(servers)
 	defer hub.Close()
 
-	tools, err := hub.List(ctx, name)
+	tools, err := hub.Names(ctx, name)
 	if err != nil {
 		return err
 	}
 
 	for _, tool := range tools {
-		fmt.Fprintln(out, strings.Map(clean, tool.Name))
+		fmt.Fprintln(out, strings.Map(clean, tool))
 	}
 
 	return nil

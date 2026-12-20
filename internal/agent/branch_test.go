@@ -15,7 +15,6 @@
 package agent
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,20 +33,22 @@ func TestBranchHistoryAndUsage(t *testing.T) {
 
 	m := Model{ID: "a", URL: "https://example.test"}
 
-	a, err := s.Start(m, "main", io.Discard, "")
+	a, err := s.Start(m, "main", nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	a.SetEffort("high")
+	if err := a.SetEffort("high"); err != nil {
+		t.Fatal(err)
+	}
 
 	cached := 80
 	rate := 0.5
 	a.model.Prices = &Prices{Input: 1, Output: 2, Cached: &rate}
-	a.record(message{promptTokens: 100, completionTokens: 20, measured: true, cached: &cached})
+	a.record(completion{promptTokens: 100, completionTokens: 20, measured: true, cached: &cached})
 
-	s.Messages = append(s.Messages, message{Role: "user", Content: "before"}, message{Role: "assistant", Content: "answer", promptTokens: 100})
-	if err := s.save(); err != nil {
+	s.Messages = append(s.Messages, message{Role: "user", Content: "before"}, message{Role: "assistant", Content: "answer"})
+	if err := s.saveTurn(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -113,13 +114,13 @@ func TestEditAndReference(t *testing.T) {
 
 	m := Model{ID: "a", URL: "https://example.test"}
 
-	a, err := s.Start(m, "main", io.Discard, "private skill")
+	a, err := s.Start(m, "main", nil, "private skill")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	s.Messages = append(s.Messages, message{Role: "user", Content: "before"}, message{Role: "assistant", Content: "answer"}, message{Role: "user", Content: "old"}, message{Role: "assistant", Content: "last"})
-	if err := s.save(); err != nil {
+	if err := s.saveTurn(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -160,5 +161,144 @@ func TestEditAndReference(t *testing.T) {
 
 	if _, err := other.Reference("chat-../secret"); err == nil {
 		t.Fatal("invalid id")
+	}
+}
+
+func TestSwitchModelBeforeResume(t *testing.T) {
+	home := t.TempDir()
+	t.Chdir(home)
+
+	s, err := OpenSession(home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	m := Model{ID: "a", URL: "https://example.test"}
+
+	a, err := s.Start(m, "first", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s.Messages = append(s.Messages, message{Role: "user", Content: "prompt"}, message{Role: "assistant", Content: "done"})
+
+	if err := a.SetEffort("high"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = s.saveTurn(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = a.SwitchModel("first", m); err != nil || s.Effort == nil {
+		t.Fatal("reselect reset effort", err)
+	}
+
+	m.ID = "b"
+	if err = a.SwitchModel("second", m); err != nil {
+		t.Fatal(err)
+	}
+
+	s.Close()
+
+	reopened, err := OpenSession(home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+
+	if reopened.Alias != "second" || reopened.ModelID != "b" || len(reopened.Messages) != 3 {
+		t.Fatal("model selection not persisted")
+	}
+}
+
+func TestDirectorySessions(t *testing.T) {
+	home := t.TempDir()
+	root := t.TempDir()
+	first := filepath.Join(root, "one", "project")
+	second := filepath.Join(root, "two", "project")
+	child := filepath.Join(first, "sub")
+
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(first, link); err != nil {
+		t.Fatal(err)
+	}
+
+	model := Model{ID: "test", URL: "https://example.test"}
+	save := func(dir, text string) string {
+		t.Helper()
+
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		t.Chdir(dir)
+
+		s, err := OpenSession(home, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+
+		if _, err = s.Start(model, "test", nil, ""); err != nil {
+			t.Fatal(err)
+		}
+
+		s.Messages = append(s.Messages, message{Role: "user", Content: text}, message{Role: "assistant", Content: "answer"})
+		if err = s.saveTurn(); err != nil {
+			t.Fatal(err)
+		}
+
+		return s.ID()
+	}
+	id := save(first, "first")
+	save(first, "later")
+	other := save(second, "other")
+	nested := save(child, "nested")
+
+	t.Chdir(link)
+
+	base, err := OpenSession(home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if list, err := base.List(); err != nil || len(list) != 2 {
+		t.Fatal("wrong project list", err, len(list))
+	}
+
+	if _, err = OpenSessionID(home, other); err == nil {
+		t.Fatal("cross-project session")
+	}
+
+	chosen, err := base.OpenSaved(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = chosen.Start(model, "test", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = chosen.Reference(nested); err == nil {
+		t.Fatal("cross-project reference")
+	}
+
+	chosen.Close()
+
+	for dir, want := range map[string]string{first: id, link: id, second: other, child: nested} {
+		t.Chdir(dir)
+
+		s, err := OpenSession(home, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if s.ID() != want {
+			t.Fatalf("%s: %s != %s", dir, s.ID(), want)
+		}
+
+		s.Close()
 	}
 }

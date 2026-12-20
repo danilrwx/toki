@@ -28,6 +28,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/term"
+
+	"github.com/danilrwx/toki/internal/agent"
 )
 
 func (p provider) loginLabel(name string) string {
@@ -127,7 +129,7 @@ func (cfg configFile) login(ctx context.Context, args []string, in *os.File, out
 	fmt.Fprintln(out, "Saved API key locally for", name)
 
 	if p.Discovery {
-		if _, err := p.listIDs(ctx, name, true, out); err != nil {
+		if _, err := p.listModels(ctx, name, true, out); err != nil {
 			fmt.Fprintln(out, "Catalog unavailable:", err)
 		}
 	}
@@ -204,6 +206,11 @@ func (c *chat) login(name, arg string) tea.Cmd {
 
 func (c *chat) credentialsChanged(change credentialsChanged) {
 	name := change.provider
+	if c.cfg.Models[c.session.Alias].Provider == name {
+		c.agent.ClearLimits()
+		c.codexLimits = agent.Limits{}
+		c.stopLimits()
+	}
 
 	p := c.cfg.Providers[name]
 	for alias, m := range c.cfg.Models {
@@ -221,10 +228,10 @@ func (c *chat) credentialsChanged(change credentialsChanged) {
 
 	for _, m := range c.cfg.Models {
 		if m.Provider == name && m.ID != "YOUR_MODEL_ID" {
-			if !c.session.HasTurns() && c.instructions == "" && c.editor.Value() == "" {
+			if !c.session.HasTurns() && len(c.startupSkills) == 0 && c.editor.Value() == "" {
 				c.setInput("/model " + name + "/")
 			} else {
-				c.add("Ctrl+P · choose a model in an empty chat")
+				c.add("Ctrl+P · switching providers starts a new chat")
 			}
 
 			return

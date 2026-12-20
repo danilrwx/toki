@@ -108,7 +108,7 @@ func TestResponses(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		a, err := s.Start(m, "openai-api/test", io.Discard, "")
+		a, err := s.Start(m, "openai-api/test", nil, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +132,7 @@ func TestResponses(t *testing.T) {
 	}
 
 	for _, raw := range []string{`data: {"type":"response.failed"}`, `data: {"type":"response.function_call_arguments.done"}`, `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"function_call"}]}}`} {
-		if _, err := parseResponses(strings.NewReader(raw), false); err == nil {
+		if _, err := new(Limits).parseResponses(strings.NewReader(raw), false); err == nil {
 			t.Fatal("incomplete or unexpected call")
 		}
 	}

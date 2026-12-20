@@ -15,6 +15,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -51,20 +52,36 @@ func (p provider) cachePath(name string) (string, error) {
 	return filepath.Join(root, "toki", "models", fmt.Sprintf("%x.json", sha256.Sum256([]byte(scope)))), nil
 }
 
-func cachedIDs(path string) ([]string, bool) {
+// Keep only the public model ID and explicit window metadata, never the
+// provider's full catalog response. Old ID-only caches stay readable.
+type modelCatalog struct {
+	IDs     []string       `json:"ids"`
+	Windows map[string]int `json:"windows,omitempty"`
+}
+
+func cachedCatalog(path string) (*modelCatalog, bool) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > catalogLimit {
 		return nil, false
 	}
 
 	data, err := os.ReadFile(path)
-
-	var ids []string
-	if err != nil || json.Unmarshal(data, &ids) != nil {
+	if err != nil {
 		return nil, false
 	}
 
-	for _, id := range ids {
+	var catalog modelCatalog
+	if bytes.HasPrefix(bytes.TrimSpace(data), []byte("[")) {
+		err = json.Unmarshal(data, &catalog.IDs)
+	} else {
+		err = json.Unmarshal(data, &catalog)
+	}
+
+	if err != nil || catalog.IDs == nil {
+		return nil, false
+	}
+
+	for _, id := range catalog.IDs {
 		if !validModelID(id) {
 			return nil, false
 		}
@@ -72,10 +89,10 @@ func cachedIDs(path string) ([]string, bool) {
 
 	age := time.Since(info.ModTime())
 
-	return ids, age >= 0 && age < catalogTTL
+	return &catalog, age >= 0 && age < catalogTTL
 }
 
-func saveIDs(path string, ids []string) error {
+func saveCatalog(path string, catalog *modelCatalog) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -88,7 +105,12 @@ func saveIDs(path string, ids []string) error {
 
 	defer func() { _ = os.Remove(f.Name()) }()
 
-	if err := errors.Join(json.NewEncoder(f).Encode(ids), f.Close()); err != nil {
+	var data any = catalog
+	if len(catalog.Windows) == 0 {
+		data = catalog.IDs
+	}
+
+	if err := errors.Join(json.NewEncoder(f).Encode(data), f.Close()); err != nil {
 		return err
 	}
 
@@ -100,7 +122,7 @@ var (
 	errTemporary = errors.New("catalog temporarily unavailable")
 )
 
-func (p provider) fetchIDs(ctx context.Context, name string) ([]string, error) {
+func (p provider) fetchCatalog(ctx context.Context, name string) (*modelCatalog, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.BaseURL+"/models", nil)
 	if err != nil {
 		return nil, err
@@ -146,24 +168,37 @@ func (p provider) fetchIDs(ctx context.Context, name string) ([]string, error) {
 	}
 
 	var list struct {
-		Data []struct{ ID string } `json:"data"`
+		Data []struct {
+			ID     string
+			Window json.RawMessage `json:"context_window"`
+			Length json.RawMessage `json:"context_length"`
+		} `json:"data"`
 	}
 	if len(data) > catalogLimit || json.Unmarshal(data, &list) != nil || list.Data == nil {
 		return nil, errors.New("invalid or oversized model catalog")
 	}
 
 	ids := make([]string, 0, len(list.Data))
+	windows := make(map[string]int)
+
 	for _, item := range list.Data {
 		if !validModelID(item.ID) {
 			return nil, errors.New("invalid catalog model ID")
 		}
 
 		ids = append(ids, item.ID)
+		for _, raw := range []json.RawMessage{item.Window, item.Length} {
+			var n int
+			if len(raw) > 0 && json.Unmarshal(raw, &n) == nil && n > 0 {
+				windows[item.ID] = n
+				break
+			}
+		}
 	}
 
 	slices.Sort(ids)
 
-	return slices.Compact(ids), nil
+	return &modelCatalog{IDs: slices.Compact(ids), Windows: windows}, nil
 }
 
 func (cfg configFile) loadCatalogs() {
@@ -172,22 +207,41 @@ func (cfg configFile) loadCatalogs() {
 			continue
 		}
 
-		cfg.addIDs(name, p.starters)
+		cfg.addCatalog(name, &modelCatalog{IDs: p.starters})
 
 		if p.Discovery {
 			path, err := p.cachePath(name)
 			if err == nil {
-				ids, _ := cachedIDs(path)
-				cfg.addIDs(name, ids)
+				catalog, fresh := cachedCatalog(path)
+				if catalog != nil {
+					if !fresh {
+						catalog.Windows = nil
+					}
+
+					cfg.addCatalog(name, catalog)
+				}
 			}
 		}
 	}
 }
 
-func (cfg configFile) addIDs(name string, ids []string) {
-	for _, id := range ids {
+func (cfg configFile) addCatalog(name string, catalog *modelCatalog) {
+	p := cfg.Providers[name]
+	for _, id := range catalog.IDs {
 		ref := name + "/" + id
-		cfg.Models[ref] = cfg.Providers[name].model(name, id)
+
+		m := p.model(name, id)
+		if n := catalog.Windows[id]; n > 0 && m.ContextWindow == 0 {
+			m.ContextWindow = n
+		}
+
+		cfg.Models[ref] = m
+	}
+
+	for alias, ref := range cfg.Aliases {
+		if m, ok := cfg.Models[ref]; ok && m.Provider == name {
+			cfg.Models[alias] = m
+		}
 	}
 }
 
@@ -235,14 +289,14 @@ func (cfg configFile) catalog(ctx context.Context, args []string, out, log io.Wr
 		}
 
 		if !refresh && (!p.Discovery || len(p.starters) > 0 && p.status(name) == "") {
-			cfg.addIDs(name, p.starters)
+			cfg.addCatalog(name, &modelCatalog{IDs: p.starters})
 		} else if p.Discovery {
-			ids, err := p.listIDs(ctx, name, refresh, log)
+			catalog, err := p.listModels(ctx, name, refresh, log)
 			if err != nil {
 				return err
 			}
 
-			cfg.addIDs(name, ids)
+			cfg.addCatalog(name, catalog)
 		}
 	}
 
@@ -267,26 +321,26 @@ func (cfg configFile) catalog(ctx context.Context, args []string, out, log io.Wr
 	return nil
 }
 
-func (p provider) listIDs(ctx context.Context, name string, refresh bool, log io.Writer) ([]string, error) {
+func (p provider) listModels(ctx context.Context, name string, refresh bool, log io.Writer) (*modelCatalog, error) {
 	path, err := p.cachePath(name)
 	if err != nil {
 		return nil, err
 	}
 
-	ids, fresh := cachedIDs(path)
+	cached, fresh := cachedCatalog(path)
 	if fresh && !refresh {
-		return ids, nil
+		return cached, nil
 	}
 
-	updated, err := p.fetchIDs(ctx, name)
+	updated, err := p.fetchCatalog(ctx, name)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 
-		if errors.Is(err, errTemporary) && ids != nil {
+		if errors.Is(err, errTemporary) && cached != nil {
 			fmt.Fprintln(log, "warning: using cached model IDs:", err)
-			return ids, nil
+			return cached, nil
 		}
 
 		if errors.Is(err, errDenied) {
@@ -296,7 +350,7 @@ func (p provider) listIDs(ctx context.Context, name string, refresh bool, log io
 		return nil, err
 	}
 
-	if err := saveIDs(path, updated); err != nil {
+	if err := saveCatalog(path, updated); err != nil {
 		fmt.Fprintln(log, "warning: cannot save model catalog:", err)
 	}
 

@@ -22,6 +22,41 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+func (c *chat) contextWindow() (int, string) {
+	m := c.cfg.Models[c.session.Alias]
+	if m.ContextWindow > 0 {
+		if m.Provider != "" && c.cfg.Providers[m.Provider].Models[m.ID].ContextWindow == 0 {
+			return m.ContextWindow, "catalog"
+		}
+
+		return m.ContextWindow, "config"
+	}
+
+	return referenceWindow(m)
+}
+
+func (c *chat) contextLabel() string {
+	used, estimated := c.agent.ContextSize()
+
+	limit, _ := c.contextWindow()
+	if limit <= 0 {
+		if used == 0 {
+			return "—"
+		}
+
+		return tokenCount(used) + " tok"
+	}
+
+	approx := ""
+	if estimated || c.cfg.Models[c.session.Alias].ContextWindow == 0 {
+		approx = "~"
+	}
+
+	pct := 100 * float64(used) / float64(limit)
+
+	return fmt.Sprintf("%s%.1f%%/%s", approx, pct, tokenCount(limit))
+}
+
 func (c *chat) status() string {
 	if c.session.Alias == "" {
 		return "Select a model · Ctrl+P · /login"
@@ -31,27 +66,42 @@ func (c *chat) status() string {
 
 	effort := c.currentEffort()
 
-	usage := "—"
+	usage := c.contextLabel()
 
-	n := c.startPrompt
-	if c.cancel == nil {
-		n = c.session.PromptTokens
+	name := m.ID
+	if m.Provider != "" {
+		name = m.Provider + "/" + m.ID
 	}
 
-	if n > 0 {
-		usage = tokenCount(n)
-		if m.ContextWindow > 0 {
-			usage = fmt.Sprintf("%.1f%%", 100*float64(n)/float64(m.ContextWindow))
+	suffix := " · ctx " + usage
+	status := name + " · reasoning " + effort + suffix
+	compact := c.session.Alias + " · " + effort + suffix
+
+	if limits := c.limitLabel(time.Now()); limits != "" {
+		for _, left := range []string{status, compact, name + suffix, "ctx " + usage} {
+			gap := c.width - ansi.StringWidth(left) - ansi.StringWidth(limits)
+			if gap >= 2 {
+				return strings.Map(clean, left) + strings.Repeat(" ", gap) + limits
+			}
 		}
 	}
 
-	status := m.ID + " · reasoning " + effort + " · ctx " + usage
 	if ansi.StringWidth(status) > c.width {
-		status = c.session.Alias + " · " + effort + " · " + usage
+		status = compact
+	}
+
+	if ansi.StringWidth(status) > c.width {
+		status = ansi.Truncate(c.session.Alias, max(1, c.width-ansi.StringWidth(suffix)), "…") + suffix
 	}
 
 	return strings.Map(clean, status)
 }
+
+func (c *chat) modelMenu() bool {
+	return c.picker == "" && c.editIndex == 0 && strings.HasPrefix(c.editor.Value(), "/model ")
+}
+
+func (c *chat) menuStart(n int) int { return min(max(0, c.selected-n/2), len(c.menu)-n) }
 
 func (c *chat) View() string {
 	if c.drag != nil {
@@ -69,12 +119,12 @@ func (c *chat) View() string {
 
 	var rows []string
 
-	if len(c.visibleThread()) > 0 {
+	if height := c.visibleRows(); height > 0 {
 		v := c.view
-		v.Height = min(v.Height, v.TotalLineCount())
+		v.Height = height
 
 		hint := ""
-		if !v.AtBottom() {
+		if !c.view.AtBottom() {
 			hint = dim.Render(ansi.Truncate("↓ Ctrl+End · latest", c.width, "…"))
 		}
 
@@ -82,9 +132,13 @@ func (c *chat) View() string {
 	}
 
 	if n := c.visible(); n > 0 {
-		start := min(max(0, c.selected-n/2), len(c.menu)-n)
+		start := c.menuStart(n)
 		for i, item := range c.menu[start : start+n] {
 			label := strings.Map(clean, item.value)
+			if c.modelMenu() {
+				label = strings.TrimPrefix(label, "/model ")
+			}
+
 			if strings.HasPrefix(label, settingsPrefix) {
 				key, option, sub := strings.Cut(strings.TrimPrefix(label, settingsPrefix), " ")
 
@@ -117,7 +171,7 @@ func (c *chat) View() string {
 
 			var text string
 			if i < len(c.pending) {
-				text = c.pending[i]
+				text = imageLabel(len(c.pending[i].Images)) + c.pending[i].Text
 			} else {
 				label = "Queued: "
 				queued := c.queue[i-len(c.pending)]
@@ -142,9 +196,10 @@ func (c *chat) View() string {
 	if c.cancel != nil {
 		working := "• Working (" + time.Since(c.started).Truncate(time.Second).String() + ")" + tokenStats(c.live)
 
-		if c.refreshing {
+		switch c.operation {
+		case refreshingCache:
 			working = "• Cache refresh · Esc cancel"
-		} else if c.generating {
+		case generatingBrief:
 			working = "• Handoff · Esc cancel"
 		}
 
@@ -157,6 +212,8 @@ func (c *chat) View() string {
 		default:
 			rows = append(rows, label, "")
 		}
+	} else if c.modelMenu() && len(c.menu) > 0 {
+		spacer = dim.Render(ansi.Truncate("↑↓ select · Enter or click to switch · Esc cancel", c.width, "…"))
 	} else if strings.HasPrefix(c.editor.Value(), settingsPrefix) {
 		spacer = dim.Render(ansi.Truncate("Settings · ↑↓ select · Enter apply · Esc back · no YAML writes", c.width, "…"))
 	} else if c.picker != "" {

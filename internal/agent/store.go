@@ -23,6 +23,49 @@ import (
 	"strings"
 )
 
+// A durable commit is independent of which chat the user selected.
+// A failed metadata write leaves the old journal offset authoritative.
+type sessionStore interface {
+	commit(*Session) error
+	activate(*Session) error
+}
+
+type fileStore struct{}
+
+func (s *Session) save() error {
+	if s.store != nil {
+		return s.store.commit(s)
+	}
+
+	return fileStore{}.commit(s)
+}
+
+func (s *Session) activate() error {
+	if s.store != nil {
+		return s.store.activate(s)
+	}
+
+	if s.dir == "" {
+		return nil
+	}
+
+	return fileStore{}.activate(s)
+}
+
+// Only the first durable record of a new chat needs to publish its ID.
+func (s *Session) saveTurn() error {
+	first := s.stored == 0 && !s.Saved()
+	if err := s.save(); err != nil {
+		return err
+	}
+
+	if first {
+		return s.activate()
+	}
+
+	return nil
+}
+
 func (s *Session) HasTurns() bool { return len(s.Messages) > 1 }
 
 // session.json is the commit pointer. Ignore any uncommitted tail left by a
@@ -142,9 +185,15 @@ func (s *Session) interrupt() {
 
 func (s *Session) checkpoint(active string) error {
 	s.Running = true
-	s.Active = active
 
-	return s.save()
+	s.Active = active
+	if err := s.saveTurn(); err != nil {
+		// Execution never started if its intent could not be committed.
+		s.Active = ""
+		return err
+	}
+
+	return nil
 }
 
 func promptTitle(text string) string {
@@ -171,7 +220,7 @@ func (s *Session) readTitle() error {
 	})
 }
 
-func (s *Session) save() error {
+func (fileStore) commit(s *Session) error {
 	if s.dir == "" {
 		return nil
 	}
@@ -213,7 +262,11 @@ func (s *Session) save() error {
 	s.Offset = meta.Offset
 	s.stored = len(s.Messages)
 
-	return writePrivate(filepath.Dir(s.dir), "latest", []byte(s.ID()))
+	return nil
+}
+
+func (fileStore) activate(s *Session) error {
+	return writePrivate(s.root, "latest", []byte(s.ID()))
 }
 
 func (s *Session) appendJournal() (int64, error) {

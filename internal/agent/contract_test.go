@@ -1,0 +1,459 @@
+// Copyright 2026 Daniil Antoshin
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/danilrwx/toki/internal/mcp"
+)
+
+type modelFunc func(context.Context, modelRequest) (completion, error)
+
+func (f modelFunc) Complete(ctx context.Context, r modelRequest) (completion, error) {
+	return f(ctx, r)
+}
+
+type shellFunc func(context.Context, string, []string) (shellOutput, error)
+
+func (f shellFunc) Run(ctx context.Context, cmd string, env []string) (shellOutput, error) {
+	return f(ctx, cmd, env)
+}
+
+type stubTools struct{ closed, called bool }
+
+func (s *stubTools) Definitions() []mcp.Definition { return []mcp.Definition{{Name: "lookup"}} }
+func (s *stubTools) Known(name string) bool        { return name == "lookup" }
+func (s *stubTools) Close()                        { s.closed = true }
+func (s *stubTools) Call(_ context.Context, name, args string) (string, error) {
+	s.called = true
+	return name + args, nil
+}
+
+func invocationFor(id, name, args string) call {
+	c := call{ID: id, Type: "function"}
+	c.Function.Name = name
+	c.Function.Arguments = args
+
+	return c
+}
+
+func TestLoopWithoutProcesses(t *testing.T) {
+	t.Parallel()
+
+	a := New(Model{ID: "fixture"}, nil, "")
+	tools := &stubTools{}
+	a.remote = tools
+	a.shell = shellFunc(func(_ context.Context, cmd string, _ []string) (shellOutput, error) {
+		if cmd != "test" {
+			t.Fatal(cmd)
+		}
+
+		return shellOutput{Text: "failed", ExitCode: 2}, nil
+	})
+
+	var events []ToolEvent
+
+	a.emit = func(e ToolEvent) { events = append(events, e) }
+	a.backend = modelFunc(func(_ context.Context, r modelRequest) (completion, error) {
+		if r.mode != withTools || len(r.tools) != 1 || r.tools[0].Name != "lookup" {
+			t.Fatal("wrong request")
+		}
+
+		result := completion{message: message{Role: "assistant"}, promptTokens: 100, completionTokens: 5, measured: true}
+
+		switch len(r.history) {
+		case 2:
+			result.Calls = []call{invocationFor("a", "bash", `{"command":"test"}`), invocationFor("b", "lookup", `{}`)}
+		case 5:
+			if r.history[3].Content != "exit 2\nfailed" || r.history[3].BashOK || r.history[4].Content != "lookup{}" {
+				t.Fatal("unexpected tool output")
+			}
+
+			result.Content = "done"
+		default:
+			t.Fatal("unexpected request")
+		}
+
+		return result, nil
+	})
+
+	answer, err := a.Turn(t.Context(), "task")
+	if err != nil || answer != "done" || !tools.closed || !tools.called || len(events) != 2 || events[0].Command != "test" || events[1].Name != "lookup" || a.Usage().Input != 200 {
+		t.Fatal(err, answer, events)
+	}
+}
+
+func TestRejectedResponseAccounting(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, wire string
+		stream     bool
+	}{
+		{"length", `{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"partial"}}],"usage":{"prompt_tokens":4000,"completion_tokens":200}}`, false},
+		{"empty", `{"choices":[],"usage":{"prompt_tokens":4000,"completion_tokens":200}}`, false},
+		{"incomplete", `data: {"type":"response.incomplete","response":{"status":"incomplete","usage":{"input_tokens":4000,"output_tokens":200}}}`, true},
+		{"failed", `data: {"type":"response.failed","response":{"status":"failed","usage":{"input_tokens":4000,"output_tokens":200}}}`, true},
+		{"invalid batch", `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"function_call","name":"bash","arguments":"{}"},{"type":"unexpected"}],"usage":{"input_tokens":4000,"output_tokens":200}}}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := New(Model{}, nil, "")
+			a.emit = func(ToolEvent) { t.Fatal("rejected call executed") }
+
+			a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) {
+				if tc.stream {
+					return new(Limits).parseResponses(strings.NewReader(tc.wire), true)
+				}
+
+				return parseChat([]byte(tc.wire), true)
+			})
+			if _, err := a.Turn(t.Context(), "test"); err == nil {
+				t.Fatal("accepted bad reply")
+			}
+
+			u := a.Usage()
+			if !u.Complete || u.Input != 4000 || u.Output != 200 || u.Requests != 1 || a.session.Total != u {
+				t.Fatal(u)
+			}
+		})
+	}
+}
+
+func persistedAgent(t *testing.T, home string) *Agent {
+	t.Helper()
+
+	s, err := OpenSessionAt(home, home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(s.Close)
+
+	a, err := s.Start(Model{ID: "test", ChatGPT: true, Responses: true, URL: "https://api.openai.com/v1/responses"}, "test", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) {
+		return completion{message: message{Role: "assistant", Content: "answer"}, promptTokens: 8000, completionTokens: 12, measured: true, cached: new(7800)}, nil
+	})
+	if _, err = a.Turn(t.Context(), "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	return a
+}
+
+func TestRefreshDoesNotSelectSession(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	a := persistedAgent(t, home)
+	b := persistedAgent(t, home)
+
+	now := a.session.Cache.At.Add(4 * time.Minute)
+
+	a.now = func() time.Time { return now }
+	if _, err := a.RefreshCache(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.SetEffort("high"); err != nil {
+		t.Fatal(err)
+	}
+
+	b.session.Close()
+
+	resumed, err := OpenSessionAt(home, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resumed.Close()
+
+	if resumed.ID() != b.session.ID() {
+		t.Fatal("inactive session took latest")
+	}
+
+	a.session.Close()
+
+	previous, err := resumed.OpenSaved(a.session.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer previous.Close()
+
+	if previous.Effort == nil || *previous.Effort != "high" || previous.Refreshes.Requests != 1 {
+		t.Fatal("missing committed metadata")
+	}
+}
+
+type failingStore struct{ fileStore }
+
+func (failingStore) commit(*Session) error { return errors.New("commit failed") }
+func TestMetadataCommitBoundary(t *testing.T) {
+	t.Parallel()
+	a := persistedAgent(t, t.TempDir())
+	s := a.session
+	s.store = failingStore{}
+	m := a.config()
+
+	m.ID = "new"
+	if a.SwitchModel("new", m) == nil || a.SetEffort("high") == nil || s.Alias != "test" || s.Effort != nil || a.model.ID != "test" {
+		t.Fatal("failed commit escaped")
+	}
+
+	s.store = nil
+	// A broken selection pointer cannot turn a committed settings change into an error.
+	latest := filepath.Join(s.root, "latest")
+	if err := os.Remove(latest); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Mkdir(latest, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.SwitchModel("new", m); err != nil {
+		t.Fatal(err)
+	}
+
+	disk := Session{dir: s.dir}
+	if err := disk.load(); err != nil || disk.Alias != s.Alias || s.Alias != "new" {
+		t.Fatal(err, disk.Alias, s.Alias)
+	}
+}
+
+func TestRecoveryBetweenTools(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	a := persistedAgent(t, home)
+	s := a.session
+
+	batch := message{Role: "assistant"}
+	for i := range 3 {
+		batch.Calls = append(batch.Calls, invocationFor(fmt.Sprint(i), "bash", `{"command":"test"}`))
+	}
+
+	s.Messages = append(s.Messages, batch, message{Role: "tool", CallID: "0", Content: "exit 0\nok"})
+	if err := s.checkpoint("1"); err != nil {
+		t.Fatal(err)
+	}
+
+	s.Close()
+
+	recovered, err := OpenSessionAt(home, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer recovered.Close()
+
+	tail := recovered.Messages[len(recovered.Messages)-3:]
+	if tail[0].CallID != "1" || !strings.Contains(tail[0].Content, "unknown") || tail[1].CallID != "2" || !strings.Contains(tail[1].Content, "Skipped") || tail[2].Role != "assistant" {
+		t.Fatal("wrong interrupted batch")
+	}
+}
+
+func FuzzToolAndResponseBoundaries(f *testing.F) {
+	f.Add(`{"command":"echo ok"}`)
+	f.Add(strings.Repeat("identical line\n", 80))
+	f.Add(`data: {"type":"response.completed","response":{"status":"incomplete"}}`)
+	f.Add(`{"choices":[{"finish_reason":"length"}]}`)
+	f.Fuzz(func(t *testing.T, raw string) {
+		if len(raw) > 65536 {
+			return
+		}
+
+		if cmd, err := parseBash(raw); err == nil && (strings.TrimSpace(cmd) == "" || strings.ContainsRune(cmd, 0)) {
+			t.Fatal("invalid command accepted")
+		}
+
+		chat, e1 := parseChat([]byte(raw), true)
+
+		stream, e2 := new(Limits).parseResponses(strings.NewReader(raw), true)
+		if e1 != nil && len(chat.Calls) > 0 || e2 != nil && len(stream.Calls) > 0 {
+			t.Fatal("rejected response exposed executable calls")
+		}
+
+		for _, cmd := range []string{"cat log", "go test ./...", "kubectl get pods"} {
+			if preview := compact(cmd, raw); len(preview) > len(raw) {
+				t.Fatal("preview grew")
+			}
+		}
+
+		if compact("cat log # raw", raw) != raw {
+			t.Fatal("raw output modified")
+		}
+	})
+}
+
+func TestCheckpointFailureSkipsCommand(t *testing.T) {
+	t.Parallel()
+
+	a := New(Model{}, func(ToolEvent) { t.Fatal("tool started without checkpoint") }, "")
+	a.session.store = failingStore{}
+
+	a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) {
+		return completion{message: message{Role: "assistant", Calls: []call{invocationFor("a", "bash", `{"command":"false"}`)}}}, nil
+	})
+	if _, err := a.Turn(t.Context(), "task"); err == nil {
+		t.Fatal("missing error")
+	}
+
+	m := a.session.Messages
+	if len(m) != 5 || !strings.Contains(m[3].Content, "Skipped:") {
+		t.Fatal("command reported as executed")
+	}
+}
+
+func TestJournalRetryAfterUncommittedTail(t *testing.T) {
+	t.Parallel()
+	a := persistedAgent(t, t.TempDir())
+	s := a.session
+	// Simulate process loss between journal sync and metadata rename.
+	s.Messages = append(s.Messages, message{Role: "user", Content: "uncommitted"})
+	if _, err := s.appendJournal(); err != nil {
+		t.Fatal(err)
+	}
+
+	snapshot := Session{dir: s.dir}
+	if err := snapshot.load(); err != nil || len(snapshot.Messages) != 3 {
+		t.Fatal("uncommitted tail visible", err)
+	}
+
+	s.Messages[3].Content = "replacement"
+
+	s.Messages = append(s.Messages, message{Role: "assistant", Content: "done"})
+	if err := s.save(); err != nil {
+		t.Fatal(err)
+	}
+
+	snapshot = Session{dir: s.dir}
+	if err := snapshot.load(); err != nil || len(snapshot.Messages) != 5 || snapshot.Messages[3].Content != "replacement" {
+		t.Fatal("retry failed", err)
+	}
+}
+
+func TestProjectPathsAreExplicit(t *testing.T) {
+	t.Parallel()
+	home, dir := t.TempDir(), t.TempDir()
+
+	s, err := OpenSessionAt(home, dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	a, err := s.Start(Model{ID: "fixture"}, "test", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "marker"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(home, "own-home"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := a.bash(t.Context(), `test -f marker && test -f "$HOME/own-home"`)
+	if err != nil || !out.success() {
+		t.Fatal("wrong workspace", err)
+	}
+}
+
+type fixtureToken struct{}
+
+func (fixtureToken) Token(context.Context) (string, error) { return "fixture", nil }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+// Both protocols must bill the same work, including a rejected request. No
+// real HTTP server, credential files, environment overrides or Bash here.
+func TestProtocolContract(t *testing.T) {
+	for _, responses := range []bool{false, true} {
+		t.Run(map[bool]string{true: "responses", false: "chat"}[responses], func(t *testing.T) {
+			t.Parallel()
+
+			model := Model{ID: "fixture", URL: "https://fixture.invalid", Responses: responses}
+			a := New(model, nil, "")
+			wire := newHTTPModel(model.provider(), "")
+			a.backend = wire
+			wire.auth = fixtureToken{}
+			calls := 0
+			wire.client.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				calls++
+
+				if req.Header.Get("Authorization") != "Bearer fixture" {
+					t.Fatal("wrong token source")
+				}
+
+				raw, err := io.ReadAll(req.Body)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if !strings.Contains(string(raw), "data:image/png;base64,QQ==") {
+					t.Fatal("image not forwarded")
+				}
+
+				code := http.StatusOK
+				usage := `"usage":{"prompt_tokens":200,"completion_tokens":10,"prompt_tokens_details":{"cached_tokens":150}}`
+				payload := `"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"finished"}}]`
+
+				if responses {
+					usage = `"usage":{"input_tokens":200,"output_tokens":10,"input_tokens_details":{"cached_tokens":150}}`
+					payload = `"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"finished"}]}]`
+				}
+
+				data := "{" + payload + "," + usage + "}"
+				if responses {
+					data = `data: {"type":"response.completed","response":` + data + "}\n\n"
+				}
+
+				if calls == 2 {
+					code = http.StatusBadRequest
+					data = `{"error":{"message":"not for display"},` + usage + "}"
+				}
+
+				return &http.Response{StatusCode: code, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(data))}, nil
+			})
+
+			if text, err := a.TurnWithSteering(t.Context(), Input{Text: "question", Images: []string{"data:image/png;base64,QQ=="}}, nil); err != nil || text != "finished" {
+				t.Fatal(err, text)
+			}
+
+			if _, err := a.Turn(t.Context(), "follow-up"); err == nil || strings.Contains(err.Error(), "not for display") {
+				t.Fatal("missing or unsafe error")
+			}
+
+			stats := a.Stats()
+			if stats.Total.Input != 400 || stats.Total.Output != 20 || stats.Total.Cached != 300 || stats.Total.Requests != 2 || stats.Last.Input != 200 {
+				t.Fatal(stats)
+			}
+		})
+	}
+}

@@ -15,7 +15,6 @@
 package agent
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,13 +22,13 @@ import (
 )
 
 func TestPreviewRecovery(t *testing.T) {
-	a := New(Model{}, io.Discard, "")
+	a := New(Model{}, nil, "")
 	a.outputDir = t.TempDir()
 
 	const cmd = `printf 'ok repeated line\n%.0s' {1..500}; echo 'ERROR: 514'; printf 'ok repeated line\n%.0s' {1..500}`
 
 	got, err := a.bash(t.Context(), cmd)
-	if err != nil || strings.Count(got, "[498 identical lines omitted]") != 2 || !strings.Contains(got, "ERROR: 514") {
+	if err != nil || strings.Count(got.String(), "[498 identical lines omitted]") != 2 || !strings.Contains(got.String(), "ERROR: 514") {
 		t.Fatal(err, got)
 	}
 
@@ -46,25 +45,25 @@ func TestPreviewRecovery(t *testing.T) {
 		t.Fatal(err, info)
 	}
 
-	if !strings.Contains(got, "$TOKI_OUTPUT/"+name) {
+	if !strings.Contains(got.String(), "$TOKI_OUTPUT/"+name) {
 		t.Fatal(got)
 	}
 
 	result, err := a.bash(t.Context(), `cat "$TOKI_OUTPUT/`+name+`" # raw`)
 
 	run := strings.Repeat("ok repeated line\n", 500)
-	if err != nil || result != "exit 0\n"+run+"ERROR: 514\n"+run {
+	if err != nil || result.String() != "exit 0\n"+run+"ERROR: 514\n"+run {
 		t.Fatal("recovery failed", err)
 	}
 }
 
 func TestPreviewBypass(t *testing.T) {
-	a := New(Model{}, io.Discard, "")
+	a := New(Model{}, nil, "")
 	a.outputDir = t.TempDir()
 
 	for _, suffix := range []string{" # raw", "; exit 1"} {
 		got, err := a.bash(t.Context(), `printf 'repeated\n%.0s' {1..500}`+suffix)
-		if err != nil || strings.Count(got, "repeated\n") != 500 {
+		if err != nil || strings.Count(got.String(), "repeated\n") != 500 {
 			t.Fatal(err, got)
 		}
 	}

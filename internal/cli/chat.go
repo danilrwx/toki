@@ -31,6 +31,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/skills"
 )
 
 // Keep text on the terminal's default foreground and background. Only the
@@ -69,33 +70,31 @@ type inputState struct {
 	menu          []choice
 }
 type chat struct {
-	frame         int
-	welcomeUpdate string
-	stopUpdate    context.CancelFunc
-	refreshing    bool
+	readLimits func(context.Context) (agent.Limits, error)
+	runState
+	lastLimits     time.Time
+	checkingLimits *subscriptionResult
+	codexLimits    agent.Limits
+	frame          int
+	welcomeUpdate  string
+	stopUpdate     context.CancelFunc
 	transcript
 	inputState
-	startPrompt       int
-	queue             []agent.Input
-	generating        bool
-	warned            time.Time
-	instructions      string
-	sessions          []agent.Summary
-	pending           []string
-	log               io.Writer
-	ctx               context.Context
-	cfg               configFile
-	session           *agent.Session
-	agent             *agent.Agent
-	terminal          io.Writer
-	width, height     int
-	initial, skillDir string
-	cancel            context.CancelFunc
-	started           time.Time
-	live              agent.Usage
-	steer             agent.Steering
-	ranTool           bool
-	stopping          bool
+	queue         []agent.Input
+	warned        time.Time
+	startupSkills []string
+	sessions      []agent.Summary
+	pending       []agent.Input
+	emit          func(agent.ToolEvent)
+	ctx           context.Context
+	cfg           configFile
+	session       *agent.Session
+	agent         *agent.Agent
+	terminal      io.Writer
+	width, height int
+	initial       string
+	workspace     skills.Workspace
+	steer         agent.Steering
 }
 
 func tokenCount(n int) string {
@@ -137,20 +136,11 @@ type result struct {
 	answer  string
 	err     error
 }
-type (
-	tick     struct{}
-	toolLine string
-	toolLog  struct{ p *tea.Program }
-)
+type tick struct{}
 
-func (l toolLog) Write(data []byte) (int, error) {
-	l.p.Send(toolLine(strings.TrimSpace(string(data))))
-	return len(data), nil
-}
-
-func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg configFile, alias, instructions, input, skillDir string, onExit func(*agent.Session)) error {
+func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg configFile, alias, input string, workspace skills.Workspace, names []string, onExit func(*agent.Session)) error {
 	c := &chat{
-		terminal: out, ctx: ctx, cfg: cfg, instructions: instructions, session: s, initial: input, skillDir: skillDir,
+		terminal: out, ctx: ctx, cfg: cfg, session: s, initial: input, workspace: workspace,
 		inputState: inputState{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, width: 80, height: 24,
 	}
 	c.editor.ShowLineNumbers = false
@@ -164,11 +154,11 @@ func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg config
 	c.view.MouseWheelEnabled = true
 	p := tea.NewProgram(c, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithoutSignalHandler())
 
-	c.log = toolLog{p}
+	c.emit = func(event agent.ToolEvent) { p.Send(event) }
 
 	model := cfg.Models[alias]
 
-	a, err := s.Start(model, alias, c.log, instructions)
+	a, err := c.startAgent(s, model, alias, names)
 	if err != nil {
 		return err
 	}
@@ -181,6 +171,10 @@ func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg config
 	c.showHistory()
 
 	_, err = p.Run()
+
+	c.finish()
+
+	c.stopLimits()
 
 	if c.stopUpdate != nil {
 		c.stopUpdate()
@@ -197,25 +191,37 @@ func (c *chat) showHistory() {
 	}
 
 	c.thread = append(c.thread, entry{prefix: "·", text: "Resumed"})
-	for _, msg := range c.session.Messages {
-		switch msg.Role {
-		case "user":
-			c.history = append(c.history, msg.Content)
-			c.thread = append(c.thread, entry{prefix: inputPrompt, text: strings.Map(clean, imageLabel(len(msg.Images))+previewPrompt(msg.Content))})
-		case "assistant":
-			if msg.Content != "" {
-				c.thread = append(c.thread, entry{text: strings.Map(clean, msg.Content)})
-			}
-		case "tool":
-			if msg.Command != "" {
-				c.recordCommand("$ " + strconv.Quote(msg.Command))
-			}
+	for item := range c.session.Transcript {
+		switch item.Kind {
+		case agent.UserEntry:
+			c.history = append(c.history, item.Text)
+			c.thread = append(c.thread, entry{prefix: inputPrompt, text: strings.Map(clean, imageLabel(item.Images)+previewPrompt(item.Text))})
+		case agent.AnswerEntry:
+			c.thread = append(c.thread, entry{text: strings.Map(clean, item.Text)})
+		case agent.CommandEntry:
+			c.recordCommand("$ " + strconv.Quote(item.Text))
 		}
 	}
 
 	c.pos = len(c.history)
 	c.reflow()
 	c.view.GotoBottom()
+}
+
+func (c *chat) startAgent(s *agent.Session, model agent.Model, alias string, names []string) (*agent.Agent, error) {
+	instructions, err := c.workspace.Startup(names)
+	if err != nil {
+		return nil, err
+	}
+
+	a, err := s.Start(model, alias, c.emit, instructions)
+	if err != nil {
+		return nil, err
+	}
+
+	c.startupSkills = names
+
+	return a, nil
 }
 
 func (c *chat) resume(id string) error {
@@ -235,7 +241,7 @@ func (c *chat) resume(id string) error {
 		return err
 	}
 
-	a, err := next.Start(model, alias, c.log, "")
+	a, err := c.startAgent(next, model, alias, nil)
 	if err != nil {
 		next.Close()
 		return err
@@ -247,7 +253,7 @@ func (c *chat) resume(id string) error {
 }
 
 func (c *chat) Init() tea.Cmd {
-	focus := tea.Batch(c.editor.Focus(), checkIdle(), c.autoUpdate())
+	focus := tea.Batch(c.editor.Focus(), checkIdle(), c.autoUpdate(), c.pollLimits(time.Now(), 5*time.Minute))
 	c.warnIdle(time.Now())
 
 	if strings.HasPrefix(c.initial, "/") {
@@ -287,7 +293,8 @@ func (c *chat) queueHeight() int {
 
 func (c *chat) showDelivered() {
 	for n := c.steer.Len(); len(c.pending) > n; {
-		c.message(inputPrompt, previewPrompt(c.pending[0]))
+		c.message(inputPrompt, imageLabel(len(c.pending[0].Images))+previewPrompt(c.pending[0].Text))
+		c.pending[0] = agent.Input{}
 		c.pending = c.pending[1:]
 	}
 }
@@ -327,8 +334,14 @@ func (c *chat) layout() {
 	if c.view.Height != h {
 		bottom := c.view.AtBottom()
 
+		offset := c.view.YOffset
+
 		c.view.Height = h
-		c.view.SetYOffset(c.view.YOffset)
+		if c.cleared > 0 && !c.expanded {
+			c.reflow()
+		}
+
+		c.view.SetYOffset(offset)
 
 		if bottom {
 			c.view.GotoBottom()
@@ -356,28 +369,22 @@ func (c *chat) send(text string) tea.Cmd {
 	c.images = nil
 	c.message(inputPrompt, imageLabel(len(images))+previewPrompt(text))
 
-	return tea.Batch(pulse(), c.runTurn(text, images...))
+	return tea.Batch(pulse(), c.runTurn(agent.Input{Text: text, Images: images}))
 }
 
-func (c *chat) runTurn(text string, images ...string) tea.Cmd {
-	ctx, cancel := context.WithCancel(c.ctx)
-	c.startPrompt = c.session.PromptTokens
-	c.cancel = cancel
-	c.started = time.Now()
-	c.live = agent.Usage{}
-	c.ranTool = false
-	c.stopping = false
+func (c *chat) runTurn(input agent.Input) tea.Cmd {
+	a := c.agent
 
-	return func() tea.Msg {
+	return c.begin(answering, func(ctx context.Context) tea.Msg {
 		start := time.Now()
 
-		answer, err := c.agent.TurnWithSteering(ctx, text, &c.steer, images...)
+		answer, err := a.TurnWithSteering(ctx, input, &c.steer)
 		if err == nil {
 			err = ctx.Err()
 		}
 
 		return result{answer: answer, err: err, elapsed: time.Since(start)}
-	}
+	})
 }
 
 func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -394,6 +401,8 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	c.editor.SetHeight(max(1, min(6, c.height-4-c.activityRows())))
 
 	switch m := msg.(type) {
+	case *subscriptionResult:
+		c.showSubscription(m)
 	case updateNotice:
 		c.add(string(m))
 	case updateReady:
@@ -432,16 +441,14 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case handoffResult:
 		c.finishHandoff(m)
 	case idleCheck:
-		cmd = checkIdle()
+		cmd = tea.Batch(checkIdle(), c.pollLimits(time.Time(m), 5*time.Minute))
 		if refresh := c.refreshIdle(time.Time(m)); refresh != nil {
 			cmd = tea.Batch(cmd, refresh, pulse())
 		} else {
 			c.warnIdle(time.Time(m))
 		}
 	case refreshResult:
-		c.cancel()
-		c.cancel = nil
-		c.refreshing = false
+		c.finish()
 		c.cacheAlerts()
 
 		c.message("stats", m.label())
@@ -449,9 +456,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case result:
 		c.cacheAlerts()
 
-		c.cancel()
-
-		c.cancel = nil
+		c.finish()
 
 		suffix := ""
 		if c.ranTool {
@@ -468,6 +473,9 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		cmd = c.continueWork(m.err == nil)
+		if m.err == nil {
+			cmd = tea.Batch(cmd, c.pollLimits(time.Now(), time.Minute))
+		}
 	case editedDraft:
 		if m.err != nil {
 			c.add("! Editor: " + m.err.Error())
@@ -476,19 +484,19 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.setInput(m.text)
 			c.pos = len(c.history)
 		}
-	case toolLine:
+	case agent.ToolEvent:
 		c.ranTool = true
-		if strings.HasPrefix(string(m), "MCP ") {
-			c.message("•", string(m))
+		if m.Name != "bash" {
+			c.message("•", "MCP "+m.Name)
 
 			break
 		}
 
-		c.recordCommand(string(m))
+		c.recordCommand("$ " + strconv.Quote(m.Command))
 		c.reflow()
 	case tick:
 		if c.cancel != nil {
-			if !c.generating {
+			if c.operation != generatingBrief {
 				c.live = c.agent.Usage()
 			}
 
@@ -554,7 +562,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	c.frame = 0
-	if c.generating {
+	if c.operation == generatingBrief {
 		if k.Type == tea.KeyEsc || k.Type == tea.KeyCtrlC {
 			c.stopping = true
 			c.cancel()
@@ -576,7 +584,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	}
 
 	key := k.String()
-	if c.mention != "" && (key == "ctrl+p" || key == "ctrl+n") {
+	if (c.mention != "" || c.modelMenu()) && (key == "ctrl+p" || key == "ctrl+n") {
 		if len(c.menu) == 0 {
 			return nil
 		}
@@ -705,12 +713,20 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 			return nil
 		}
 
-		if c.cancel == nil && c.editIndex == 0 && !strings.HasPrefix(value, "/") {
-			c.draft = value
-			c.setInput("/model ")
-
+		if c.cancel != nil {
+			c.add("Model switch available after this turn")
 			return nil
 		}
+
+		if c.editIndex == 0 {
+			if !strings.HasPrefix(value, "/") {
+				c.draft = value
+			}
+
+			return c.executePicker("/model")
+		}
+
+		return nil
 	case "up", "down":
 		step := 1
 		if key == "up" {
@@ -746,7 +762,11 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		c.editPending()
 		return nil
 	case "tab":
-		if value == "" && c.cancel == nil && c.editIndex == 0 {
+		if c.modelMenu() && len(c.menu) > 0 {
+			return c.key(tea.KeyMsg{Type: tea.KeyEnter})
+		}
+
+		if value == "" && c.cancel == nil && c.editIndex == 0 && len(c.images) == 0 {
 			c.pick("edit")
 			return nil
 		}
@@ -835,10 +855,11 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		}
 
 		if c.cancel != nil {
-			if c.steer.Push(value, c.images...) {
+			input := agent.Input{Text: value, Images: c.images}
+			if c.steer.Push(input) {
 				c.history = append(c.history, value)
 				c.pos = len(c.history)
-				c.pending = append(c.pending, imageLabel(len(c.images))+value)
+				c.pending = append(c.pending, input)
 				c.images = nil
 				c.pastes = nil
 				c.setInput("")

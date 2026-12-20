@@ -142,16 +142,20 @@ func directory(path string) error {
 	return nil
 }
 
-func Instructions(root string, names []string) (string, error) {
+func (w Workspace) Instructions(names []string) (string, error) {
 	if len(names) == 0 {
 		return "", nil
 	}
 
-	paths, err := available(root)
+	paths, err := w.available()
 	if err != nil {
 		return "", err
 	}
 
+	return instructions(paths, names)
+}
+
+func instructions(paths map[string]string, names []string) (string, error) {
 	var b strings.Builder
 
 	for _, name := range names {

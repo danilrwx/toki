@@ -16,7 +16,6 @@ package cli
 
 import (
 	"context"
-	"io"
 	"os"
 	"strings"
 	"testing"
@@ -29,6 +28,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/skills"
 )
 
 func testChat(t *testing.T) *chat {
@@ -39,7 +39,7 @@ func testChat(t *testing.T) *chat {
 		"other":  {ID: "model-secondary", URL: "https://example.test"},
 		"remote": {ID: "different", URL: "https://elsewhere.test"},
 	}}
-	c := &chat{ctx: t.Context(), cfg: cfg, agent: agent.New(cfg.Models["main"], io.Discard, ""), inputState: inputState{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 16)}, skillDir: t.TempDir()}
+	c := &chat{ctx: t.Context(), cfg: cfg, agent: agent.New(cfg.Models["main"], nil, ""), inputState: inputState{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 16)}, workspace: skills.Workspace{Root: t.TempDir()}}
 	c.session = c.agent.Session()
 	c.session.Alias = "main"
 	c.editor.ShowLineNumbers = false
@@ -143,14 +143,14 @@ func TestMinimalPrompt(t *testing.T) {
 func TestBashDisplay(t *testing.T) {
 	c := testChat(t)
 	c.add("❯ check")
-	c.Update(toolLine("$ ls"))
-	c.Update(toolLine("$ pwd"))
+	c.Update(agent.ToolEvent{Name: "bash", Command: "ls"})
+	c.Update(agent.ToolEvent{Name: "bash", Command: "pwd"})
 
 	check := func(expanded bool) {
 		t.Helper()
 
 		v := c.View()
-		if !strings.Contains(v, "Bash ×2") || strings.Contains(v, "$ ls") != expanded || strings.Contains(v, "$ pwd") != expanded {
+		if !strings.Contains(v, "Bash ×2") || strings.Contains(v, `$ "ls"`) != expanded || strings.Contains(v, `$ "pwd"`) != expanded {
 			t.Fatal(v)
 		}
 	}
@@ -159,7 +159,7 @@ func TestBashDisplay(t *testing.T) {
 	check(true)
 	c.add("done")
 	c.add("❯ next")
-	c.Update(toolLine("$ date"))
+	c.Update(agent.ToolEvent{Name: "bash", Command: "date"})
 	c.execute("/bash")
 	check(false)
 
@@ -171,7 +171,7 @@ func TestBashDisplay(t *testing.T) {
 func TestChatRoles(t *testing.T) {
 	c := testChat(t)
 	c.message(inputPrompt, "проверь")
-	c.Update(toolLine("$ ls"))
+	c.Update(agent.ToolEvent{Name: "bash", Command: "ls"})
 	c.message("", "ответ\nещё")
 	c.add("! error")
 
@@ -268,7 +268,7 @@ func TestClearScreen(t *testing.T) {
 	_ = c.send("previous")
 	defer c.cancel()
 
-	c.Update(toolLine("$ old"))
+	c.Update(agent.ToolEvent{Name: "bash", Command: "old"})
 	c.setInput("steer")
 	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	c.setInput("draft")
@@ -279,10 +279,10 @@ func TestClearScreen(t *testing.T) {
 		t.Fatal(v)
 	}
 
-	c.Update(toolLine("$ new"))
+	c.Update(agent.ToolEvent{Name: "bash", Command: "new"})
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 
-	if v := c.View(); !strings.Contains(v, "$ old") || !strings.Contains(v, "$ new") {
+	if v := c.View(); !strings.Contains(v, `$ "old"`) || !strings.Contains(v, `$ "new"`) {
 		t.Fatal(v)
 	}
 
@@ -316,15 +316,20 @@ func TestWelcome(t *testing.T) {
 	}
 
 	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+
 	if strings.Contains(ansi.Strip(c.View()), inputPrompt) {
 		t.Fatal("editor visible on welcome screen")
 	}
+
 	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("я")})
 	c.Update(blink{7})
+
 	if view := ansi.Strip(c.View()); strings.Contains(view, "Toki") || !strings.HasPrefix(view, inputPrompt+"я") {
 		t.Fatal(view)
 	}
+
 	c.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+
 	if c.showMascot() || !strings.HasPrefix(ansi.Strip(c.View()), inputPrompt) {
 		t.Fatal(c.View())
 	}
@@ -333,6 +338,7 @@ func TestWelcome(t *testing.T) {
 func TestWelcomeLayout(t *testing.T) {
 	t.Setenv("TOKI_WELCOME", "1")
 	c := testChat(t)
+
 	c.cfg.version = strings.Repeat("v", 50)
 	for _, size := range []struct {
 		width, height int
@@ -341,6 +347,7 @@ func TestWelcomeLayout(t *testing.T) {
 		{42, 11, 4}, {42, 20, 13}, {80, 16, 4}, {66, 20, 13}, {45, 24, 13}, {46, 24, 17}, {80, 32, 17},
 	} {
 		c.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
+
 		view := ansi.Strip(c.View())
 		if lipgloss.Height(view) != size.height || lipgloss.Width(view) > size.width ||
 			strings.Contains(view, "⢀⣠⠴⠒⠒") != (size.artRows == 13) ||
@@ -353,11 +360,14 @@ func TestWelcomeLayout(t *testing.T) {
 func TestWelcomeUpdateHint(t *testing.T) {
 	t.Setenv("TOKI_WELCOME", "1")
 	c := testChat(t)
+
 	c.cfg.version = "v1.0.0"
 	if strings.Contains(c.View(), " update") {
 		t.Fatal(c.View())
 	}
+
 	c.Update(updateReady("v1.1.0"))
+
 	view := ansi.Strip(c.View())
 	if !c.showMascot() || !strings.Contains(strings.Join(strings.Fields(view), " "), "Toki v1.0.0 "+welcomeUpdateHint()) {
 		t.Fatal(view)
@@ -434,5 +444,199 @@ func TestWelcomeAndUpdateConfig(t *testing.T) {
 	cfg, err := readConfig(path)
 	if err != nil || cfg.updatesEnabled() || cfg.welcomeEnabled() {
 		t.Fatal("ignored YAML", err)
+	}
+}
+
+func TestModelPickerKeysAndClick(t *testing.T) {
+	c := testChat(t)
+	c.view.MouseWheelEnabled = true
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+
+	c.setInput("unfinished draft")
+	press(tea.KeyCtrlP)
+	press(tea.KeyCtrlN)
+	press(tea.KeyCtrlP)
+	press(tea.KeyCtrlN)
+	press(tea.KeyTab)
+
+	if c.session.Alias != "other" || c.editor.Value() != "unfinished draft" {
+		t.Fatal(c.View())
+	}
+
+	c.message("", strings.Repeat("long thread\n", 50))
+	press(tea.KeyCtrlP)
+
+	for i, line := range strings.Split(ansi.Strip(c.View()), "\n") {
+		if strings.Contains(line, "model-primary") {
+			for _, action := range []tea.MouseAction{tea.MouseActionPress, tea.MouseActionRelease} {
+				c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: action, X: 5, Y: i})
+			}
+
+			break
+		}
+	}
+
+	if c.session.Alias != "main" || c.editor.Value() != "unfinished draft" || c.drag != nil {
+		t.Fatal(c.View())
+	}
+}
+
+func TestContextUnits(t *testing.T) {
+	c := testChat(t)
+
+	c.session.PromptTokens = 138
+	if !strings.Contains(c.status(), "ctx 138 tok") {
+		t.Fatal(c.status())
+	}
+
+	m := c.cfg.Models["main"]
+	m.ContextWindow = 272000
+	c.cfg.Models["main"] = m
+
+	c.session.PromptTokens = 138000
+	if !strings.Contains(c.status(), "ctx 50.7%/272K") {
+		t.Fatal(c.status())
+	}
+
+	c.session.PromptTokens = 300000
+	if !strings.Contains(c.status(), "110.3%/272K") {
+		t.Fatal(c.status())
+	}
+}
+
+func TestContextReport(t *testing.T) {
+	c := testChat(t)
+	c.session.PromptTokens = 421024
+
+	c.session.Cache = agent.CacheSample{Input: 421024, Read: 418088}
+	if status := c.status(); !strings.Contains(status, "ctx 421K tok") || strings.Contains(status, "%") {
+		t.Fatal(status)
+	}
+
+	c.setInput("/context")
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.cancel != nil || c.session.HasTurns() {
+		t.Fatal("context report started a turn")
+	}
+
+	for _, want := range []string{"Window · unknown", "421024 tokens", "418088 read + 2936 uncached", "bytes, not tokens"} {
+		if !strings.Contains(ansi.Strip(c.View()), want) {
+			t.Fatal(c.View())
+		}
+	}
+}
+
+func TestSubscriptionContextPercent(t *testing.T) {
+	c := testChat(t)
+	m := agent.Model{ID: "gpt-6.3-astra", Provider: "openai", ChatGPT: true}
+	c.cfg.Models["main"] = m
+	c.session.PromptTokens = 453970
+
+	c.session.Cache = agent.CacheSample{Input: 453970, Read: 450000, Output: 362}
+	if got := c.status(); !strings.Contains(got, "ctx ~52.1%/872K") {
+		t.Fatal(got)
+	}
+
+	if !strings.Contains(c.contextReport(), "Codex maximum, estimated") {
+		t.Fatal(c.contextReport())
+	}
+
+	m.ContextWindow = 1000000
+
+	c.cfg.Models["main"] = m
+	if got := c.status(); !strings.Contains(got, "ctx 45.4%/1M") {
+		t.Fatal(got)
+	}
+}
+
+func TestLimitLabel(t *testing.T) {
+	now := time.Now()
+
+	limits := agent.Limits{FiveHour: agent.Quota{Remaining: 76, Seen: now, Reset: now.Add(time.Hour)}, Weekly: agent.Quota{Remaining: 0, Seen: now}}
+	if got := formatLimits(limits, now, limitCompact); got != "5h 76% · 7d 0% left" {
+		t.Fatal(got)
+	}
+
+	if got := formatLimits(limits, now.Add(16*time.Minute), limitDetail); !strings.Contains(got, "5h 76% left · resets") || strings.Contains(got, "7d") {
+		t.Fatal(got)
+	}
+
+	if got := formatLimits(limits, now.Add(time.Hour), limitCompact); got != "" {
+		t.Fatal(got)
+	}
+}
+
+func TestSubscriptionFooter(t *testing.T) {
+	c := testChat(t)
+	c.cfg.Models["main"] = agent.Model{ID: "gpt-6.3-astra", Provider: "openai", ChatGPT: true}
+	c.session.PromptTokens = 453970
+	now := time.Now()
+	c.codexLimits.Weekly = agent.Quota{Remaining: 92, Seen: now}
+
+	c.width = 100
+	if got := c.status(); !strings.HasSuffix(got, "Codex · 7d 92% left") || strings.Contains(got, "5h") || ansi.StringWidth(got) != c.width {
+		t.Fatal(got)
+	}
+
+	c.codexLimits.FiveHour = agent.Quota{Remaining: 75, Seen: now}
+	for _, w := range []int{48, 60, 80, 120} {
+		c.width = w
+
+		got := c.status()
+		if ansi.StringWidth(got) > w || !strings.Contains(got, "~52.1%/872K") || !strings.Contains(got, "75%") || !strings.HasSuffix(got, "92% left") {
+			t.Fatal(w, got)
+		}
+	}
+}
+
+func TestClearKeepsScrollback(t *testing.T) {
+	for _, body := range []string{"last old line", strings.Repeat("older\n", 80) + "last old line"} {
+		c := testChat(t)
+		c.view.MouseWheelEnabled = true
+		c.message("", body)
+		c.setInput("draft")
+
+		key := func(k tea.KeyType) { c.Update(tea.KeyMsg{Type: k}) }
+		key(tea.KeyCtrlHome)
+		key(tea.KeyCtrlL)
+
+		if v := ansi.Strip(c.View()); !strings.HasPrefix(v, "┃ draft") || !c.view.AtBottom() {
+			t.Fatal(v)
+		}
+
+		c.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress})
+
+		if !strings.Contains(c.View(), "last old line") || c.view.AtBottom() {
+			t.Fatal(c.View())
+		}
+
+		key(tea.KeyCtrlEnd)
+		c.message("", "new reply")
+		c.Update(tea.WindowSizeMsg{Width: 55, Height: 16})
+
+		if v := c.View(); strings.Contains(v, "last old line") || !strings.Contains(v, "new reply") {
+			t.Fatal(v)
+		}
+
+		key(tea.KeyPgUp)
+
+		if !strings.Contains(c.View(), "last old line") {
+			t.Fatal(c.View())
+		}
+
+		key(tea.KeyCtrlEnd)
+		c.setInput("/clear")
+		key(tea.KeyEnter)
+
+		if !strings.HasPrefix(ansi.Strip(c.View()), "┃") {
+			t.Fatal(c.View())
+		}
+
+		key(tea.KeyPgUp)
+
+		if !strings.Contains(c.View(), "new reply") {
+			t.Fatal(c.View())
+		}
 	}
 }

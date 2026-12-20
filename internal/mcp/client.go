@@ -30,15 +30,18 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type headers http.Header
+type headers struct {
+	values http.Header
+	base   http.RoundTripper
+}
 
 func (h headers) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
-	for k, v := range h {
+	for k, v := range h.values {
 		req.Header[k] = v
 	}
 
-	return http.DefaultTransport.RoundTrip(req)
+	return h.base.RoundTrip(req)
 }
 
 func expand(value string) (string, error) {
@@ -96,7 +99,7 @@ func (s Server) connect(ctx context.Context, name string, login sdkauth.OAuthHan
 			}
 		}
 
-		client := &http.Client{Transport: headers(h), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		client := &http.Client{Transport: headers{values: h, base: http.DefaultTransport}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		transport = &sdk.StreamableClientTransport{Endpoint: s.URL, HTTPClient: client, DisableStandaloneSSE: true, MaxRetries: -1, OAuthHandler: login}
 	}
 

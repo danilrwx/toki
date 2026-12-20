@@ -98,7 +98,7 @@ func TestMCPDeferred(t *testing.T) {
 	defer provider.Close()
 
 	m := Model{ID: "test", URL: provider.URL + "/chat/completions", NoAuth: true}
-	a := New(m, io.Discard, "")
+	a := New(m, nil, "")
 	a.SetServers(mcp.Servers{"demo": {URL: remote.URL, Headers: map[string]string{"Authorization": "Bearer ${FIXTURE_SECRET}"}}})
 
 	answer, err := a.Turn(t.Context(), "task")

@@ -78,7 +78,7 @@ func TestHandoffDraft(t *testing.T) {
 	model := agent.Model{ID: "test", URL: server.URL, KeyEnv: "TEST_KEY"}
 	c.cfg.Models["main"] = model
 
-	a, err := s.Start(model, "main", io.Discard, "")
+	a, err := s.Start(model, "main", nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}

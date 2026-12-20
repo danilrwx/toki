@@ -19,7 +19,7 @@ import "testing"
 func TestCacheDrops(t *testing.T) {
 	a := &Agent{session: &Session{}}
 	observe := func(input, read int) {
-		m := message{promptTokens: input}
+		m := completion{promptTokens: input}
 		if read >= 0 {
 			m.cached = &read
 		}

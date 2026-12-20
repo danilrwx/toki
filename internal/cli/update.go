@@ -25,8 +25,10 @@ import (
 	"github.com/danilrwx/toki/internal/update"
 )
 
-type updateNotice string
-type updateReady string
+type (
+	updateNotice string
+	updateReady  string
+)
 
 func welcomeUpdateHint() string {
 	if update.CanInstall() {
@@ -36,11 +38,13 @@ func welcomeUpdateHint() string {
 	if alias, err := exec.LookPath("toki"); err == nil {
 		path, _ := os.Executable()
 		a, errA := os.Stat(alias)
+
 		b, errB := os.Stat(path)
 		if errA == nil && errB == nil && os.SameFile(a, b) {
 			return "toki update"
 		}
 	}
+
 	return "tk update"
 }
 

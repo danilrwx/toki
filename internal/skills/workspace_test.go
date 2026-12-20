@@ -1,0 +1,118 @@
+// Copyright 2026 Daniil Antoshin
+// SPDX-License-Identifier: Apache-2.0
+
+package skills
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func fixtureFile(t *testing.T, path, text string) {
+	t.Helper()
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWorkspaceInstructions(t *testing.T) {
+	home := t.TempDir()
+	project := filepath.Join(home, "projects", "demo")
+
+	cwd := filepath.Join(project, "pkg", "sub")
+	for _, dir := range []string{home, filepath.Dir(project), project, filepath.Dir(cwd), cwd, filepath.Join(project, "other")} {
+		fixtureFile(t, filepath.Join(dir, "AGENTS.md"), "rule-"+filepath.Base(dir))
+	}
+
+	fixtureFile(t, filepath.Join(project, ".git"), "gitdir: elsewhere")
+	root := filepath.Join(home, ".config/toki/skills")
+
+	text, err := Discover(root, home, cwd).Startup(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rest := text
+	for _, rule := range []string{"rule-" + filepath.Base(home), "rule-demo", "rule-pkg", "rule-sub"} {
+		_, after, ok := strings.Cut(rest, rule)
+		if !ok {
+			t.Fatalf("missing or out-of-order %s: %s", rule, text)
+		}
+
+		rest = after
+	}
+
+	if strings.Contains(text, "rule-other") || strings.Contains(text, "rule-projects") {
+		t.Fatal(text)
+	}
+
+	text, err = Discover(root, home, home).Startup(nil)
+	if err != nil || strings.Count(text, "rule-") != 1 {
+		t.Fatal(text, err)
+	}
+}
+
+func TestWorkspaceSkills(t *testing.T) {
+	home := t.TempDir()
+	cwd := filepath.Join(home, "project")
+
+	root := filepath.Join(home, ".config/toki/skills")
+	for path, body := range map[string]string{
+		".skills/review":                          "global",
+		".agents/skills/docs":                     "docs body",
+		".config/toki/skills/test":                "managed",
+		".config/toki/plugins/team/skills/review": "plugin",
+		"project/.skills/review":                  "---\ndescription: >\n  Inspect\n  changes\n---\nreview body",
+		"project/.agents/skills/test":             "shadow",
+		"project/.agents/skills/check":            "check body",
+	} {
+		fixtureFile(t, filepath.Join(home, path, "SKILL.md"), body)
+	}
+
+	w := Discover(root, home, cwd)
+
+	names, err := w.Available()
+	if err != nil || !slices.Equal(names, []string{"check", "docs", "review", "team:review", "test"}) {
+		t.Fatal(names, err)
+	}
+
+	text, err := w.Startup([]string{"test"})
+	if err != nil || !strings.Contains(text, "Inspect changes") || !strings.Contains(text, "managed") || strings.Contains(text, "shadow") || strings.Contains(text, " body") {
+		t.Fatal(text, err)
+	}
+
+	info, err := w.SkillInfo("review")
+	if err != nil || info.Source != filepath.Join(cwd, ".skills/review/SKILL.md") || info.Commit != "" {
+		t.Fatal(info, err)
+	}
+
+	text, err = w.Instructions([]string{"review"})
+	if err != nil || !strings.Contains(text, "review body") || strings.Contains(text, "global") {
+		t.Fatal(text, err)
+	}
+}
+
+func TestWorkspaceSkipsLinks(t *testing.T) {
+	home := t.TempDir()
+	cwd := t.TempDir()
+	fixtureFile(t, filepath.Join(home, "private/review/SKILL.md"), "private")
+
+	for name, target := range map[string]string{"AGENTS.md": "private/review/SKILL.md", ".skills": "private"} {
+		if err := os.Symlink(filepath.Join(home, target), filepath.Join(cwd, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	text, err := Discover(filepath.Join(home, ".config/toki/skills"), home, cwd).Startup(nil)
+	if err != nil || strings.Contains(text, "private") || strings.Contains(text, "review") {
+		t.Fatal(text, err)
+	}
+}

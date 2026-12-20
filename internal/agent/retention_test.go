@@ -54,7 +54,7 @@ func TestRetentionAndRefresh(t *testing.T) {
 	defer server.Close()
 
 	cached := 0.1
-	a := New(Model{ID: "test", URL: server.URL, Responses: true, NoAuth: true, Provider: "openai-api", Prices: &Prices{Input: 1, Output: 4, Cached: &cached}}, io.Discard, "")
+	a := New(Model{ID: "test", URL: server.URL, Responses: true, NoAuth: true, Provider: "openai-api", Prices: &Prices{Input: 1, Output: 4, Cached: &cached}}, nil, "")
 	on := true
 	a.SetCachePolicy(CachePolicy{Retention: "24h", Keepalive: &on})
 	s := a.session
@@ -90,14 +90,14 @@ func TestRetentionAndRefresh(t *testing.T) {
 		t.Fatal("incorrect accounting or history")
 	}
 
-	if ok, reason := a.CachePlan(time.Now().Add(23 * time.Hour)); ok || !strings.Contains(reason, "idle limit") || calls.Load() != 2 {
+	if ok, reason := a.CachePlan(time.Now().Add(23 * time.Hour)); ok || reason.Reason != CacheIdleLimit || calls.Load() != 2 {
 		t.Fatal(reason)
 	}
 }
 
 func TestCachePlan(t *testing.T) {
 	now := time.Now()
-	a := New(Model{Responses: true, ChatGPT: true, URL: "https://api.openai.com/v1/responses"}, io.Discard, "")
+	a := New(Model{Responses: true, ChatGPT: true, URL: "https://api.openai.com/v1/responses"}, nil, "")
 	a.idle.ready = true
 
 	a.session.Cache = CacheSample{Input: 10000, Read: 9000, At: now.Add(-4 * time.Minute)}
@@ -151,7 +151,7 @@ func TestRetentionCompatibility(t *testing.T) {
 	}))
 	defer server.Close()
 
-	a := New(Model{ID: "test", URL: server.URL, Responses: true, NoAuth: true, Provider: "openai-api"}, io.Discard, "")
+	a := New(Model{ID: "test", URL: server.URL, Responses: true, NoAuth: true, Provider: "openai-api"}, nil, "")
 	if _, err := a.Turn(t.Context(), "task"); err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,10 @@ func TestPeriodicRefreshBudget(t *testing.T) {
 
 	rate := 0.1
 
-	a := New(Model{ID: "test", URL: server.URL, Responses: true, NoAuth: true, Provider: "openai-api", Prices: &Prices{Input: 1, Output: 4, Cached: &rate}}, io.Discard, "")
+	a := New(Model{ID: "test", URL: server.URL, Responses: true, NoAuth: true, Provider: "openai-api", Prices: &Prices{Input: 1, Output: 4, Cached: &rate}}, nil, "")
+	now := time.Now()
+
+	a.now = func() time.Time { return now }
 	if _, err := a.Turn(t.Context(), "task"); err != nil {
 		t.Fatal(err)
 	}
@@ -195,20 +198,24 @@ func TestPeriodicRefreshBudget(t *testing.T) {
 	last := a.Usage()
 
 	for range 2 {
-		s.Cache.At = time.Now().Add(-4 * time.Minute)
+		now = now.Add(4 * time.Minute)
 
 		if _, err := a.RefreshCache(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 
-		if ok, _ := a.CachePlan(time.Now()); ok {
+		if ok, _ := a.CachePlan(now); ok {
 			t.Fatal("immediate repeat")
 		}
 	}
 
-	s.Cache.At = time.Now().Add(-4 * time.Minute)
+	now = now.Add(4 * time.Minute)
 
-	if _, err := a.RefreshCache(t.Context()); err == nil || !strings.Contains(err.Error(), "not economical") {
+	if _, d := a.CachePlan(now); d.Reason != CacheExpensive {
+		t.Fatal(d)
+	}
+
+	if _, err := a.RefreshCache(t.Context()); err == nil {
 		t.Fatal(err)
 	}
 
@@ -220,14 +227,14 @@ func TestPeriodicRefreshBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if ok, reason := a.CachePlan(time.Now().Add(4 * time.Minute)); !ok {
+	if ok, reason := a.CachePlan(now.Add(4 * time.Minute)); !ok {
 		t.Fatal("budget not reset", reason)
 	}
 }
 
 func TestSubscriptionIdleBudget(t *testing.T) {
 	now := time.Now()
-	a := New(Model{Responses: true, ChatGPT: true, URL: "https://api.openai.com/v1/responses"}, io.Discard, "")
+	a := New(Model{Responses: true, ChatGPT: true, URL: "https://api.openai.com/v1/responses"}, nil, "")
 	a.idle = idleBudget{ready: true, first: CacheSample{At: now.Add(-12 * time.Minute), Read: 9000}, spent: Usage{Requests: 2, Input: 20000, Cached: 18000, Output: 20}}
 
 	a.session.Cache = CacheSample{At: now.Add(-4 * time.Minute), Input: 10000, Read: 9000}
@@ -236,14 +243,14 @@ func TestSubscriptionIdleBudget(t *testing.T) {
 	}
 
 	a.policy.MaxIdle = 12 * time.Minute
-	if ok, reason := a.CachePlan(now); ok || !strings.Contains(reason, "idle limit") {
+	if ok, reason := a.CachePlan(now); ok || reason.Reason != CacheIdleLimit {
 		t.Fatal(reason)
 	}
 
 	a.policy.MaxIdle = 0
 
 	a.idle.spent.Output = 1600
-	if ok, reason := a.CachePlan(now); ok || !strings.Contains(reason, "not economical") {
+	if ok, reason := a.CachePlan(now); ok || reason.Reason != CacheExpensive {
 		t.Fatal(reason)
 	}
 }
@@ -258,7 +265,7 @@ func TestRefreshStopsOnFailure(t *testing.T) {
 			_, _ = io.WriteString(w, `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":10000,"input_tokens_details":{"cached_tokens":0},"output_tokens":10}}}`+"\n\n")
 		}))
 		rate := 0.1
-		a := New(Model{ID: "test", URL: server.URL, Responses: true, NoAuth: true, Provider: "openai-api", Prices: &Prices{Input: 1, Output: 4, Cached: &rate}}, io.Discard, "")
+		a := New(Model{ID: "test", URL: server.URL, Responses: true, NoAuth: true, Provider: "openai-api", Prices: &Prices{Input: 1, Output: 4, Cached: &rate}}, nil, "")
 		a.idle.ready = true
 		a.session.Cache = CacheSample{At: time.Now().Add(-4 * time.Minute), Input: 10000, Read: 9500}
 		_, err := a.RefreshCache(t.Context())
@@ -269,7 +276,7 @@ func TestRefreshStopsOnFailure(t *testing.T) {
 			t.Fatal(code, err)
 		}
 
-		if ok, reason := a.CachePlan(time.Now().Add(4 * time.Minute)); ok || (reason != "refresh missed" && reason != "refresh failed") {
+		if ok, reason := a.CachePlan(time.Now().Add(4 * time.Minute)); ok || (reason.Reason != CacheMissed && reason.Reason != CacheFailed) {
 			t.Fatal(reason)
 		}
 	}

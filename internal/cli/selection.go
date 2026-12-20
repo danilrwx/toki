@@ -41,6 +41,23 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 
+	if m.Action == tea.MouseActionRelease && c.modelMenu() && c.cancel == nil && c.drag.start.X == m.X && c.drag.start.Y == m.Y && c.drag.end.X == m.X && c.drag.end.Y == m.Y {
+		row := m.Y
+
+		if height := c.visibleRows(); height > 0 {
+			row -= height + 1
+		}
+
+		if n := c.visible(); row >= 0 && row < n {
+			c.drag = nil
+			c.selected = c.menuStart(n) + row
+			cmd := c.key(tea.KeyMsg{Type: tea.KeyEnter})
+			c.layout()
+
+			return cmd
+		}
+	}
+
 	c.drag.end = m
 	if m.Action != tea.MouseActionRelease {
 		return nil
