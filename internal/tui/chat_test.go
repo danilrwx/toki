@@ -1704,3 +1704,45 @@ func TestContextPanelLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestChoicePanelBounds(t *testing.T) {
+	c := testChat(t)
+
+	c.view.MouseWheelEnabled = true
+	for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 16}, {Width: 48, Height: 10}, {Width: 42, Height: 10}} {
+		c.Update(size)
+
+		for _, cmd := range []string{settingsPrefix, "/model ", "/resume "} {
+			c.setInput(cmd)
+
+			rows := strings.Split(ansi.Strip(c.View()), "\n")
+			if len(rows) != size.Height {
+				t.Fatal(rows)
+			}
+
+			if size.Width >= 48 && (!strings.HasPrefix(rows[0], "╭─ Toki · ") || !strings.HasPrefix(rows[size.Height-3], "╰")) {
+				t.Fatal(rows)
+			}
+
+			for _, row := range rows {
+				if ansi.StringWidth(row) > size.Width {
+					t.Fatal(row)
+				}
+			}
+
+			if cmd == settingsPrefix {
+				c.selected = len(c.menu) - 1
+				c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 4, Y: 2})
+
+				n := size.Height - 6
+				if size.Width >= 48 {
+					n--
+				}
+
+				if c.selected != max(0, len(c.menu)-n) {
+					t.Fatal(c.selected, c.View())
+				}
+			}
+		}
+	}
+}

@@ -83,7 +83,7 @@ func (s *statusCard) renderPanel(w int, column string, comparison agent.Usage, s
 	line := func(value string) {
 		value = ansi.Truncate(value, w, "…")
 		if framed {
-			value = terminal.Dim.Render("│ ") + value + strings.Repeat(" ", max(0, w-ansi.StringWidth(value))) + terminal.Dim.Render(" │")
+			value = panelRow(value, w+4)
 		}
 
 		lines = append(lines, value)
@@ -95,7 +95,7 @@ func (s *statusCard) renderPanel(w int, column string, comparison agent.Usage, s
 	}
 
 	if framed {
-		lines = append(lines, terminal.Dim.Render("╭─ ")+terminal.Accent.Render(title)+terminal.Dim.Render(" "+strings.Repeat("─", w-ansi.StringWidth(title)-1)+"╮"))
+		lines = append(lines, panelTop(title, w+4))
 	} else {
 		line(terminal.Accent.Render(title))
 	}
@@ -107,7 +107,7 @@ func (s *statusCard) renderPanel(w int, column string, comparison agent.Usage, s
 	}
 
 	if framed {
-		lines = append(lines, terminal.Dim.Render("╰"+strings.Repeat("─", w+2)+"╯"))
+		lines = append(lines, panelBottom(w+4))
 	}
 
 	return strings.Join(lines, "\n")

@@ -1,0 +1,73 @@
+// Copyright 2026 Daniil Antoshin
+// SPDX-License-Identifier: Apache-2.0
+
+package tui
+
+import (
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+	"github.com/danilrwx/toki/internal/terminal"
+)
+
+func panelTop(title string, width int) string {
+	title = ansi.Truncate(title, width-5, "…")
+	return terminal.Dim.Render("╭─ ") + terminal.Accent.Render(title) + terminal.Dim.Render(" "+strings.Repeat("─", width-5-ansi.StringWidth(title))+"╮")
+}
+
+func panelRow(text string, width int) string {
+	text = ansi.Truncate(text, width-4, "…")
+	return terminal.Dim.Render("│ ") + text + strings.Repeat(" ", width-4-ansi.StringWidth(text)) + terminal.Dim.Render(" │")
+}
+
+func panelBottom(width int) string {
+	return terminal.Dim.Render("╰" + strings.Repeat("─", width-2) + "╯")
+}
+
+func panelSelection(text string, selected bool) string {
+	if selected {
+		return terminal.Marker.Render(" ❯ ") + terminal.Accent.Render(text)
+	}
+
+	return "   " + text
+}
+
+// The title replaces the top border on compact screens. Keep hints outside
+// the frame so shortcuts aren't lost when the body scrolls.
+func panelSize(width, height int) (int, int) {
+	if width >= 48 && height >= 7 {
+		return width - 4, height - 3
+	}
+
+	return width, height - 2
+}
+
+func panelScreen(title string, body []string, hint string, width, height int) string {
+	inner, n := panelSize(width, height)
+	rows := make([]string, height)
+
+	rows[0] = terminal.Accent.Render(ansi.Truncate(title, width, "…"))
+	if inner != width {
+		rows[0] = panelTop("Toki · "+title, width)
+		rows[height-2] = panelBottom(width)
+	}
+
+	for i := range n {
+		var row string
+		if i < len(body) {
+			row = body[i]
+		}
+
+		if inner != width {
+			row = panelRow(row, width)
+		} else {
+			row = ansi.Truncate(row, width, "…")
+		}
+
+		rows[i+1] = row
+	}
+
+	rows[height-1] = terminal.Dim.Render(ansi.Truncate(hint, width, "…"))
+
+	return strings.Join(rows, "\n")
+}

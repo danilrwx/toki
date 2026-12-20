@@ -262,7 +262,7 @@ func (p statsPanel) view(width, height int) string {
 
 			rows = nil
 			for _, line := range strings.Split(ansi.Hardwrap("Savings are available after the current operation finishes.", inner, true), "\n") {
-				rows = append(rows, terminal.Dim.Render("│ ")+line+strings.Repeat(" ", max(0, inner-ansi.StringWidth(line)))+terminal.Dim.Render(" │"))
+				rows = append(rows, panelRow(line, w))
 			}
 		}
 	}
@@ -293,7 +293,7 @@ func (p statsPanel) view(width, height int) string {
 		for _, line := range lines {
 			for _, part := range strings.Split(ansi.Hardwrap(line, inner, true), "\n") {
 				if framed {
-					part = terminal.Dim.Render("│ ") + part + strings.Repeat(" ", max(0, inner-ansi.StringWidth(part))) + terminal.Dim.Render(" │")
+					part = panelRow(part, w)
 				}
 
 				rows = append(rows, part)

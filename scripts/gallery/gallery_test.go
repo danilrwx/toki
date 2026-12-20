@@ -299,7 +299,7 @@ providers:
 	keys("Escape")
 	wait("┃", "gpt-5.4 · medium")
 	keys("C-o", "C-l")
-	resize(90, 11)
+	resize(90, 15)
 	keys("/settings", "Enter", "Down", "Down", "Down", "Down")
 
 	frames["settings"] = wait("❯ Cache retention", "Keepalive delay")

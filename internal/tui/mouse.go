@@ -143,7 +143,7 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 		n := c.visible()
 		if c.modelPanel() {
 			row = m.Y - 2
-			n = min(len(c.menu), c.height-7)
+			n = c.choiceCount(3)
 		}
 
 		if row >= 0 && row < n {
@@ -342,7 +342,7 @@ func (s *selection) highlight() string {
 func (c *chat) mouse(m tea.MouseMsg) tea.Cmd {
 	if (c.settingsPanel() || c.resumePanel()) && m.Button != tea.MouseButtonWheelUp && m.Button != tea.MouseButtonWheelDown {
 		if c.view.MouseWheelEnabled && m.Button == tea.MouseButtonLeft && m.Action == tea.MouseActionPress {
-			n := min(len(c.menu), c.height-5)
+			n := c.choiceCount(1)
 			if row := m.Y - 2; row >= 0 && row < n {
 				c.selected = c.menuStart(n) + row
 			}

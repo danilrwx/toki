@@ -15,37 +15,35 @@ func (c *chat) settingsPanel() bool {
 	return c.height >= 8 && c.width >= 32 && c.cancel == nil && c.editIndex == 0 && c.picker == "" && len(c.images) == 0 && strings.HasPrefix(c.editor.Value(), settingsPrefix)
 }
 
+func (c *chat) choiceCount(details int) int {
+	_, count := panelSize(c.width, c.height-1)
+	return min(len(c.menu), count-2-details)
+}
+
 // Keep selection and filtering in the existing command picker. Each choice
 // occupies one line so resizing never changes the selected action.
 func (c *chat) choicePanel(title, query, hint string, details []string, label func(choice) string) string {
-	rows := make([]string, c.height)
-	rows[0] = terminal.Accent.Render(title)
-	rows[1] = "Filter: " + singleLine(query) + "▏"
+	inner, count := panelSize(c.width, c.height-1)
+	rows := make([]string, count)
+	rows[0] = terminal.Dim.Render("Filter  ") + singleLine(query) + terminal.Marker.Render("▏")
 
-	n := min(len(c.menu), c.height-4-len(details))
+	n := c.choiceCount(len(details))
 	if n < 1 {
-		rows[2] = "No matches"
+		rows[1] = terminal.Dim.Render("No matches")
 	} else {
 		start := c.menuStart(n)
 		for i, item := range c.menu[start : start+n] {
-			text := label(item)
-			if start+i == c.selected {
-				rows[i+2] = terminal.Accent.Render(" ❯ " + text)
-			} else {
-				rows[i+2] = "   " + text
-			}
+			rows[i+1] = panelSelection(label(item), start+i == c.selected)
 		}
 	}
 
-	copy(rows[len(rows)-len(details)-2:], details)
-	rows[len(rows)-2] = terminal.Dim.Render(hint)
-
-	rows[len(rows)-1] = terminal.Dim.Render(c.status())
-	for i, row := range rows {
-		rows[i] = ansi.Truncate(row, c.width, "…")
+	if count > len(details)+2 && len(c.menu) > 0 {
+		rows[count-len(details)-1] = terminal.Dim.Render(strings.Repeat("─", inner))
 	}
 
-	return strings.Join(rows, "\n")
+	copy(rows[count-len(details):], details)
+
+	return panelScreen(title, rows, hint, c.width, c.height-1) + "\n" + terminal.Dim.Render(ansi.Truncate(c.status(), c.width, "…"))
 }
 
 var settingInfo = map[string]struct{ group, help string }{
