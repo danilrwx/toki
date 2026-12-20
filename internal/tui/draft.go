@@ -56,15 +56,25 @@ func (c *chat) recoverDraft() {
 // A picker temporarily replaces the editor, not the user's draft. A queue
 // edit instead owns a second unsent input until the edit is submitted.
 func (c *composer) unsentInput() agent.Input {
-	input := c.currentInput()
+	var input agent.Input
 	if c.draft != nil {
 		input = *c.draft
-	} else if c.picker != "" || strings.HasPrefix(input.Text, "/") || strings.HasPrefix(input.Text, "!") {
-		input = agent.Input{}
+	} else if c.picker == "" {
+		input = c.currentInput()
+	}
+	// Filter each editor separately: a command appended to an ordinary message
+	// would no longer have its command prefix at the start of the draft.
+	input = messageDraft(input)
+	if c.queueDraft != nil {
+		return joinInputs(input, messageDraft(*c.queueDraft))
 	}
 
-	if c.queueDraft != nil {
-		input = joinInputs(input, *c.queueDraft)
+	return input
+}
+
+func messageDraft(input agent.Input) agent.Input {
+	if strings.HasPrefix(input.Text, "/") || strings.HasPrefix(input.Text, "!") {
+		return agent.Input{}
 	}
 
 	return input

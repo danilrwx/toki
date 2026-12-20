@@ -229,3 +229,20 @@ func TestRecoverQueueWithParkedDraft(t *testing.T) {
 		}
 	}
 }
+
+func TestQueueEditDoesNotPersistParkedCommands(t *testing.T) {
+	c := localChat(t)
+	for _, command := range []string{"!local-only", "/model main"} {
+		c.queueDraft = &agent.Input{Text: command}
+		c.setDraft(agent.Input{Text: "edit", Images: []string{"image"}})
+
+		if err := c.saveDraft(); err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := c.agent.Session().LoadDraft()
+		if err != nil || got.Text != "edit" || len(got.Images) != 1 {
+			t.Fatal(got, err)
+		}
+	}
+}
