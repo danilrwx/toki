@@ -179,6 +179,7 @@ func (a *Agent) resetUsage() {
 
 	a.usage = Usage{}
 	a.lastRequest = Usage{}
+	a.requestUsage = nil
 	a.alerts = nil
 }
 
@@ -186,6 +187,7 @@ func (a *Agent) account(reply completion) {
 	u := measure(reply, a.model.Prices)
 	a.observeCache(reply, &u)
 	a.lastRequest = u
+	a.requestUsage = append(a.requestUsage, u)
 	a.usage.add(u)
 	a.session.LastTurn = a.usage
 	a.track(u, false)

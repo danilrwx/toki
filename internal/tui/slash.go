@@ -171,7 +171,13 @@ func (c *chat) execute(text string) tea.Cmd {
 	}
 
 	if name == "/context" {
+		if arg == "" || arg == "usage" || arg == "cache" || arg == "turns" {
+			c.openContext(arg)
+			return nil
+		}
+
 		c.contextCommand(arg)
+
 		return nil
 	}
 
@@ -222,7 +228,7 @@ func (c *chat) execute(text string) tea.Cmd {
 
 		c.add("Reasoning · " + label)
 	case "/cache":
-		c.add(c.cacheReport())
+		c.openContext("cache")
 	case "/new", "/fork":
 		if err := c.branch(name == "/fork"); err != nil {
 			c.add("! " + err.Error())
