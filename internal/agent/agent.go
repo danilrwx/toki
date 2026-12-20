@@ -215,6 +215,11 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 					}
 
 					s.noteFailure("", turnErr)
+					// A first diagnostic makes a new chat resumable. A rolled-back
+					// prompt in an existing chat must not change the selection.
+					if s.stored > 0 || s.Saved() {
+						s.pendingActivity = time.Time{}
+					}
 
 					if err := s.saveTurn(); err != nil {
 						turnErr = errors.Join(turnErr, fmt.Errorf("save diagnostic: %w", err))

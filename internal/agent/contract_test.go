@@ -941,6 +941,13 @@ func TestActivityRequiresLockAndDurableTurn(t *testing.T) {
 
 	check(b.session)
 
+	a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) { return completion{}, context.DeadlineExceeded })
+	if _, err := a.Turn(t.Context(), "timeout"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+
+	check(b.session)
+
 	a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) {
 		if err := b.IncludeLocal("later", "done"); err != nil {
 			t.Fatal(err)
