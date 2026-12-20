@@ -73,7 +73,7 @@ func (s *Session) saveDiagnostic(cause error, emit Emit) error {
 
 	s.noteFailure("", cause)
 
-	if s.stored > 0 || s.Saved() {
+	if !s.DraftOnly && (s.stored > 0 || s.Saved()) {
 		return s.save()
 	}
 

@@ -19,18 +19,40 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 type savedDraft struct {
-	Binding   string
-	Input     Input
-	Remaining []Input `json:",omitempty"`
+	Submitting int `json:",omitempty"`
+	Binding    string
+	Input      Input
+	Remaining  []Input `json:",omitempty"`
 }
 
 const draftLimit = 64 << 20
 
 // Drafts are private, local editor state, never journal entries or selections.
 func (s *Session) SaveDraft(input Input, remaining ...Input) error {
+	return s.saveDraft(savedDraft{Input: input, Remaining: remaining})
+}
+
+// StageSubmission protects a previously saved draft until the journal contains
+// its input. Do not start a new draft log for ordinary outgoing prompts.
+func (s *Session) StageSubmission(input Input, remaining []Input) error {
+	if s.dir == "" {
+		return nil
+	}
+
+	if _, err := os.Lstat(filepath.Join(s.dir, "draft.json")); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+
+	return s.saveDraft(savedDraft{Input: input, Remaining: remaining, Submitting: len(s.Messages)})
+}
+
+func (s *Session) saveDraft(d savedDraft) error {
 	if s.dir == "" {
 		return nil
 	}
@@ -40,7 +62,7 @@ func (s *Session) SaveDraft(input Input, remaining ...Input) error {
 	}
 
 	path := filepath.Join(s.dir, "draft.json")
-	if input.Text == "" && len(input.Images) == 0 && len(remaining) == 0 {
+	if d.Input.Text == "" && len(d.Input.Images) == 0 && len(d.Remaining) == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -62,7 +84,9 @@ func (s *Session) SaveDraft(input Input, remaining ...Input) error {
 		return errors.New("choose a model to save a draft")
 	}
 
-	data, err := json.Marshal(savedDraft{Binding: s.Binding, Input: input, Remaining: remaining})
+	d.Binding = s.Binding
+
+	data, err := json.Marshal(d)
 	if err != nil {
 		return err
 	}
@@ -124,6 +148,26 @@ func (s *Session) LoadDrafts() (Input, []Input, error) {
 
 	if saved.Binding != s.Binding {
 		return Input{}, nil, errors.New("draft belongs to another connection")
+	}
+
+	// Pending skills may precede the submitted input. A later identical
+	// prompt elsewhere in the journal must not consume this draft.
+	i := saved.Submitting
+	if i > 0 && i < s.stored {
+		for i < s.stored && s.Messages[i].Role == "system" {
+			i++
+		}
+
+		if i < s.stored {
+			m := s.Messages[i]
+			if m.Role == "user" && !m.LocalBash && m.Content == saved.Input.Text && slices.Equal(m.Images, saved.Input.Images) {
+				if len(saved.Remaining) == 0 {
+					return Input{}, nil, nil
+				}
+
+				return saved.Remaining[0], saved.Remaining[1:], nil
+			}
+		}
 	}
 
 	return saved.Input, saved.Remaining, nil

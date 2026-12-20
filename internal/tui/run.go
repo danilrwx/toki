@@ -62,6 +62,8 @@ func (p *replyPreview) snapshot() string {
 }
 
 type runState struct {
+	submitted         *agent.Input
+	committed         func() int
 	retryWait         agent.RetryWait
 	action            string
 	actionSince       time.Time
@@ -92,13 +94,22 @@ func (c *chat) begin(kind operation, work func(context.Context) tea.Msg) tea.Cmd
 	}
 }
 
-func (r *runState) finish() {
+func (c *chat) finish() { c.finishRun(false) }
+
+func (c *chat) finishRun(success bool) {
+	r := &c.runState
 	if r.cancel != nil {
 		r.cancel()
 	}
 
 	if r.join != nil {
 		r.join()
+	}
+
+	if r.committed != nil {
+		c.steer.finish(r.committed(), r.submitted, !success && !c.agent.CanRetry())
+		r.committed = nil
+		r.submitted = nil
 	}
 
 	r.cancel = nil
@@ -136,6 +147,7 @@ func (c *chat) startAnswer(work func(context.Context, func() []agent.Input, func
 
 		return result{answer: answer, err: err, elapsed: time.Since(start)}
 	})
+	c.committed = a.Session().TrackInputs()
 	c.action = "Waiting for model"
 	c.actionSince = c.started
 	c.stream = stream

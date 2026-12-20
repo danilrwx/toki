@@ -34,7 +34,7 @@ func (c *chat) saveDraft() error {
 	return nil
 }
 
-func (c *chat) persistDrafts(inputs []agent.Input) error {
+func safeDrafts(inputs []agent.Input) []agent.Input {
 	var safe []agent.Input
 
 	for _, in := range inputs {
@@ -44,6 +44,11 @@ func (c *chat) persistDrafts(inputs []agent.Input) error {
 		}
 	}
 
+	return safe
+}
+
+func (c *chat) persistDrafts(inputs []agent.Input) error {
+	safe := safeDrafts(inputs)
 	if len(safe) == 0 {
 		return c.agent.Session().SaveDraft(agent.Input{})
 	}

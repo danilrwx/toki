@@ -180,8 +180,14 @@ func TestDraftRestart(t *testing.T) {
 
 	c.finish()
 
-	if draft, err := next.LoadDraft(); err != nil || draft.Text != "" || len(draft.Images) != 0 {
-		t.Fatal("sent prompt recovered as draft")
+	c.recoverPending()
+
+	if err := c.saveDraft(); err != nil {
+		t.Fatal(err)
+	}
+
+	if draft, err := next.LoadDraft(); err != nil || draft.Text != text || len(draft.Images) != 1 {
+		t.Fatal("draft lost before worker started")
 	}
 }
 
@@ -301,5 +307,20 @@ func TestInitialCommandParksSavedDraft(t *testing.T) {
 	in, err := s.LoadDraft()
 	if err != nil || in.Text != "saved earlier" || len(in.Images) != 1 {
 		t.Fatal(in, err)
+	}
+}
+
+func TestCanceledTakenSteeringRestoresImages(t *testing.T) {
+	c := localChat(t)
+	_ = c.send("start")
+	c.setDraft(agent.Input{Text: "update", Images: []string{"i"}})
+	c.pushSteering("update")
+	c.steer.Take()
+	c.showDelivered()
+	c.setInput("later")
+	c.Update(result{err: context.Canceled})
+
+	if got := c.currentInput(); got.Text != "update\nlater" || len(got.Images) != 1 {
+		t.Fatal(got)
 	}
 }

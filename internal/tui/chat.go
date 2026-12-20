@@ -235,6 +235,7 @@ func (c *chat) Init() tea.Cmd {
 		}
 
 		cmd := c.send(c.initial)
+		c.submitted = &agent.Input{Text: c.initial}
 		c.recoverDraft()
 
 		return tea.Batch(focus, cmd)
@@ -454,7 +455,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.preview = ""
 		c.cacheAlerts()
 
-		c.finish()
+		c.finishRun(m.err == nil)
 
 		suffix := ""
 		if c.ranTool {

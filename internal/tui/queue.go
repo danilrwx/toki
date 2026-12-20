@@ -33,11 +33,12 @@ type queuedInput struct {
 }
 
 // The worker takes pending inputs under the same lock used by picker edits.
-// Once taken, only delivery notices remain for the UI to display.
+// Keep taken inputs until the session writer has confirmed their commit.
 type steeringQueue struct {
 	mu        sync.Mutex
 	pending   []queuedInput
 	delivered []agent.Input
+	taken     []queuedInput
 }
 
 func (q *steeringQueue) push(item queuedInput) bool {
@@ -111,9 +112,24 @@ func (q *steeringQueue) Take() []agent.Input {
 	}
 
 	q.delivered = append(q.delivered, inputs...)
+	q.taken = append(q.taken, q.pending...)
 	q.pending = nil
 
 	return inputs
+}
+
+// Called after the worker has stopped. Restore in the original order,
+// before messages which arrived while the request was in flight.
+func (q *steeringQueue) finish(committed int, submitted *agent.Input, restore bool) {
+	if restore {
+		if submitted != nil {
+			q.taken = append([]queuedInput{{Input: *submitted}}, q.taken...)
+		}
+
+		q.pending = append(q.taken[min(committed, len(q.taken)):], q.pending...)
+	}
+
+	q.taken = nil
 }
 
 func (q *steeringQueue) drain() []queuedInput {
@@ -275,14 +291,20 @@ func (c *chat) continueWork(ok bool) tea.Cmd {
 		c.showDelivered()
 		c.showQueuedInput(first)
 
-		return c.runTurn(first)
+		cmd := c.runTurn(first)
+		c.submitted = &first
+
+		return cmd
 	}
 
 	next := c.queue[0].Input
 	c.queue = slices.Delete(c.queue, 0, 1)
 	c.showQueuedInput(next)
 
-	return c.runTurn(next)
+	cmd := c.runTurn(next)
+	c.submitted = &next
+
+	return cmd
 }
 
 // Bubble Tea v1 exposes unrecognized CSI sequences as a printable byte list.

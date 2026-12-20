@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/terminal"
 )
 
@@ -52,7 +53,14 @@ func (c *chat) submit(value string) tea.Cmd {
 	}
 
 	if c.editIndex == 0 && c.cancel == nil {
-		if err := c.persistDrafts(c.recovered); err != nil {
+		var err error
+		if agent.PossibleSecret(value) {
+			err = c.persistDrafts(c.recovered)
+		} else {
+			err = c.agent.Session().StageSubmission(agent.Input{Text: value, Images: c.images}, safeDrafts(c.recovered))
+		}
+
+		if err != nil {
 			c.add("! " + err.Error())
 			return nil
 		}
@@ -79,7 +87,9 @@ func (c *chat) submit(value string) tea.Cmd {
 
 	label := attachmentLine(len(c.images))
 
+	submitted := agent.Input{Text: value, Images: c.images}
 	cmd := c.send(value)
+	c.submitted = &submitted
 	c.afterDraftSent()
 
 	if display != value {

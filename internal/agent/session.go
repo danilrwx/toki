@@ -361,3 +361,21 @@ func (s *Session) inheritAffinity(parent *Session) {
 		s.AffinityRoot = parent.ID()
 	}
 }
+
+// TrackInputs returns the number of user inputs committed since the start of
+// this turn. Read it only after joining the session writer.
+func (s *Session) TrackInputs() func() int {
+	start := len(s.Messages)
+
+	return func() int {
+		n := 0
+
+		for i := start; i < s.stored; i++ {
+			if s.Messages[i].Role == "user" {
+				n++
+			}
+		}
+
+		return n
+	}
+}

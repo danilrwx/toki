@@ -231,3 +231,39 @@ func TestPruneKeepsRecentlyEditedDraft(t *testing.T) {
 		t.Fatal(removed, err)
 	}
 }
+
+func TestDraftSubmissionSurvivesOnlyUntilCommit(t *testing.T) {
+	a := persistedAgent(t, t.TempDir())
+	s := a.session
+	input := Input{Text: "question", Images: []string{"screen"}}
+
+	rest := []Input{{Text: "next"}}
+	if err := s.SaveDraft(input, rest...); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.StageSubmission(input, rest); err != nil {
+		t.Fatal(err)
+	}
+
+	if d, err := s.LoadDraft(); err != nil || d.Text != "question" {
+		t.Fatal(d, err)
+	}
+
+	committed := s.TrackInputs()
+	if _, err := a.StreamTurn(t.Context(), input, nil, nil); err != nil || committed() != 1 {
+		t.Fatal(err, committed())
+	}
+
+	s.Close()
+
+	opened, err := s.OpenSaved(s.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+
+	if d, err := opened.LoadDraft(); err != nil || d.Text != "next" || len(d.Images) != 0 {
+		t.Fatal(d, err)
+	}
+}
