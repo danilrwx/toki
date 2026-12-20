@@ -1366,3 +1366,22 @@ func TestJumpBetweenPrompts(t *testing.T) {
 		t.Fatal("not at latest answer")
 	}
 }
+
+func TestContextTabs(t *testing.T) {
+	c := testChat(t)
+	c.execute("/context")
+
+	for _, title := range []string{"Usage", "Cache", "Turns", "Context"} {
+		c.key(tea.KeyMsg{Type: tea.KeyTab})
+
+		if !strings.Contains(c.View(), "["+title+"]") {
+			t.Fatal(title, c.View())
+		}
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if c.statsPanel != nil {
+		t.Fatal("panel stayed open")
+	}
+}

@@ -26,6 +26,7 @@ import (
 )
 
 type statsPanel struct {
+	contextPanel    *contextPanel
 	card            *statusCard
 	savings         *agent.ContextStats
 	loadErr, loaded bool
@@ -94,6 +95,11 @@ func (c *chat) statusLimits() tea.Cmd {
 
 func (c *chat) statsKey(key tea.KeyMsg) tea.Cmd {
 	p := c.statsPanel
+
+	if p.contextPanel != nil {
+		c.contextKey(key.String())
+		return nil
+	}
 
 	switch key.String() {
 	case "esc", "q", "ctrl+c", "enter":
@@ -164,6 +170,10 @@ func (p statsPanel) tabs(width int) string {
 }
 
 func (p statsPanel) view(width, height int) string {
+	if p.contextPanel != nil {
+		return p.contextView(width, height)
+	}
+
 	w := min(104, width-2)
 	margin := strings.Repeat(" ", (width-w)/2)
 	hint := "← → tabs · ↑↓ scroll · Esc back"

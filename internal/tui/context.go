@@ -119,6 +119,12 @@ func (c *chat) contextReport() string {
 		lines = append(lines, fmt.Sprintf("Omitted · %s across %d file diffs", contextBytes(s.DiffBytes), s.FileDiffs))
 	}
 
+	for _, entry := range s.Largest {
+		if entry.Bytes > 0 {
+			lines = append(lines, fmt.Sprintf("Projected #%d · %s · %s", entry.Index, entry.Role, contextBytes(entry.Bytes)))
+		}
+	}
+
 	return strings.Join(lines, "\n")
 }
 

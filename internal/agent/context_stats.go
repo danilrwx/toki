@@ -16,7 +16,13 @@ package agent
 
 // ContextStats measures projected history, not tokenizer output. Image URLs
 // and encrypted reasoning are opaque; their byte sizes are not token costs.
+type ContextSizeEntry struct {
+	Role         string
+	Index, Bytes int
+}
+
 type ContextStats struct {
+	Largest [5]ContextSizeEntry
 	// Compare the same set of measured results. Older journal entries and
 	// synthetic tool replies have no recorded pre-filter size.
 	MeasuredResults, OriginalBytes, ProjectedBytes, FilteredResults, Compactions int
@@ -55,6 +61,15 @@ func (a *Agent) ContextStats() ContextStats {
 	stats.Summarized = max(0, a.session.summaryEnd()-1)
 
 	for i, m := range history {
+		for j, e := range stats.Largest {
+			if len(m.Content) > e.Bytes {
+				copy(stats.Largest[j+1:], stats.Largest[j:])
+				stats.Largest[j] = ContextSizeEntry{Role: m.Role, Index: i + 1, Bytes: len(m.Content)}
+
+				break
+			}
+		}
+
 		switch m.Role {
 		case "system":
 			stats.Instructions += len(m.Content)

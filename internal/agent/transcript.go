@@ -24,6 +24,7 @@ import (
 
 // Journal records include local metadata. Protocol adapters select only wire fields.
 type message struct {
+	RequestUsage  []Usage           `json:"local_request_usage,omitempty"`
 	LocalBash     bool              `json:"local_bash,omitempty"`
 	fileDiff      bool              // Only on the derived request history.
 	OriginalBytes *int              `json:"local_original_bytes,omitempty"`
@@ -229,4 +230,15 @@ func (s *Session) Last() (string, string) {
 	}
 
 	return "", ""
+}
+
+// ReplyUsage visits completed turns newest first. Historical replies may
+// contain only aggregate counters and the last request.
+func (s *Session) ReplyUsage(yield func(ReplyStats, []Usage) bool) {
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		m := s.Messages[i]
+		if m.Reply != nil && !yield(*m.Reply, slices.Clone(m.RequestUsage)) {
+			return
+		}
+	}
 }

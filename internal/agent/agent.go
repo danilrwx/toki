@@ -65,6 +65,7 @@ type Agent struct {
 	limits        Limits
 	usage         Usage
 	lastRequest   Usage
+	requestUsage  []Usage
 	model         generation
 
 	bashEnv       BashEnv
@@ -314,7 +315,12 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 			}
 
 			stats := a.Stats()
+
 			reply.Reply = &ReplyStats{Elapsed: a.clock().Sub(started), Request: stats.Request, Turn: stats.Turn}
+			if len(a.requestUsage) > 1 {
+				reply.RequestUsage = a.requestUsage
+			}
+
 			s.Messages = append(s.Messages, reply.message)
 
 			return reply.Content, nil
