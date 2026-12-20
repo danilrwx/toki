@@ -606,3 +606,51 @@ func TestScrollFrameHasNoTerminalTabs(t *testing.T) {
 	c.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress, X: 2, Y: 1})
 	check()
 }
+
+func TestDoubleClickCopiesTrimmedLine(t *testing.T) {
+	c := testChat(t)
+	c.view.MouseWheelEnabled = true
+	c.message("stats", "  one  two  \n  other line  ")
+
+	var copied string
+
+	c.copyText = func(text string) error { copied = text; return nil }
+
+	click := func(x, y int) tea.Cmd {
+		c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: x, Y: y})
+		_, cmd := c.Update(tea.MouseMsg{Button: tea.MouseButtonNone, Action: tea.MouseActionRelease, X: x, Y: y})
+
+		return cmd
+	}
+	if cmd := click(5, 0); cmd != nil {
+		t.Fatal("single click copied")
+	}
+
+	c.lineClick.at = time.Now().Add(-doubleClickInterval - time.Second)
+
+	if cmd := click(5, 0); cmd != nil {
+		t.Fatal("slow second click copied")
+	}
+
+	if cmd := click(5, 1); cmd != nil {
+		t.Fatal("different line copied")
+	}
+
+	if cmd := click(5, 0); cmd != nil {
+		t.Fatal("different line copied")
+	}
+
+	if cmd := click(6, 0); cmd == nil {
+		t.Fatal("double click missed")
+	} else {
+		c.Update(cmd())
+	}
+
+	if copied != "one  two" {
+		t.Fatalf("unexpected clipboard: %q", copied)
+	}
+
+	if c.drag != nil || c.lineClick != (lineClick{}) {
+		t.Fatal("click state not cleared")
+	}
+}

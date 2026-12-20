@@ -123,7 +123,7 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Move the prompt to the top | Ctrl+L or `/clear`; scroll up or press PgUp to see earlier messages |
 | Scroll / jump to the beginning or end | Wheel or PgUp/PgDn / Ctrl+Home or Ctrl+End |
 | Paste a screenshot or text | Ctrl+V or `/paste` |
-| Copy text to clipboard | Left drag, then release (with wheel scrolling enabled) |
+| Copy text to clipboard | Left drag and release, or double-click to copy a whole line without surrounding whitespace |
 | Copy the last answer as Markdown | `/copy` or Alt+C (`/clip` also works) |
 | Quote selected text in the draft | Right drag, then release (with mouse tracking enabled) |
 | Select text for native copy | Shift+drag, or `/mouse` then drag |

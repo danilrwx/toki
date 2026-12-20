@@ -16,10 +16,19 @@ package cli
 
 import (
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 )
+
+const doubleClickInterval = 350 * time.Millisecond
+
+type lineClick struct {
+	at           time.Time
+	x, y, offset int
+	text         string
+}
 
 // Freeze the visible frame so streaming updates cannot move text under a drag.
 type selection struct {
@@ -92,6 +101,10 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 			}
 		}
 
+		if m.Button != tea.MouseButtonLeft || drag.button != nil || drag.history == nil {
+			c.lineClick = lineClick{}
+		}
+
 		c.drag = drag
 
 		return nil
@@ -134,9 +147,16 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 
-	text := c.drag.text()
-	quote := c.drag.start.Button == tea.MouseButtonRight
+	drag := c.drag
+
 	c.drag = nil
+	if !drag.moved && drag.start.Button == tea.MouseButtonLeft && drag.history != nil && c.confirmModel == nil {
+		return c.copyLineOnDoubleClick(drag, time.Now())
+	}
+
+	c.lineClick = lineClick{}
+	text := drag.text()
+	quote := drag.start.Button == tea.MouseButtonRight
 
 	if strings.TrimSpace(text) == "" {
 		return nil
@@ -151,6 +171,32 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 	}
 
 	return c.copyClipboard(text, false)
+}
+
+func (c *chat) copyLineOnDoubleClick(drag *selection, now time.Time) tea.Cmd {
+	x, y := drag.start.X, drag.start.Y
+	previous := c.lineClick
+	c.lineClick = lineClick{}
+
+	rows := strings.SplitN(drag.screen, "\n", y+2)
+	if y < 0 || y >= len(rows) {
+		return nil
+	}
+
+	text := strings.TrimSpace(ansi.Strip(rows[y]))
+	if text == "" {
+		return nil
+	}
+
+	current := lineClick{at: now, x: x, y: y, offset: drag.history.offset, text: text}
+	// Leave a little room for small pointer movements between clicks.
+	if now.Sub(previous.at) <= doubleClickInterval && previous.y == y && previous.offset == current.offset && previous.text == text && x >= previous.x-2 && x <= previous.x+2 {
+		return c.copyClipboard(text, true)
+	}
+
+	c.lineClick = current
+
+	return nil
 }
 
 func (s *selection) bounds() (tea.MouseMsg, tea.MouseMsg) {
@@ -257,6 +303,7 @@ func (c *chat) mouse(m tea.MouseMsg) tea.Cmd {
 	var cmd tea.Cmd
 
 	if c.view.MouseWheelEnabled && m.Action == tea.MouseActionPress && (m.Button == tea.MouseButtonWheelUp || m.Button == tea.MouseButtonWheelDown) {
+		c.lineClick = lineClick{}
 		if c.drag != nil {
 			delta := c.view.MouseWheelDelta
 			if m.Button == tea.MouseButtonWheelUp {
