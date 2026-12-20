@@ -124,7 +124,11 @@ func (c *chat) startAgent(s *agent.Session, model agent.Model, alias string, nam
 		return nil, err
 	}
 
-	a, err := c.cfg.StartSession(s, model, alias, c.emit, instructions)
+	a, err := s.Start(model, alias, c.emit, instructions)
+	if err == nil && c.cfg.UI.ResumeLastViewed {
+		err = s.SelectOpened()
+	}
+
 	if err != nil {
 		return nil, err
 	}

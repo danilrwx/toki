@@ -52,15 +52,6 @@ func Create(path string) error {
 	return errors.Join(err, f.Close())
 }
 
-func (cfg File) StartSession(s *agent.Session, model agent.Model, alias string, emit agent.Emit, instructions string) (*agent.Agent, error) {
-	a, err := s.Start(model, alias, emit, instructions)
-	if err == nil && cfg.UI.ResumeLastViewed {
-		err = s.SelectOpened()
-	}
-
-	return a, err
-}
-
 func (cfg File) ConfigureAgent(a *agent.Agent) {
 	a.SetServers(cfg.Servers)
 	a.SetBashEnv(cfg.Bash)

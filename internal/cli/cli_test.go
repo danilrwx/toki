@@ -497,3 +497,26 @@ func TestValidateBeforeCommandActions(t *testing.T) {
 		t.Fatal("invalid arguments changed user files", entries, err)
 	}
 }
+
+func TestSessionRequestMode(t *testing.T) {
+	for _, tc := range []struct {
+		request sessionRequest
+		want    sessionMode
+	}{
+		{sessionRequest{}, newChat},
+		{sessionRequest{id: "chat-1"}, openByID},
+		{sessionRequest{resume: true, interactive: true}, pickChat},
+		{sessionRequest{resume: true, prompt: true}, requireLatest},
+		{sessionRequest{cont: true}, continueChat},
+		{sessionRequest{cont: true, lastViewed: true}, requireLatest},
+		{sessionRequest{resume: true, interactive: true, lastViewed: true}, requireLatest},
+	} {
+		if got, err := tc.request.mode(); err != nil || got != tc.want {
+			t.Fatal(tc, got, err)
+		}
+	}
+
+	if _, err := (sessionRequest{resume: true, interactive: true, prompt: true}).mode(); err == nil {
+		t.Fatal("picker accepted prompt")
+	}
+}

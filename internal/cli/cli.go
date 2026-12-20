@@ -50,10 +50,81 @@ func Run(ctx context.Context, args []string, version string, in *os.File, out, l
 	return (appPaths{paths}).run(ctx, args, version, in, out, log)
 }
 
+type sessionMode uint8
+
+const (
+	newChat sessionMode = iota
+	openByID
+	pickChat
+	requireLatest
+	continueChat
+)
+
+// A script or a prompt must never be redirected to another chat on contention.
+type sessionRequest struct {
+	id                              string
+	resume, cont                    bool
+	interactive, prompt, lastViewed bool
+}
+
+func (r sessionRequest) mode() (sessionMode, error) {
+	switch {
+	case r.id != "" && (r.resume || r.cont) || r.resume && r.cont:
+		return newChat, errors.New("choose only one of --session ID, --resume or --continue")
+	case r.id != "":
+		return openByID, nil
+	case r.resume && r.interactive && !r.lastViewed:
+		if r.prompt {
+			return newChat, errors.New("use --continue with a prompt, or --session ID for a specific chat")
+		}
+
+		return pickChat, nil
+	case r.cont && !r.lastViewed:
+		return continueChat, nil
+	case r.resume || r.cont:
+		return requireLatest, nil
+	default:
+		return newChat, nil
+	}
+}
+
+func (r sessionRequest) open(ctx context.Context, paths appPaths, in, out *os.File, cfg config.File) (*agent.Session, error) {
+	mode, err := r.mode()
+	if err != nil {
+		return nil, err
+	}
+
+	base, err := agent.OpenSessionAt(paths.Home, paths.Project, mode == continueChat || mode == requireLatest)
+	notice := ""
+
+	if mode == continueChat && errors.Is(err, agent.ErrNoSession) {
+		return agent.OpenSessionAt(paths.Home, paths.Project, false)
+	}
+
+	if mode == continueChat && errors.Is(err, agent.ErrSessionBusy) && r.interactive && !r.prompt {
+		mode = pickChat
+		notice = "Last session is open elsewhere. Choose another or press Esc."
+		base, err = agent.OpenSessionAt(paths.Home, paths.Project, false)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	switch mode {
+	case pickChat:
+		return tui.PickSession(ctx, in, out, base, cfg, notice)
+	case openByID:
+		return base.OpenSaved(r.id)
+	default:
+		return base, nil
+	}
+}
+
 func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *os.File) error {
 	home, cwd, root := paths.Home, paths.Project, paths.Config
 	out, log := c.Writer, c.ErrWriter
-	print, resume := c.Bool("print"), c.Bool("resume") || c.Bool("continue")
+	print := c.Bool("print")
 	alias, sessionID, names := c.String("model"), c.String("session"), c.StringSlice("skill")
 
 	if c.NArg() > 1 {
@@ -107,47 +178,16 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 		return errors.New("missing prompt or stdin")
 	}
 
-	if sessionID != "" && resume || c.Bool("resume") && c.Bool("continue") {
-		return errors.New("choose only one of --session ID, --resume or --continue")
-	}
-
 	file, tty := out.(*os.File)
 	interactive := tty && !print && term.IsTerminal(in.Fd()) && term.IsTerminal(file.Fd())
+	request := sessionRequest{id: sessionID, resume: c.Bool("resume"), cont: c.Bool("continue"), interactive: interactive, prompt: input != "", lastViewed: cfg.UI.ResumeLastViewed}
 
-	picker := interactive && c.Bool("resume") && !cfg.UI.ResumeLastViewed
-	if picker && input != "" {
-		return errors.New("use --continue with a prompt, or --session ID for a specific chat")
-	}
-
-	session, err := agent.OpenSessionAt(home, cwd, resume && !picker)
-	notice := ""
-
-	if errors.Is(err, agent.ErrNoSession) && c.Bool("continue") && !cfg.UI.ResumeLastViewed {
-		session, err = agent.OpenSessionAt(home, cwd, false)
-	} else if errors.Is(err, agent.ErrSessionBusy) && interactive && input == "" && c.Bool("continue") && !cfg.UI.ResumeLastViewed {
-		picker = true
-		notice = "Last session is open elsewhere. Choose another or press Esc."
-		session, err = agent.OpenSessionAt(home, cwd, false)
-	}
-
-	if err != nil {
+	session, err := request.open(ctx, paths, in, file, cfg)
+	if err != nil || session == nil {
 		return err
 	}
 
-	if picker {
-		session, err = tui.PickSession(ctx, in, file, session, cfg, notice)
-		if err != nil || session == nil {
-			return err
-		}
-	} else if sessionID != "" {
-		session, err = session.OpenSaved(sessionID)
-		if err != nil {
-			return err
-		}
-	}
-
-	resume = session.Saved()
-
+	resume := session.Saved()
 	defer session.Close()
 
 	if alias == "" {
@@ -211,7 +251,11 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 		}
 	}
 
-	a, err := cfg.StartSession(session, model, alias, emit, instructions)
+	a, err := session.Start(model, alias, emit, instructions)
+	if err == nil && cfg.UI.ResumeLastViewed {
+		err = session.SelectOpened()
+	}
+
 	if err != nil {
 		return err
 	}
