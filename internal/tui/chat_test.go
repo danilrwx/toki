@@ -846,7 +846,7 @@ func TestFooterUsesLastRowWithAndWithoutImage(t *testing.T) {
 	c.Update(terminal.ClipboardResult{Image: "fixture"})
 
 	rows := strings.Split(ansi.Strip(c.View()), "\n")
-	if len(rows) != c.height || strings.TrimSpace(rows[c.height-3]) != "[Image]" || !strings.Contains(rows[c.height-2], "┃ caption") || !strings.Contains(rows[c.height-1], "model-primary") {
+	if len(rows) != c.height || !strings.Contains(rows[c.height-3], "[Image] · Enter Send") || !strings.Contains(rows[c.height-2], "┃ caption") || !strings.Contains(rows[c.height-1], "model-primary") {
 		t.Fatal(c.View())
 	}
 
@@ -908,7 +908,7 @@ func TestWorkingHasNoBlankRowBeforeInput(t *testing.T) {
 		}
 
 		if image {
-			if strings.TrimSpace(rows[n+1]) != "[Image]" {
+			if !strings.Contains(rows[n+1], "[Image] · Enter Redirect") {
 				t.Fatal(c.View())
 			}
 
@@ -1494,5 +1494,25 @@ func TestResumeRecapKeepsSelection(t *testing.T) {
 
 	if c.statsPanel != nil || c.selected != 1 || c.editor.Value() != "/resume " {
 		t.Fatal("lost selection")
+	}
+}
+
+func TestContextualHints(t *testing.T) {
+	c := testChat(t)
+	for input, want := range map[string]string{"!pwd": "shared with the model", "!!pwd": "out of chat history"} {
+		c.setInput(input)
+
+		if !strings.Contains(c.editorHint(), want) {
+			t.Fatal(c.View())
+		}
+	}
+
+	c.setInput("please check")
+
+	_ = c.send("work")
+	defer c.finish()
+
+	if !strings.Contains(c.editorHint(), "Ctrl+Q Queue") {
+		t.Fatal(c.View())
 	}
 }

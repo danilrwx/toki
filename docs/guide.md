@@ -139,6 +139,8 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 
 **MCP calls.** In the live chat, Toki groups consecutive calls to the same tool. For example, `Loop  read_post ×6` means six calls to `mcp__loop__read_post`. Press Ctrl+O to see each call with its full name. Press Ctrl+O again to return to the compact view.
 
+The input hint distinguishes shared and private Bash output. During a response, the hint explains how to redirect the current task or queue a new one.
+
 **Local Bash.** At an idle prompt, enter `!git status` to share a result with the next model request, or `!!git status` to keep it out of the journal and model context. Both run immediately in the project with the configured Bash environment, timeout and output limit. Pasted and multiline commands require a second Enter. Esc cancels the process but cannot undo its effects. `!!` is not a sandbox: files and changes remain accessible to later commands.
 
 **Secret warning.** Toki checks outgoing prompt text locally, including expanded pastes, queue entries and steering. For a likely key, token or password, edit the text or repeat the same send shortcut to confirm. Noninteractive requests fail instead. `!` runs locally but withholds a suspected secret from the conversation. These checks are heuristic. They don't inspect images or automatically screen agent tool calls and results.

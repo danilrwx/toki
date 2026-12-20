@@ -323,6 +323,22 @@ func (c *chat) activityLabel() string {
 func (c *chat) editorHint() string {
 	spacer := ""
 
+	value := c.editor.Value()
+	if c.height >= 10 && c.picker == "" && c.queuePicker == nil && !c.pasting && len(c.images) == 0 && c.editIndex == 0 && c.mention == "" {
+		switch {
+		case c.cancel == nil && strings.HasPrefix(value, "!!"):
+			spacer = "Local Bash · Output stays out of chat history and model context"
+		case c.cancel == nil && strings.HasPrefix(value, "!"):
+			spacer = "Local Bash · Command and output shared with the model"
+		case c.operation == answering && !c.stopping && strings.TrimSpace(value) != "" && !strings.HasPrefix(strings.TrimSpace(value), "/") && !strings.HasPrefix(value, "!"):
+			spacer = "Enter Redirect this task · Ctrl+Q Queue next task"
+		}
+
+		if spacer != "" {
+			return terminal.Dim.Render(ansi.Truncate(spacer, c.width, "…"))
+		}
+	}
+
 	if c.cancel != nil {
 		if c.activityRows() == 0 {
 			return c.activityLabel()
@@ -359,7 +375,18 @@ func (c *chat) editorHint() string {
 	if c.pasting {
 		spacer = terminal.Dim.Render("Pasting…")
 	} else if len(c.images) > 0 {
-		spacer = terminal.Dim.Render(ansi.Truncate("  "+strings.TrimSpace(imageLabel(len(c.images))), c.width, "…"))
+		label := strings.TrimSpace(imageLabel(len(c.images)))
+		if c.width >= 48 && c.height >= 10 {
+			if c.operation == answering {
+				label += " · Enter Redirect · Ctrl+Q Queue"
+			} else {
+				label += " · Enter Send"
+			}
+
+			label += " · Esc Remove last"
+		}
+
+		spacer = terminal.Dim.Render(ansi.Truncate("  "+label, c.width, "…"))
 	}
 
 	return spacer
