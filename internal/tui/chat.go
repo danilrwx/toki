@@ -51,6 +51,7 @@ type entry struct {
 const inputPrompt = "┃ "
 
 type inputState struct {
+	panelNotice   string
 	confirmation  [32]byte
 	pastedShell   bool
 	draftDirty    bool

@@ -279,3 +279,26 @@ func TestSettingsEffortPerModel(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsPanel(t *testing.T) {
+	c := testChat(t)
+	c.setInput(settingsPrefix)
+
+	if !strings.Contains(c.View(), "Interface") || !strings.Contains(c.View(), "[ ]") {
+		t.Fatal(c.View())
+	}
+
+	c.selected = 3
+	c.key(tea.KeyMsg{Type: tea.KeySpace})
+
+	if !c.expanded {
+		t.Fatal(c.View())
+	}
+
+	c.setInput("/settings statusline")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.statuslineEdit == nil {
+		t.Fatal(c.View())
+	}
+}

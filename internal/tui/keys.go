@@ -26,6 +26,7 @@ import (
 )
 
 func (c *chat) key(k tea.KeyMsg) tea.Cmd {
+	c.panelNotice = ""
 	previousEscape := c.lastEscape
 	c.lastEscape = time.Time{}
 
@@ -161,6 +162,13 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	}
 
 	value := c.editor.Value()
+
+	if key == " " && c.settingsPanel() && value == settingsPrefix && len(c.menu) > 0 {
+		switch strings.TrimPrefix(c.menu[c.selected].value, settingsPrefix) {
+		case "welcome", "updates", "quota", "mouse", "bash":
+			return c.execute(value)
+		}
+	}
 
 	switch key {
 	case "ctrl+r":

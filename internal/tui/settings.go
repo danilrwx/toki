@@ -29,7 +29,7 @@ import (
 const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
-	"model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
+	"statusline": "Status line", "model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
 	"welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "action": "When context fills", "extended": "Extended context",
 }
 
@@ -102,6 +102,7 @@ func (c *chat) settingsMenu(query string) {
 		{"budget", budget},
 		{"action", c.cfg.Context.FillAction()},
 		{"extended", onOff(c.cfg.Context.AllowsExtended())},
+		{"statusline", "→"},
 	}
 	name, q, sub := strings.Cut(query, " ")
 	current := ""
@@ -172,7 +173,14 @@ func (c *chat) settingsMenu(query string) {
 	}
 }
 
+func (c *chat) settingNotice(text string) {
+	c.panelNotice = singleLine(text)
+	c.add(text)
+}
+
 func (c *chat) settings(arg string) tea.Cmd {
+	c.panelNotice = ""
+
 	name, value, sub := strings.Cut(arg, " ")
 	if arg == "" {
 		c.setInput(settingsPrefix)
@@ -185,7 +193,7 @@ func (c *chat) settings(arg string) tea.Cmd {
 
 	save := func(section, key string, v any) bool {
 		if err := c.cfg.SaveSetting(section, key, v); err != nil {
-			c.add("! Settings not saved: " + err.Error())
+			c.settingNotice("! Settings not saved: " + err.Error())
 			return false
 		}
 
@@ -196,6 +204,9 @@ func (c *chat) settings(arg string) tea.Cmd {
 
 	if !sub {
 		switch name {
+		case "statusline":
+			c.restoreDraft()
+			return c.openStatuslineEditor()
 		case "welcome":
 			if !save("ui", "welcome", !c.cfg.WelcomeEnabled()) {
 				return nil
@@ -203,7 +214,7 @@ func (c *chat) settings(arg string) tea.Cmd {
 
 			c.cfg.UI.Welcome = new(!c.cfg.WelcomeEnabled())
 			if *c.cfg.UI.Welcome && !c.cfg.WelcomeEnabled() {
-				c.add("Disabled by TOKI_WELCOME=0")
+				c.settingNotice("Disabled by TOKI_WELCOME=0")
 			}
 		case "quota":
 			if !save("ui", "subscription_refresh", !c.cfg.RefreshLimits()) {
@@ -223,7 +234,7 @@ func (c *chat) settings(arg string) tea.Cmd {
 
 			c.cfg.Update.Automatic = new(!c.cfg.UpdatesEnabled())
 			if *c.cfg.Update.Automatic && !c.cfg.UpdatesEnabled() {
-				c.add("Disabled by TOKI_AUTO_UPDATE=0")
+				c.settingNotice("Disabled by TOKI_AUTO_UPDATE=0")
 			}
 
 			cmd = c.autoUpdate()
@@ -247,11 +258,11 @@ func (c *chat) settings(arg string) tea.Cmd {
 		}
 	} else if name == "model" {
 		if err := c.cfg.SaveDefaultModel(value); err != nil {
-			c.add("! Default model: " + err.Error())
+			c.settingNotice("! Default model: " + err.Error())
 			return nil
 		}
 
-		c.add("Default model · " + value)
+		c.settingNotice("Default model · " + value)
 	} else if name == "effort" {
 		alias := c.agent.Session().Alias
 
@@ -269,7 +280,7 @@ func (c *chat) settings(arg string) tea.Cmd {
 
 		c.cfg.Effort[alias] = value
 		if err := c.agent.SetDefaultEffort(value); err != nil {
-			c.add("! Default saved, but chat unchanged: " + err.Error())
+			c.settingNotice("! Default saved, but chat unchanged: " + err.Error())
 		}
 	} else {
 		switch name {
@@ -289,9 +300,9 @@ func (c *chat) settings(arg string) tea.Cmd {
 			c.cfg.ConfigureContext(c.agent)
 
 			if c.cfg.Context.Budget.String() == "off" {
-				c.add("Automatic context management is off · /settings budget")
+				c.settingNotice("Automatic context management is off · /settings budget")
 			} else if c.agent.Session().ContextPaused {
-				c.add("Paused in this chat · /context auto to resume")
+				c.settingNotice("Paused in this chat · /context auto to resume")
 			}
 		case "budget":
 			if !save("context", "budget", value) {
@@ -299,14 +310,14 @@ func (c *chat) settings(arg string) tea.Cmd {
 			}
 
 			if err := c.cfg.Context.Budget.UnmarshalText([]byte(value)); err != nil {
-				c.add(err.Error())
+				c.settingNotice(err.Error())
 				return nil
 			}
 
 			c.cfg.ConfigureContext(c.agent)
 
 			if value != "off" && c.agent.Session().ContextPaused {
-				c.add("Paused in this chat · /context auto to resume")
+				c.settingNotice("Paused in this chat · /context auto to resume")
 			}
 		case "environment":
 			if !save("bash", "inherit", value) {

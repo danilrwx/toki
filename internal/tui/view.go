@@ -109,6 +109,10 @@ func (c *chat) viewScreen() string {
 		return c.statsPanel.view(c.width, c.height)
 	}
 
+	if c.settingsPanel() {
+		return c.settingsView()
+	}
+
 	if c.statuslineEdit != nil {
 		return c.statuslineView()
 	}
