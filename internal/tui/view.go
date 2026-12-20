@@ -101,28 +101,24 @@ func (c *chat) viewScreen() string {
 		return "tk"
 	}
 
-	if c.gallery.preview != "" {
+	switch c.activeOverlay() {
+	case galleryOverlay:
 		return c.gallery.view(c.width, c.height)
-	}
-
-	if c.browser != nil {
+	case browserOverlay:
 		return c.browser.view(c.panelStatus())
-	}
-
-	if c.statsPanel != nil {
+	case statsOverlay:
 		return c.statsPanel.view(c.width, c.height)
-	}
-
-	if c.modelPanel() {
-		return c.modelView()
-	}
-
-	if c.settingsPanel() {
-		return c.settingsView()
-	}
-
-	if c.statuslineEdit != nil {
+	case statuslineOverlay:
 		return c.statuslineView()
+	case noOverlay:
+		if c.modelPanel() {
+			return c.modelView()
+		}
+
+		if c.settingsPanel() {
+			return c.settingsView()
+		}
+	case queueOverlay: // Draw inline above the composer.
 	}
 
 	var rows []string

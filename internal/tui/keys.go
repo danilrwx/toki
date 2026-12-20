@@ -15,15 +15,42 @@
 package tui
 
 import (
-	"slices"
 	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/danilrwx/toki/internal/agent"
-	"github.com/danilrwx/toki/internal/terminal"
 )
+
+type overlay uint8
+
+const (
+	noOverlay overlay = iota
+	galleryOverlay
+	browserOverlay
+	statsOverlay
+	statuslineOverlay
+	queueOverlay
+)
+
+// Rendering and input must agree on which screen owns the next event.
+func (c *chat) activeOverlay() overlay {
+	switch {
+	case c.gallery.preview != "":
+		return galleryOverlay
+	case c.browser != nil:
+		return browserOverlay
+	case c.statsPanel != nil:
+		return statsOverlay
+	case c.statuslineEdit != nil:
+		return statuslineOverlay
+	case c.queuePicker != nil:
+		return queueOverlay
+	default:
+		return noOverlay
+	}
+}
 
 func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	c.toast = nil
@@ -35,14 +62,14 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return tea.Suspend
 	}
 
-	if c.browser != nil {
+	screen := c.activeOverlay()
+	if screen == browserOverlay {
 		return c.browserKey(k)
 	}
 
 	// Translate list shortcuts before any modal handler consumes the key.
 	if !k.Paste && !k.Alt && (k.Type == tea.KeyCtrlP || k.Type == tea.KeyCtrlN) {
-		modal := c.gallery.preview != "" || c.statsPanel != nil || c.statuslineEdit != nil || c.queuePicker != nil
-		if !modal && len(c.menu) == 0 {
+		if screen == noOverlay && len(c.menu) == 0 {
 			value := c.editor.Value()
 			if c.picker != "" || c.mention != "" || c.modelMenu() || c.settingsPanel() || c.editIndex == 0 && strings.HasPrefix(value, "/") && !strings.Contains(value, " ") {
 				return nil
@@ -54,7 +81,8 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		}
 	}
 
-	if c.gallery.preview != "" {
+	switch screen {
+	case galleryOverlay:
 		switch k.String() {
 		case " ", "esc", "ctrl+c":
 			c.gallery.preview = ""
@@ -65,9 +93,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		}
 
 		return nil
-	}
-
-	if c.statsPanel != nil {
+	case statsOverlay:
 		if !k.Paste {
 			return c.statsKey(k)
 		}
@@ -84,20 +110,23 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 
-	if c.statuslineEdit != nil {
+	switch screen {
+	case statuslineOverlay:
 		if !k.Paste {
 			return c.statuslineKey(k.String())
 		}
 
 		return nil
-	}
-
-	if c.queuePicker != nil {
+	case queueOverlay:
 		if k.Paste || c.queuePickerKey(k.String()) {
 			return nil
 		}
 	}
 
+	return c.composerKey(k, previousEscape)
+}
+
+func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 	if k.Paste {
 		c.confirmation = [32]byte{}
 		c.pastedShell = true
@@ -361,7 +390,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 			return nil
 		}
 	case "alt+up":
-		if !c.pasting && !c.stopping && c.picker == "" && c.editIndex == 0 {
+		if !c.pasting && !c.stopping && c.picker == "" && c.editIndex == 0 && !c.modelMenu() && !c.settingsPanel() {
 			c.queuePicker = &queuePicker{}
 			c.refreshQueuePicker()
 
@@ -400,160 +429,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 
 		return nil
 	case "enter":
-		if c.pasting || !c.validImages() {
-			return nil
-		}
-
-		expanded := c.expand(value)
-		if strings.HasPrefix(expanded, "!") {
-			return c.localBash(expanded)
-		}
-
-		if c.mention != "" && len(c.menu) > 0 {
-			c.completeFile()
-			return nil
-		}
-
-		if c.cancel != nil && c.stopping {
-			return nil
-		}
-
-		if c.editIndex == 0 && strings.HasPrefix(strings.TrimSpace(value), "/") {
-			command := strings.TrimSpace(value)
-			if len(c.menu) > 0 {
-				command = c.menu[c.selected].value
-			}
-
-			name, arg, _ := strings.Cut(command, " ")
-
-			name = canonicalCommand(name)
-			if c.operation == answering && c.cancel != nil {
-				switch name {
-				case "/q", "/exit":
-					if arg != "" {
-						c.add("Unexpected argument for " + name)
-						return nil
-					}
-
-					if len(c.images) > 0 {
-						c.add("Send the images first or press Esc to remove them")
-						return nil
-					}
-
-					c.restoreDraft()
-
-					c.quitAfterTurn = !c.quitAfterTurn
-					if c.quitAfterTurn {
-						c.add("Will quit after this response · /q again to cancel")
-					} else {
-						c.add("Quit cancelled")
-					}
-
-					return nil
-				case "/effort":
-					if arg != "" {
-						if !slices.Contains(c.efforts(), arg) {
-							c.add("! Unknown effort")
-							return nil
-						}
-
-						if len(c.images) > 0 {
-							c.add("Send the images first or press Esc to remove them")
-							return nil
-						}
-
-						c.nextEffort = &arg
-						c.restoreDraft()
-						c.add("Next reasoning · " + arg)
-
-						return nil
-					}
-				case "/rename":
-					if strings.TrimSpace(arg) != "" {
-						if len(c.images) > 0 {
-							c.add("Send the images first or press Esc to remove them")
-							return nil
-						}
-
-						title := strings.TrimSpace(c.expand(arg))
-						c.nextTitle = &title
-						c.restoreDraft()
-						c.add("Will rename after this response")
-
-						return nil
-					}
-				}
-			}
-
-			if name != "/paste" && name != "/queue" && name != "/steer" && name != "/clip" && name != "/copy" {
-				if len(c.images) > 0 {
-					c.add("Send the images first or press Esc to remove them")
-					return nil
-				}
-
-				if c.cancel != nil && (c.operation != answering || !slices.Contains([]string{"/model", "/effort", "/rename", "/status", "/usage", "/help", "/bash", "/clear", "/mouse", "/search", "/prompts", "/statusline"}, name)) {
-					c.add("Wait for the current response to finish before using " + name)
-					return nil
-				}
-			}
-
-			return c.execute(strings.TrimSpace(value))
-		}
-
-		if c.agent.Session().Alias == "" {
-			c.add("Choose a model with Ctrl+P or /login first")
-			return nil
-		}
-
-		if len(c.images) > 0 && strings.TrimSpace(value) == "" {
-			value = imagePrompt
-			expanded = value
-		}
-
-		display := value
-
-		value = expanded
-		if strings.TrimSpace(value) == "" || c.warnSecret(value, "enter") {
-			return nil
-		}
-
-		if c.editIndex == 0 && c.cancel == nil {
-			if err := c.agent.Session().SaveDraft(agent.Input{}); err != nil {
-				c.add("! " + err.Error())
-				return nil
-			}
-		}
-
-		if c.editIndex != 0 {
-			images := c.images
-			if err := c.forkForEdit(); err != nil {
-				c.add("! " + err.Error())
-				return nil
-			}
-
-			c.images = images
-		}
-
-		if c.cancel != nil {
-			c.pushSteering(value)
-
-			return nil
-		}
-
-		c.setInput("")
-		c.pastes = nil
-
-		label := attachmentLine(len(c.images))
-
-		cmd := c.send(value)
-		c.afterDraftSent()
-
-		if display != value {
-			c.thread[len(c.thread)-1].text = label + strings.Map(terminal.Clean, display)
-			c.reflow()
-		}
-
-		return cmd
+		return c.submit(value)
 	case "ctrl+j", "alt+enter":
 		k = tea.KeyMsg{Type: tea.KeyEnter}
 	}

@@ -547,7 +547,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.MouseMsg:
 		c.lastActive = time.Now()
-		if c.statsPanel != nil {
+		switch c.activeOverlay() {
+		case galleryOverlay, queueOverlay:
+			break
+		case statsOverlay:
 			if c.statsPanel.tools != nil {
 				switch m.Button {
 				case tea.MouseButtonWheelDown:
@@ -566,10 +569,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				c.statsPanel.offset = max(0, c.statsPanel.offset-3)
 			}
 
-			break
-		}
-
-		if c.queuePicker == nil {
+		default:
 			cmd = c.mouse(m)
 		}
 	case terminal.ClipboardResult:
