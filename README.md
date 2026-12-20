@@ -58,8 +58,10 @@ Press **Ctrl+P** to pick a model. Try: `Reproduce the failing test, fix the bug,
 
 - **Fast and lightweight.** One 18 MiB binary. [24 ms to the first prompt and 23 MiB of RAM at idle](docs/benchmarks.md#startup-and-memory) on Linux ARM64.
 - **Token-efficient by design.** Toki can send just the changes when it rereads a file and fold repetitive logs. It used 70% fewer estimated tokens than Codex CLI in [our benchmarks](#benchmarks).
-- **Nothing extra.** Just Bash, [Skills](docs/guide.md#skills) and [MCP](docs/guide.md#plugins-and-mcp). Use your existing tools without indexing your repo or running a background daemon.
+- **Bash first.** One shell tool lets Toki search code, filter results and run tests in a single call. Fewer tool descriptions leave more context for your code. Add [Skills](docs/guide.md#skills) and [MCP](docs/guide.md#plugins-and-mcp) when you need them.
 - **Transparent usage.** Track token usage, cache hits, context savings and estimated costs. See remaining subscription limits right in the terminal when your provider reports them.
+
+Microsoft’s [Freehand study](https://arxiv.org/abs/2612.02442) illustrates the difference: its Bash-only agent used about **350 tokens** for instructions and tool definitions, compared with **5,200–15,100** in the other agents studied (Table 1).
 
 ## Benchmarks
 
