@@ -350,6 +350,18 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.message("", m.answer)
 			c.message("stats", "Side answer · not in context"+tokenStats(m.usage))
 		}
+	case summaryResult:
+		c.finish()
+
+		switch {
+		case errors.Is(m.err, context.Canceled):
+			c.add("Compaction cancelled")
+		case m.err != nil:
+			c.add("! " + m.err.Error())
+		default:
+			after, _ := c.agent.ContextSize()
+			c.add(fmt.Sprintf("Context summarized · %d → ~%d tokens · /context restore to undo", m.before, after) + tokenStats(m.usage))
+		}
 	case handoffResult:
 		c.finishHandoff(m)
 	case idleCheck:
@@ -416,6 +428,11 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case agent.ToolEvent:
 		c.preview = ""
+		if m.Commentary != "" {
+			c.message("", m.Commentary)
+			break
+		}
+
 		if m.Compacted != nil {
 			c.add(terminal.CompactionLabel(*m.Compacted))
 			break

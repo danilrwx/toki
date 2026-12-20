@@ -15,8 +15,11 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/config"
@@ -98,7 +101,11 @@ func (c *chat) contextReport() string {
 		mode += " · paused"
 	}
 
-	lines = append(lines, "Context budget · "+mode)
+	lines = append(lines, "Context budget · "+mode, "When full · "+c.cfg.Context.FillAction())
+
+	if s.Summarized > 0 {
+		lines = append(lines, fmt.Sprintf("Summary · %d earlier journal entries · /context restore to undo", s.Summarized))
+	}
 
 	if s.ArchivedReplies+s.ArchivedTools+s.ArchivedImages > 0 {
 		lines = append(lines, fmt.Sprintf("Checkpoint · %d results (%d stale reads) · %d images · %d replies shortened", s.ArchivedTools, s.Stale, s.ArchivedImages, s.ArchivedReplies))
@@ -122,7 +129,15 @@ func (c *chat) contextCommand(arg string) {
 	case "":
 		c.add(c.contextReport())
 		return
-	case "compact":
+	case "summary":
+		if text := c.agent.ContextSummary(); text != "" {
+			c.message("·", "Context summary\n"+text)
+		} else {
+			c.add("No saved context summary")
+		}
+
+		return
+	case "archive":
 		var saved int
 
 		before := c.agent.ArchivedCount()
@@ -134,7 +149,7 @@ func (c *chat) contextCommand(arg string) {
 			} else if saved == 0 {
 				c.add("Reasoning archived · token savings unknown · /context restore to undo")
 			} else {
-				c.add(fmt.Sprintf("Context checkpoint · ~%d tokens removed · /context restore to undo", saved))
+				c.add(fmt.Sprintf("Context archived · ~%d tokens removed · /context restore to undo", saved))
 			}
 
 			return
@@ -144,7 +159,7 @@ func (c *chat) contextCommand(arg string) {
 	case "auto":
 		err = c.agent.ResumeCompaction()
 	default:
-		c.add("Usage: /context [compact|restore|auto]")
+		c.add("Usage: /context [compact|summary|archive|restore|auto]")
 		return
 	}
 
@@ -154,4 +169,25 @@ func (c *chat) contextCommand(arg string) {
 	}
 
 	c.add(c.contextReport())
+}
+
+type summaryResult struct {
+	before int
+	usage  agent.Usage
+	err    error
+}
+
+func (c *chat) startSummary(focus string) tea.Cmd {
+	a := c.agent
+	if !a.Session().HasTurns() {
+		c.add("No older turns to summarize")
+		return nil
+	}
+
+	before, _ := a.ContextSize()
+
+	return tea.Batch(pulse(), c.begin(compacting, func(ctx context.Context) tea.Msg {
+		usage, err := a.Summarize(ctx, focus)
+		return summaryResult{before, usage, err}
+	}))
 }

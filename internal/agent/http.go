@@ -258,6 +258,12 @@ func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]
 		_ = res.Body.Close()
 		out.limits = limits
 
+		// EOF can race cancellation. Keep reported usage, but don't offer a
+		// retry for an answer the caller deliberately stopped.
+		if err != nil && req.Context().Err() != nil {
+			return out, req.Context().Err()
+		}
+
 		return out, err
 	}
 }

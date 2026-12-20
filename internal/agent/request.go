@@ -61,18 +61,26 @@ const (
 	textOnly requestMode = iota
 	withTools
 	cacheRefresh
+	summarizing
 )
 
 func (a *Agent) complete(ctx context.Context, history []message, mode requestMode, defs []mcp.Definition, preview func(string)) (completion, error) {
 	if a.contextPolicy.StandardLimit > 0 && !a.contextPolicy.AllowsExtended() {
 		used, _ := a.ContextSize()
-		if len(history) > len(a.session.Messages) {
-			used += estimateTokens(history[len(a.session.Messages):])
+		if mode == summarizing {
+			// This request contains only the older prefix, not the current working set.
+			used = 0
+		} else if n := a.session.projectedLen(); len(history) > n {
+			used += estimateTokens(history[n:])
 		}
 
 		if a.contextPolicy.exceedsStandard(max(used, estimateTokens(history))) {
 			return completion{}, diagnosticError{fmt.Errorf("extended context disabled · near %d input tokens · try /compact or /new", a.contextPolicy.StandardLimit)}
 		}
+	}
+
+	if mode == summarizing {
+		mode = textOnly
 	}
 
 	req := modelRequest{preview: preview, model: a.model, history: a.portableHistory(history), mode: mode, tools: defs, retention: a.Retention(), cacheKey: a.session.cacheKey, prefix: a.prefix}

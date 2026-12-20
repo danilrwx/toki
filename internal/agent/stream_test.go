@@ -183,3 +183,23 @@ func TestStreamTurnCancellation(t *testing.T) {
 		t.Fatalf("lost usage: %+v", got)
 	}
 }
+
+// A buffered response can reach EOF without the HTTP body returning ctx.Err().
+func TestStreamCanceledBeforeEOF(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	h := newHTTPModel(provider{URL: "http://127.0.0.1", NoAuth: true}, "")
+	h.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		_ = r.Body.Close()
+
+		const partial = `data: {"choices":[{"delta":{"role":"assistant","content":"partial"}}]}`
+
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(partial + "\n\n"))}, nil
+	})
+
+	_, err := h.Complete(ctx, modelRequest{preview: func(string) { cancel() }})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}

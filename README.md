@@ -95,7 +95,7 @@ A coding agent might read the same file three times while fixing a bug. You want
 - Toki shortens repetitive command output and saves the original locally. If the details matter, the agent can read them back.
 - If the same command succeeds again and its large output matches byte for byte, Toki sends a short note in place of the second copy.
 
-For long chats, `/compact` shortens old tool calls, replaces large results with local references and sets aside earlier images and reasoning. `/context restore` brings them back. Both work locally. Toki [manages the context budget automatically](docs/guide.md#context-checkpoints) unless you turn it off.
+For long chats, `/compact` asks the model to summarize older messages in one request. Recent messages stay intact. Use `/archive` for local cleanup without a model request, or `/context restore` to bring everything back. Toki [manages the context budget automatically](docs/guide.md#context-checkpoints) using model summaries by default. These use quota. Choose `/settings action archive` for local archiving only.
 
 **What the provider can reuse**
 

@@ -36,7 +36,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 
-	if c.operation == runningShell || c.operation == generatingBrief || c.operation == askingAside {
+	if c.operation == runningShell || c.operation == generatingBrief || c.operation == compacting || c.operation == askingAside {
 		if k.Type == tea.KeyEsc || k.Type == tea.KeyCtrlC {
 			c.stopping = true
 			c.cancel()

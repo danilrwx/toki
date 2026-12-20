@@ -57,6 +57,7 @@ func (b Budget) String() string {
 }
 
 type ContextPolicy struct {
+	Action        string `yaml:"action"`
 	Extended      *bool  `yaml:"extended"`
 	StandardLimit int    `yaml:"-"`
 	Budget        Budget `yaml:"budget"`
@@ -72,7 +73,21 @@ func (p ContextPolicy) exceedsStandard(input int) bool {
 	return !p.AllowsExtended() && p.StandardLimit > 0 && input > p.StandardLimit-p.StandardLimit/20
 }
 
+func (p ContextPolicy) FillAction() string {
+	if p.Action == "" {
+		return "compact"
+	}
+
+	return p.Action
+}
+
 func (p ContextPolicy) Validate() error {
+	switch p.FillAction() {
+	case "archive", "compact", "hybrid":
+	default:
+		return errors.New("context.action: expected archive, compact or hybrid")
+	}
+
 	if p.Budget < DisabledBudget || p.KeepTurns < 0 {
 		return errors.New("invalid context budget or negative keep_turns")
 	}

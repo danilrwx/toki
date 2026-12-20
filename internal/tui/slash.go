@@ -31,10 +31,21 @@ func (c *chat) execute(text string) tea.Cmd {
 
 	name := canonicalCommand(command)
 	switch name {
-	case "/queue", "/steer", "/btw", "/handoff":
+	case "/queue", "/steer", "/btw", "/handoff", "/compact":
 		if c.warnSecret(c.expand(arg), name) {
 			return nil
 		}
+	}
+
+	if name == "/compact" || name == "/context" && arg == "compact" {
+		focus := ""
+		if name == "/compact" {
+			focus = c.expand(arg)
+		}
+
+		c.restoreDraft()
+
+		return c.startSummary(focus)
 	}
 
 	if name == "/settings" {
@@ -170,6 +181,8 @@ func (c *chat) execute(text string) tea.Cmd {
 	}
 
 	switch name {
+	case "/archive":
+		c.contextCommand("archive")
 	case "/retry":
 		if !c.agent.CanRetry() {
 			c.add("No failed model request to retry")
@@ -182,8 +195,6 @@ func (c *chat) execute(text string) tea.Cmd {
 		return tea.Batch(pulse(), c.startAnswer(c.agent.Retry))
 	case "/reload":
 		return c.reload()
-	case "/compact":
-		c.contextCommand("compact")
 	case "/copy", "/clip":
 		return c.copyLastAnswer()
 	case "/paste":

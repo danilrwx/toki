@@ -150,6 +150,10 @@ func (s *Session) load() error {
 		s.stored = len(s.Messages)
 	}
 
+	if s.Summary != nil && (s.summaryEnd() < 2 || s.summaryEnd() > len(s.Messages) || s.Summary.Text == "" || s.summaryEnd() < len(s.Messages) && s.Messages[s.summaryEnd()].Role == "tool") {
+		return errors.New("invalid context summary")
+	}
+
 	if s.Running {
 		s.interrupt()
 	}

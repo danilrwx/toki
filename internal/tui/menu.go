@@ -51,7 +51,8 @@ var commands = []choice{
 	{"/steer", "During this turn · Enter"},
 	{"/handoff", "Draft a new chat for a goal · 1 request"},
 	{"/status", "Session, limits and activity by period"},
-	{"/compact", "Archive old tool data, reasoning and images locally"},
+	{"/archive", "Archive older tool data and images locally · no model request"},
+	{"/compact", "Summarize older messages · 1 request, no tools"},
 	{"/context", "Inspect history · compact, restore or auto"},
 	{"/cache", "Retention, refresh estimate, hits and usage"},
 	{"/effort", "Same as /reasoning"},
@@ -135,7 +136,7 @@ func (c *chat) commandChoices(name, q, prefix string) {
 
 	switch name {
 	case "/context":
-		choices = []choice{{"", "Inspect current context"}, {"compact", "Same as /compact"}, {"restore", "Restore archived data and pause compaction"}, {"auto", "Resume the configured budget"}}
+		choices = []choice{{"", "Inspect current context"}, {"compact", "Summarize older messages · 1 request"}, {"summary", "Read the saved summary"}, {"archive", "Same as /archive"}, {"restore", "Restore archived data and pause compaction"}, {"auto", "Resume the configured budget"}}
 	case "/status":
 		choices = append(choices, choice{"", "Session and limits"}, choice{"savings", "Tool output and cache savings"})
 		for _, p := range terminal.Periods {

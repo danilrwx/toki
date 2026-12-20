@@ -303,6 +303,8 @@ func (c *chat) activityLabel() string {
 		working = "Cache refresh · Esc cancel"
 	case askingAside:
 		working = "Side question · Esc cancel"
+	case compacting:
+		working = "Summarizing context · Esc cancel"
 	case generatingBrief:
 		working = "Handoff · Esc cancel"
 	}

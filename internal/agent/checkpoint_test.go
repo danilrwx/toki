@@ -170,7 +170,7 @@ func TestBudgetProtectsWarmPrefix(t *testing.T) {
 
 	a := checkpointChat(t)
 	for _, budget := range []int{0, 11000, 9500} {
-		a.SetContextPolicy(ContextPolicy{Budget: Budget(budget)})
+		a.SetContextPolicy(ContextPolicy{Action: "archive", Budget: Budget(budget)})
 
 		if saved, err := a.Compact(false); err != nil || saved != 0 {
 			t.Fatal(budget, saved, err)
@@ -186,7 +186,7 @@ func TestBudgetProtectsWarmPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a.SetContextPolicy(ContextPolicy{Budget: 7000})
+	a.SetContextPolicy(ContextPolicy{Action: "archive", Budget: 7000})
 
 	if saved, err := a.Compact(false); err != nil || saved != 0 {
 		t.Fatal("restore did not pause auto", err)
@@ -289,6 +289,7 @@ func TestOverflowRecovery(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := checkpointChat(t)
+			a.SetContextPolicy(ContextPolicy{Action: "archive"})
 
 			switch tc.name {
 			case "off":
@@ -338,7 +339,7 @@ func TestOverflowRecovery(t *testing.T) {
 
 func TestAutoInsideTurn(t *testing.T) {
 	a := persistedAgent(t, t.TempDir())
-	a.SetContextPolicy(ContextPolicy{Window: 11000})
+	a.SetContextPolicy(ContextPolicy{Action: "archive", Window: 11000})
 
 	steps := 0
 	a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) {
@@ -587,7 +588,7 @@ func TestReasoningOnlyOverflow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a.SetContextPolicy(ContextPolicy{Window: 8000})
+	a.SetContextPolicy(ContextPolicy{Action: "archive", Window: 8000})
 
 	requests := 0
 
