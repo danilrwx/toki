@@ -60,7 +60,7 @@ go install github.com/danilrwx/toki/cmd/tk@latest
 </details>
 
 > [!WARNING]
-> Toki runs commands without confirmation or a sandbox. Use an isolated workspace. Your model provider receives prompts, selected skills and tool results. Session history stays on disk.
+> Toki runs commands without confirmation or a sandbox. Use an isolated workspace. Your model provider receives prompts, applicable `AGENTS.md` instructions, skill metadata, selected skills and tool results. Session history stays on disk.
 
 ## Features
 
@@ -79,7 +79,7 @@ A coding agent might read the same file three times while fixing a bug. You want
 
 **What goes into a request**
 
-- Toki starts with a short prompt and Bash. It loads skills when you select them and looks up MCP tools as it needs them.
+- Toki starts with a short prompt and Bash. It discovers [instructions and skills](docs/guide.md#skills) at startup, reads skill bodies on demand and looks up MCP tools as it needs them.
 - `@` points to a file and `@@` to a previous chat. The model can search either one without you pasting the whole thing.
 - Toki shortens repetitive command output and saves the original locally. If the details matter, the agent can read them back.
 - If the same command succeeds again and its large output matches byte for byte, Toki sends a short note in place of the second copy.
