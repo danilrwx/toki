@@ -72,7 +72,7 @@ func (a *Agent) EditBranch(index int) (*Session, *Agent, error) {
 		return nil, nil, errors.New("select a user message")
 	}
 
-	next, child, err := a.Branch(false, "")
+	next, child, err := a.branch(false, true, "")
 	if err != nil {
 		return nil, nil, err
 	}

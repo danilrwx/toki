@@ -55,6 +55,11 @@ func onOff(on bool) string {
 	return "off"
 }
 
+func (c *chat) configuredEffort() string {
+	alias := c.agent.Session().Alias
+	return cmp.Or(c.cfg.modelEffort(alias, c.cfg.Models[alias]), "default")
+}
+
 // Keep settings in the normal command picker, including its search and scroll.
 func (c *chat) settingsMenu(query string) {
 	cache := c.cfg.Cache
@@ -82,7 +87,7 @@ func (c *chat) settingsMenu(query string) {
 	budget := c.cfg.Context.Budget.String()
 	items := []choice{
 		{"model", cmp.Or(c.cfg.Default, "not set")},
-		{"effort", c.currentEffort()},
+		{"effort", c.configuredEffort()},
 		{"mouse", onOff(c.view.MouseWheelEnabled)},
 		{"bash", onOff(c.expanded)},
 		{"retention", retention},
@@ -257,7 +262,7 @@ func (c *chat) settings(arg string) tea.Cmd {
 		}
 
 		c.cfg.Effort[alias] = value
-		if err := c.agent.SetEffort(value); err != nil {
+		if err := c.agent.SetDefaultEffort(value); err != nil {
 			c.add("! Default saved, but chat unchanged: " + err.Error())
 		}
 	} else {

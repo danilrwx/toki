@@ -272,7 +272,7 @@ func TestResume(t *testing.T) {
 
 	cfg := fmt.Sprintf(`{"models":{"work":{"url":%q,"key_env":"TEST_KEY","id":"mock"},"other":{"url":%q,"key_env":"TEST_KEY","id":"mock"}}}`, server.URL, server.URL+"/other")
 
-	config := filepath.Join(home, "config.json")
+	config := filepath.Join(home, "test config.json")
 	if err := os.WriteFile(config, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -313,8 +313,13 @@ func TestResume(t *testing.T) {
 		}
 	}
 
-	if err := run("--session", firstID); err != nil || !strings.Contains(log.String(), "again\nanswer") || !strings.Contains(log.String(), " --session "+firstID+" --config ") {
+	if err := run("--session", firstID); err != nil || !strings.Contains(log.String(), "again\nanswer") {
 		t.Fatal(err, log.String())
+	}
+
+	want := "\nChat saved. To continue, run:\n" + os.Args[0] + " --session " + firstID + " --config '" + config + "'\n"
+	if !strings.HasSuffix(log.String(), want) {
+		t.Fatalf("output = %q, want suffix %q", log.String(), want)
 	}
 
 	if err := run("-r"); err != nil || !strings.Contains(log.String(), "again\nanswer") {

@@ -22,6 +22,10 @@ import (
 )
 
 func (c *chat) key(k tea.KeyMsg) tea.Cmd {
+	if k.Type == tea.KeyCtrlZ && !k.Paste {
+		return tea.Suspend
+	}
+
 	c.frame = 0
 	if c.statsPanel != nil {
 		if !k.Paste {

@@ -62,8 +62,9 @@ type Agent struct {
 	lastRequest   Usage
 	model         generation
 
-	bashEnv   BashEnv
-	outputDir string
+	bashEnv       BashEnv
+	outputDir     string
+	defaultEffort string
 }
 
 func New(model Model, emit Emit, instructions string) *Agent {
@@ -75,6 +76,7 @@ func newAgent(model Model, emit Emit, instructions string, paths projectPaths) *
 		contextPolicy: ContextPolicy{Window: model.ContextWindow},
 		shell:         systemShell{dir: paths.cwd},
 		model:         model.generation(),
+		defaultEffort: model.Reasoning,
 		provider:      model.provider(),
 		backend:       newHTTPModel(model.provider(), paths.home),
 		emit:          emit,

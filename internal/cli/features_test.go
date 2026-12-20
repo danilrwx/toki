@@ -696,3 +696,28 @@ func TestDoubleRightClickQuotesAndFlashes(t *testing.T) {
 
 	c.Update(done())
 }
+
+func TestReasoningCommandAlias(t *testing.T) {
+	c := testChat(t)
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+
+	c.setInput("/reas")
+	c.key(enter)
+
+	if c.editor.Value() != "/reasoning " || c.menu[c.selected].value != "/reasoning default" {
+		t.Fatal(c.View())
+	}
+
+	c.setInput("/reasoning lo")
+	c.key(enter)
+
+	if c.currentEffort() != "low" || c.configuredEffort() != "default" {
+		t.Fatal("expected low in this chat only", c.View())
+	}
+
+	c.setInput("/reasoning ")
+
+	if got := c.menu[c.selected].value; got != "/reasoning low" {
+		t.Fatal("picker did not select the current effort:", got)
+	}
+}

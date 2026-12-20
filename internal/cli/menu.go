@@ -48,6 +48,7 @@ var commands = []choice{
 	{"/context", "Inspect history · compact, restore or auto"},
 	{"/cache", "Retention, refresh estimate, hits and usage"},
 	{"/effort", "Choose reasoning effort"},
+	{"/reasoning", "Choose reasoning effort · same as /effort"},
 	{"/mouse", "Toggle wheel scrolling / native selection"},
 	{"/paste", "Paste screenshot or text · Ctrl+V"},
 	{"/copy", "Copy the last answer as Markdown · Alt+C"},
@@ -110,7 +111,20 @@ func (c *chat) suggest() {
 	c.commandChoices(name, q, name+" ")
 }
 
+func canonicalCommand(name string) string {
+	switch name {
+	case "/models":
+		return "/model"
+	case "/reasoning":
+		return "/effort"
+	default:
+		return name
+	}
+}
+
 func (c *chat) commandChoices(name, q, prefix string) {
+	name = canonicalCommand(name)
+
 	var choices []choice
 
 	switch name {
@@ -248,6 +262,9 @@ func (c *chat) commandChoices(name, q, prefix string) {
 			}
 		case "/effort":
 			selected = prefix + c.currentEffort()
+			if prefix == settingsPrefix+"effort " {
+				selected = prefix + c.configuredEffort()
+			}
 		}
 	}
 
@@ -263,10 +280,8 @@ func (c *chat) execute(text string) tea.Cmd {
 		text = c.menu[c.selected].value
 	}
 
-	name, arg, _ := strings.Cut(strings.TrimSpace(text), " ")
-	if name == "/models" {
-		name = "/model"
-	}
+	command, arg, _ := strings.Cut(strings.TrimSpace(text), " ")
+	name := canonicalCommand(command)
 
 	if name == "/settings" {
 		return c.settings(arg)
@@ -334,7 +349,11 @@ func (c *chat) execute(text string) tea.Cmd {
 		return nil
 	}
 
-	if arg == "" && (name == "/model" || name == "/skills" || name == "/effort") {
+	if arg == "" && name == "/effort" {
+		return c.executePicker(command)
+	}
+
+	if arg == "" && (name == "/model" || name == "/skills") {
 		return c.executePicker(name)
 	}
 
@@ -401,7 +420,7 @@ func (c *chat) execute(text string) tea.Cmd {
 			lines = append(lines, item.value+"  "+item.detail)
 		}
 
-		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\nCtrl+Q queue · Alt+↑ manage queue · Ctrl+End latest · Shift+drag select\nEnter while working: steer · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Ctrl+J newline · Esc cancel · Ctrl+D quit\nBash and MCP run without confirmation.")
+		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\nCtrl+Q queue · Alt+↑ manage queue · Ctrl+End latest · Shift+drag select\nEnter while working: steer · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Ctrl+J newline · Esc cancel · Ctrl+D quit · Ctrl+Z suspend\nBash and MCP run without confirmation.")
 	case "/session":
 		c.add(fmt.Sprintf("%s · %s · %s · %d saved messages", c.agent.Session().ID(), c.agent.Session().Alias, c.cfg.Models[c.agent.Session().Alias].ID, c.agent.Session().MessageCount()))
 	case "/model", "/skills":
