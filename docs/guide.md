@@ -431,11 +431,11 @@ make install # build and install ~/.local/bin/tk
 
 ### README screenshots
 
-Run `make screenshots` from the repository root to regenerate the five PNGs and `terminal-demo.cast` in `docs/screenshots/`. Run `make screenshots-check` to compare fresh captures with the saved files. Both commands build a temporary `tk` and leave your installed binary alone.
+Run `make screenshots` from the repository root to regenerate the five PNGs, the README animation and the Asciinema recording in `docs/screenshots/`. Run `make screenshots-check` to compare fresh captures with the saved files. Both commands build a temporary `tk` and leave your installed binary alone.
 
-Run `asciinema play docs/screenshots/terminal-demo.cast` to watch the demo. Install Asciinema only if you want to play the recording. The gallery harness does not need it.
+The animation plays in the README. To replay the same repair in your terminal, run `asciinema play docs/screenshots/terminal-demo.cast`. Only terminal playback requires Asciinema.
 
-The [gallery harness](../scripts/gallery/gallery_test.go) uses a private tmux socket, a temporary HOME and a local mock API. It checks that the repair passes the test before it saves the demo. The PNGs and the recording use the real terminal frames. The harness hides the blinking cursor and normalizes elapsed times. The recording uses fixed playback delays. When the UI changes, update the scripted keys and expected text, then regenerate the gallery.
+The [gallery harness](../scripts/gallery/gallery_test.go) uses a private tmux socket, a temporary HOME and a local mock API. It checks that the repair passes the test before it saves the demo. The PNGs, animation and recording use real terminal frames. The harness hides the blinking cursor and normalizes elapsed times. The recording uses fixed playback delays. When the UI changes, update the scripted keys and expected text, then regenerate the gallery.
 
 Reference environment: Linux, tmux, Bash, GNU sed, Python 3 and DejaVu Sans Mono (regular and bold). Set `DEJAVU_DIR` if the TTF files are outside `/usr/share/fonts/truetype/dejavu`. Font versions affect pixel comparisons. Rendering dependencies live in a separate Go module; the first build needs the modules cached or available for download. No provider credentials or model calls are needed.
 

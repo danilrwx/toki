@@ -74,8 +74,19 @@ type frame struct {
 	columns int
 }
 
-// Draw exactly the tmux grid. No titles, cropping, wallpaper or reflow.
 func render(t *testing.T, pane frame) []byte {
+	t.Helper()
+
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, paintFrame(t, pane)); err != nil {
+		t.Fatal(err)
+	}
+
+	return buf.Bytes()
+}
+
+// Draw exactly the tmux grid. No titles, cropping, wallpaper or reflow.
+func paintFrame(t *testing.T, pane frame) *image.RGBA {
 	t.Helper()
 
 	const cellW, cellH, padding = 14, 26, 16
@@ -155,10 +166,5 @@ func render(t *testing.T, pane frame) []byte {
 		}
 	}
 
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		t.Fatal(err)
-	}
-
-	return buf.Bytes()
+	return img
 }

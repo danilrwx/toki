@@ -117,6 +117,7 @@ func TestGallery(t *testing.T) {
 	}
 
 	checkArtifact(t, filepath.Join(out, "terminal-demo.cast"), renderCast(t, frames))
+	checkArtifact(t, filepath.Join(out, "terminal-demo.gif"), renderAnimation(t, frames))
 }
 
 func checkArtifact(t *testing.T, file string, data []byte) {
@@ -223,8 +224,18 @@ providers:
 		return frame{}
 	}
 	ready := wait("gpt-5.4 · medium")
-	const prompt = "Fix the off-by-one error in the retry limit."
-	keys(prompt)
+	const first, middle, last = "Fix the ", "off-by-one error ", "in the retry limit."
+	const prompt = first + middle + last
+	if queue {
+		keys(prompt)
+	} else {
+		keys(first)
+		frames["typing"] = wait("┃ Fix the")
+		keys(middle)
+		frames["typing-more"] = wait("┃ Fix the off-by-one error")
+		keys(last)
+	}
+
 	draftPrompt := wait("┃ " + prompt)
 	keys("Enter")
 	reply := wait("now passes", "↑560/5K ↓52", "Σ ↑5.7K/17.2K ↓260")
@@ -252,7 +263,9 @@ providers:
 	frames["ready"], frames["draft"], frames["reply"] = ready, draftPrompt, reply
 
 	const draft = "Add a test for limit = 0. Keep the public API unchanged."
-	keys("C-o", draft)
+	keys("C-o")
+	frames["inspect"] = wait("sed -i", "now passes", "[ Copy ]")
+	keys(draft)
 	frames["chat"] = wait("sed -i", "Fix the off-by-one", "┃ "+draft, "~$0.008503", "[ Copy ]")
 	plain := ansi.ReplaceAllString(frames["chat"].raw, "")
 	if !strings.Contains(plain, "\n    -    return attempt > limit\n    +    return attempt >= limit\n") {
