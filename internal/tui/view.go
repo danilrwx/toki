@@ -101,6 +101,10 @@ func (c *chat) viewScreen() string {
 		return "tk"
 	}
 
+	if c.gallery.preview != "" {
+		return c.gallery.view(c.width, c.height)
+	}
+
 	if c.statsPanel != nil {
 		return c.statsPanel.view(c.width, c.height)
 	}
@@ -329,6 +333,8 @@ func (c *chat) editorHint() string {
 		spacer = terminal.Dim.Render(ansi.Truncate("Settings · ↑↓ select · Enter save · Esc back", c.width, "…"))
 	} else if strings.HasPrefix(c.editor.Value(), "/resume ") {
 		spacer = terminal.Dim.Render(ansi.Truncate("Tab list/tree · ↑↓ select · Enter resume · Esc cancel", c.width, "…"))
+	} else if c.picker == "prompts" {
+		spacer = terminal.Dim.Render(ansi.Truncate("Prompts · Space preview · Ctrl+F favorite · Enter insert · Esc cancel", c.width, "…"))
 	} else if c.picker == "search" {
 		hint := "Search · ↑↓ select · Enter jump · Esc back"
 		if len(c.menu) == 0 {
@@ -337,7 +343,7 @@ func (c *chat) editorHint() string {
 
 		spacer = terminal.Dim.Render(ansi.Truncate(hint, c.width, "…"))
 	} else if c.picker != "" {
-		spacer = terminal.Dim.Render(ansi.Truncate(c.picker+" · ↑↓ select · Enter edit · Esc cancel", c.width, "…"))
+		spacer = terminal.Dim.Render(ansi.Truncate(c.picker+" · ↑↓ select · Enter edit · Ctrl+S save prompt · Esc cancel", c.width, "…"))
 	} else if c.editIndex != 0 {
 		spacer = terminal.Dim.Render(ansi.Truncate("Edit · Enter branches here · Esc cancel", c.width, "…"))
 	} else if strings.HasPrefix(c.editor.Value(), "/steer ") {

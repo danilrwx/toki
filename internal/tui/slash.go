@@ -216,6 +216,8 @@ func (c *chat) execute(text string) tea.Cmd {
 	}
 
 	switch name {
+	case "/prompts":
+		c.openGallery()
 	case "/statusline":
 		c.openStatuslineEditor()
 	case "/archive":

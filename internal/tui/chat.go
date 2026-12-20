@@ -70,6 +70,7 @@ type inputState struct {
 	menu          []choice
 }
 type chat struct {
+	gallery    galleryState
 	notices    notificationState
 	lastEscape time.Time
 	statsPanel *statsPanel

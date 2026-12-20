@@ -38,6 +38,7 @@ var commands = []choice{
 	{"/skills", "Attach a skill"},
 	{"/mcp", "MCP servers and sign-in"},
 	{"/resume", "Choose a saved session"},
+	{"/prompts", "Browse reusable prompts"},
 	{"/export", "Save conversation as Markdown or HTML"},
 	{"/session", "Current session and model"},
 	{"/retry", "Retry a failed request · no tools after execution"},

@@ -446,6 +446,12 @@ Then run `TOKI_MCP_CALLBACK_PORT=18765 tk mcp login loop` on the VM. The default
 
 **What the model sees:** Bash alone without MCP. With MCP, `tool_search` and `tool_call` stay in the tool list throughout the chat. Search returns descriptions and input schemas in the conversation (up to five per search, 20 distinct tools per chat). Toki validates each call against the discovered schema before running any tool in its batch. Servers start on demand; connections close after the turn. Use `/mcp tools NAME` to inspect a server without a model request. `/cache` keeps the last miss or drop and the prefix changes observed at that time, even after later hits. A change does not prove why the provider missed.
 
+## Prompt gallery
+
+Use `/prompts` to filter reusable drafts. Space previews, Ctrl+F marks a favorite, Enter inserts text without sending it. Replace placeholders such as `{{target}}` in the editor. Ctrl+S in Ctrl+R history or the rewind picker saves a personal text-only prompt.
+
+Toki reads `.md` files (up to 64 KiB each, 256 prompts including built-ins) from `~/.config/toki/prompts/` and `.toki/prompts/` in the current project. Optional YAML front matter accepts `name` and `description`. Check project prompts before sending them.
+
 ## Skills
 
 Toki reads `~/AGENTS.md` first, then `AGENTS.md` files from the nearest Git root down to the working directory. Outside Git it reads only the home and working directories. More specific rules apply within their directory. For deeper folders, Toki asks the model to read nested instructions before editing there. Each instruction file must be a regular file of at most 128 KiB.
