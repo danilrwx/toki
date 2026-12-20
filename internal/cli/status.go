@@ -42,9 +42,13 @@ func (c *chat) statusSnapshot() *statusCard {
 	s := c.agent.Session()
 	m := c.cfg.Models[s.Alias]
 
-	name := m.ID
+	name := s.ModelID
+	if name == "" {
+		name = m.ID
+	}
+
 	if m.Provider != "" {
-		name = m.Provider + "/" + m.ID
+		name = m.Provider + "/" + name
 	}
 
 	if name == "" {
@@ -73,9 +77,7 @@ func meter(pct float64, width int) string {
 	return marker.Render(strings.Repeat("━", fill)) + dim.Render(strings.Repeat("─", width-fill))
 }
 
-func (s *statusCard) render(width int) string {
-	w := min(width, 76)
-
+func (s *statusCard) render(w int, column string, comparison agent.Usage) string {
 	framed := w >= 48
 	if framed {
 		w -= 4
@@ -107,7 +109,16 @@ func (s *statusCard) render(width int) string {
 		line(accent.Render(title))
 	}
 
-	field("Model", s.model+" · "+s.effort)
+	model := strings.Join(strings.Fields(strings.Map(clean, s.model)), " ")
+	if ansi.StringWidth(model+" · "+s.effort)+10 <= w {
+		field("Model", model+" · "+s.effort)
+	} else {
+		line(dim.Render("Model · " + s.effort))
+
+		for _, part := range strings.Split(ansi.Hardwrap(model, w, true), "\n") {
+			line(part)
+		}
+	}
 
 	if s.project != "." && s.project != "" {
 		field("Project", s.project)
@@ -115,7 +126,7 @@ func (s *statusCard) render(width int) string {
 
 	context := "—"
 	if s.used > 0 {
-		context = statusNumber(s.used) + " tokens"
+		context = tokenCount(s.used) + " tokens"
 	}
 
 	if s.window > 0 {
@@ -179,7 +190,7 @@ func (s *statusCard) render(width int) string {
 		}
 	}
 
-	if s.total.Requests == 0 {
+	if s.total.Requests == 0 && comparison.Requests == 0 {
 		line("")
 		line(dim.Render("No requests yet"))
 	} else {
@@ -215,22 +226,22 @@ func (s *statusCard) render(width int) string {
 		}
 
 		if w < 38 {
-			line(accent.Render("Last turn / Session"))
+			line(accent.Render("Session / " + column))
 		} else {
-			row("Tokens", "Last turn", "Session")
+			row("Tokens", "Session", column)
 			line(dim.Render(strings.Repeat("─", w)))
 		}
 
 		for _, key := range []string{"Requests", "Input", "  Uncached", "  Cache read", "  Cache write", "Output", "Total", "Without reads", "Est. cost"} {
-			a, b := usageCell(s.turn, key), usageCell(s.total, key)
-			if key == "  Cache write" && s.turn.CacheWrite == 0 && s.total.CacheWrite == 0 || key == "Est. cost" && a == "—" && b == "—" {
+			a, b := usageCell(s.total, key), usageCell(comparison, key)
+			if key == "  Cache write" && comparison.CacheWrite == 0 && s.total.CacheWrite == 0 || key == "Est. cost" && a == "—" && b == "—" {
 				continue
 			}
 
 			row(key, a, b)
 		}
 
-		if s.total.ReferenceCost || s.turn.ReferenceCost {
+		if s.total.ReferenceCost || comparison.ReferenceCost {
 			line(dim.Render("API equivalent · not subscription charges"))
 		}
 	}
@@ -257,11 +268,11 @@ func usageCell(u agent.Usage, key string) string {
 
 	switch key {
 	case "Input":
-		return statusNumber(u.Input)
+		return tokenCount(u.Input)
 	case "Output":
-		return statusNumber(u.Output)
+		return tokenCount(u.Output)
 	case "Total":
-		return statusNumber(u.Input + u.Output)
+		return tokenCount(u.Input + u.Output)
 	case "Est. cost":
 		if u.CostKnown {
 			return fmt.Sprintf("~$%.6f", u.Cost)
@@ -274,13 +285,13 @@ func usageCell(u agent.Usage, key string) string {
 
 	switch key {
 	case "  Uncached":
-		return statusNumber(u.Input - u.Cached - u.CacheWrite)
+		return tokenCount(u.Input - u.Cached - u.CacheWrite)
 	case "  Cache read":
-		return statusNumber(u.Cached)
+		return tokenCount(u.Cached)
 	case "  Cache write":
-		return statusNumber(u.CacheWrite)
+		return tokenCount(u.CacheWrite)
 	case "Without reads":
-		return statusNumber(u.Input - u.Cached + u.Output)
+		return tokenCount(u.Input - u.Cached + u.Output)
 	}
 
 	return "—"

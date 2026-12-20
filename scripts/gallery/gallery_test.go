@@ -258,10 +258,14 @@ providers:
 
 	frames["cache"] = wait("Retention · provider default", "Session alerts", "key stable · history append-only")
 	keys("C-l")
-	resize(80, 21)
+	resize(80, 22)
 	wait("gpt-5.4 · medium")
 	keys("/status", "Enter")
 	frames["status"] = wait("[ Session ]", "retry-demo", "Last turn", "Without reads", "~$0.008503")
 	keys("Right", "Right")
-	wait("[ 7 days ]", "All projects", "All models", "23,160", "6,008")
+	wait("[ 7 days ]", "All projects")
+	for range 4 {
+		keys("Down", "Down", "Down", "Down")
+	}
+	wait("[ 7 days ]", "All projects", "All models", "23.2K", "6K")
 }
