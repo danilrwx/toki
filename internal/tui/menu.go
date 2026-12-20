@@ -63,6 +63,7 @@ var commands = []choice{
 	{"/paste", "Paste screenshot or text · Ctrl+V"},
 	{"/copy", "Copy the last answer as Markdown · Alt+C"},
 	{"/exit", "Quit"},
+	{"/q", "Quit · same as /exit"},
 }
 
 func (c *chat) visible() int {

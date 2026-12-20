@@ -266,7 +266,7 @@ func (c *chat) execute(text string) tea.Cmd {
 		} else if name == "/new" {
 			return c.welcome()
 		}
-	case "/exit":
+	case "/exit", "/q":
 		return tea.Quit
 	case "/bash":
 		c.toggleBash()

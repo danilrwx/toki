@@ -1448,3 +1448,23 @@ func TestPromptGallery(t *testing.T) {
 		t.Fatal(c.menu)
 	}
 }
+
+func TestQuitAliasBeforeQueue(t *testing.T) {
+	c := testChat(t)
+	c.setInput("/q")
+
+	cmd := c.key(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("/q did not quit")
+	}
+
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("expected quit")
+	}
+
+	c.setInput("/qu")
+
+	if len(c.menu) == 0 || c.menu[c.selected].value != "/queue" {
+		t.Fatal(c.menu)
+	}
+}
