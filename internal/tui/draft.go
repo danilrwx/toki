@@ -25,7 +25,7 @@ func (c *chat) saveDraft() error {
 		return nil
 	}
 
-	if err := c.persistDrafts(c.unsentInputs()); err != nil {
+	if err := c.agent.Session().SaveDraft(safeDrafts(c.unsentInputs())...); err != nil {
 		return err
 	}
 
@@ -47,25 +47,31 @@ func safeDrafts(inputs []agent.Input) []agent.Input {
 	return safe
 }
 
-func (c *chat) persistDrafts(inputs []agent.Input) error {
-	safe := safeDrafts(inputs)
-	if len(safe) == 0 {
-		return c.agent.Session().SaveDraft(agent.Input{})
+// A parked edit and later review drafts outlive the submitted input.
+func (c *chat) stageSubmission(input agent.Input) error {
+	rest := c.recovered
+	if c.queueDraft != nil {
+		rest = append([]agent.Input{*c.queueDraft}, rest...)
 	}
 
-	return c.agent.Session().SaveDraft(safe[0], safe[1:]...)
+	rest = safeDrafts(rest)
+	if agent.PossibleSecret(input.Text) {
+		return c.agent.Session().SaveDraft(rest...)
+	}
+
+	return c.agent.Session().StageSubmission(input, rest)
 }
 
 func (c *chat) recoverDraft() {
-	input, rest, err := c.agent.Session().LoadDrafts()
+	drafts, err := c.agent.Session().LoadDrafts()
 	if err != nil {
 		c.add("! " + err.Error())
 		return
 	}
 
-	if input.Text != "" || len(input.Images) > 0 {
-		c.setDraft(input)
-		c.recovered = rest
+	if len(drafts) > 0 {
+		c.setDraft(drafts[0])
+		c.recovered = drafts[1:]
 		c.showRemaining()
 		c.add("Draft restored · not sent")
 	}

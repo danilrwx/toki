@@ -324,3 +324,24 @@ func TestCanceledTakenSteeringRestoresImages(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestStageSubmissionKeepsParkedDraftAndReviewOrder(t *testing.T) {
+	c := localChat(t)
+
+	s := c.agent.Session()
+	if err := s.SaveDraft(agent.Input{Text: "previous"}); err != nil {
+		t.Fatal(err)
+	}
+
+	c.queueDraft = &agent.Input{Text: "parked", Images: []string{"screen"}}
+
+	c.recovered = []agent.Input{{Text: "last"}}
+	if err := c.stageSubmission(agent.Input{Text: "edit"}); err != nil {
+		t.Fatal(err)
+	}
+
+	drafts, err := s.LoadDrafts()
+	if err != nil || len(drafts) != 3 || drafts[0].Text != "edit" || drafts[1].Text != "parked" || len(drafts[1].Images) != 1 || drafts[2].Text != "last" {
+		t.Fatal(drafts, err)
+	}
+}

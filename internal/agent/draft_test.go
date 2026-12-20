@@ -238,7 +238,7 @@ func TestDraftSubmissionSurvivesOnlyUntilCommit(t *testing.T) {
 	input := Input{Text: "question", Images: []string{"screen"}}
 
 	rest := []Input{{Text: "next"}}
-	if err := s.SaveDraft(input, rest...); err != nil {
+	if err := s.SaveDraft(input, rest[0]); err != nil {
 		t.Fatal(err)
 	}
 

@@ -34,8 +34,12 @@ type savedDraft struct {
 const draftLimit = 64 << 20
 
 // Drafts are private, local editor state, never journal entries or selections.
-func (s *Session) SaveDraft(input Input, remaining ...Input) error {
-	return s.saveDraft(savedDraft{Input: input, Remaining: remaining})
+func (s *Session) SaveDraft(inputs ...Input) error {
+	if len(inputs) == 0 {
+		return s.saveDraft(savedDraft{})
+	}
+
+	return s.saveDraft(savedDraft{Input: inputs[0], Remaining: inputs[1:]})
 }
 
 // StageSubmission protects a previously saved draft until the journal contains
@@ -114,8 +118,12 @@ func (s *Session) saveDraft(d savedDraft) error {
 }
 
 func (s *Session) LoadDraft() (Input, error) {
-	input, _, err := s.LoadDrafts()
-	return input, err
+	inputs, err := s.LoadDrafts()
+	if len(inputs) == 0 {
+		return Input{}, err
+	}
+
+	return inputs[0], err
 }
 
 // Commit approval for this exact local snapshot with the new connection.
@@ -165,32 +173,38 @@ func (s *Session) readDraft() (savedDraft, []byte, error) {
 	return saved, data, nil
 }
 
-func (s *Session) LoadDrafts() (Input, []Input, error) {
+func (s *Session) LoadDrafts() ([]Input, error) {
 	saved, _, err := s.readDraft()
 	if err != nil {
-		return Input{}, nil, err
-	}
-	// Pending skills may precede the submitted input. A later identical
-	// prompt elsewhere in the journal must not consume this draft.
-	i := saved.Submitting
-	if i > 0 && i < s.stored {
-		for i < s.stored && s.Messages[i].Role == "system" {
-			i++
-		}
-
-		if i < s.stored {
-			m := s.Messages[i]
-			if m.Role == "user" && !m.LocalBash && m.Content == saved.Input.Text && slices.Equal(m.Images, saved.Input.Images) {
-				if len(saved.Remaining) == 0 {
-					return Input{}, nil, nil
-				}
-
-				return saved.Remaining[0], saved.Remaining[1:], nil
-			}
-		}
+		return nil, err
 	}
 
-	return saved.Input, saved.Remaining, nil
+	if saved.Input.Text == "" && len(saved.Input.Images) == 0 || s.submissionCommitted(saved) {
+		return saved.Remaining, nil
+	}
+
+	return append([]Input{saved.Input}, saved.Remaining...), nil
+}
+
+// Pending skills may precede the submitted input. A later identical
+// prompt elsewhere in the journal must not consume this draft.
+func (s *Session) submissionCommitted(d savedDraft) bool {
+	i := d.Submitting
+	if i <= 0 {
+		return false
+	}
+
+	for i < s.stored && s.Messages[i].Role == "system" {
+		i++
+	}
+
+	if i >= s.stored {
+		return false
+	}
+
+	m := s.Messages[i]
+
+	return m.Role == "user" && !m.LocalBash && m.Content == d.Input.Text && slices.Equal(m.Images, d.Input.Images)
 }
 
 func (s *Session) emptyDraft() bool {

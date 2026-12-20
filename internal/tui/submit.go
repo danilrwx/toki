@@ -52,15 +52,9 @@ func (c *chat) submit(value string) tea.Cmd {
 		return nil
 	}
 
+	submitted := agent.Input{Text: value, Images: c.images}
 	if c.editIndex == 0 && c.cancel == nil {
-		var err error
-		if agent.PossibleSecret(value) {
-			err = c.persistDrafts(c.recovered)
-		} else {
-			err = c.agent.Session().StageSubmission(agent.Input{Text: value, Images: c.images}, safeDrafts(c.recovered))
-		}
-
-		if err != nil {
+		if err := c.stageSubmission(submitted); err != nil {
 			c.add("! " + err.Error())
 			return nil
 		}
@@ -87,7 +81,6 @@ func (c *chat) submit(value string) tea.Cmd {
 
 	label := attachmentLine(len(c.images))
 
-	submitted := agent.Input{Text: value, Images: c.images}
 	cmd := c.send(value)
 	c.submitted = &submitted
 	c.afterDraftSent()
