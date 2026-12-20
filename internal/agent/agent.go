@@ -172,6 +172,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 					a.retry = plan
 				}
 
+				clear(s.Messages[before:])
 				s.Messages = s.Messages[:before]
 
 				a.usageMu.Lock()

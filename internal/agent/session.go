@@ -27,6 +27,7 @@ import (
 
 // Session owns the transcript and its durable accounting.
 type Session struct {
+	DraftOnly           bool              `json:"draft_only,omitempty"`
 	Compactions         int               `json:"compactions,omitempty"`
 	Daily               []DailyUsage      `json:"daily,omitempty"`
 	ModelChanges        []ModelChange     `json:"local_model_changes,omitempty"`
@@ -133,8 +134,17 @@ func (current *Session) OpenSaved(name string) (*Session, error) {
 		return nil, fmt.Errorf("read session: %w", err)
 	}
 
-	onlyErrors := len(s.Messages) == 1 && len(s.Failures) > 0
-	if len(s.Messages) == 0 || s.Messages[0].Role != "system" || s.Alias == "" || !onlyErrors && (len(s.Messages) < 3 || s.Messages[len(s.Messages)-1].Role != "assistant") {
+	n := len(s.Messages)
+
+	valid := n > 0 && s.Messages[0].Role == "system" && s.Alias != ""
+	if valid && n == 1 {
+		valid = len(s.Failures) > 0 || s.DraftOnly
+	} else if valid {
+		last := s.Messages[n-1]
+		valid = n >= 3 && last.Role == "assistant" || last.Role == "user" && last.LocalBash
+	}
+
+	if !valid {
 		s.Close()
 		return nil, errors.New("invalid saved session")
 	}

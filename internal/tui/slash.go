@@ -28,7 +28,14 @@ func (c *chat) execute(text string) tea.Cmd {
 	}
 
 	command, arg, _ := strings.Cut(strings.TrimSpace(text), " ")
+
 	name := canonicalCommand(command)
+	switch name {
+	case "/queue", "/steer", "/btw", "/handoff":
+		if c.warnSecret(c.expand(arg), name) {
+			return nil
+		}
+	}
 
 	if name == "/settings" {
 		return c.settings(arg)
@@ -43,6 +50,11 @@ func (c *chat) execute(text string) tea.Cmd {
 	}
 
 	if name == "/queue" || name == "/steer" {
+		if strings.HasPrefix(c.expand(arg), "!") {
+			c.add("! Local Bash cannot be queued")
+			return nil
+		}
+
 		if c.cancel == nil {
 			c.setInput(arg)
 			c.add("Idle · Enter to send")
@@ -216,7 +228,7 @@ func (c *chat) execute(text string) tea.Cmd {
 			lines = append(lines, item.value+"  "+item.detail)
 		}
 
-		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\nCtrl+Q queue · Alt+↑ manage queue · Ctrl+End latest · Shift+drag select\nEnter while working: steer · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Ctrl+J newline · Esc cancel · Ctrl+D quit · Ctrl+Z suspend\nBash and MCP run without confirmation.")
+		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\nCtrl+Q queue · Alt+↑ manage queue · Ctrl+End latest · Shift+drag select\nEnter while working: steer · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Ctrl+J newline · Esc cancel · Ctrl+D save draft and quit · Ctrl+Z suspend\n!cmd adds output to context · !!cmd stays local\nBash and MCP run without confirmation.")
 	case "/session":
 		c.add(fmt.Sprintf("%s · %s · %s · %d saved messages", c.agent.Session().ID(), c.agent.Session().Alias, c.cfg.Models[c.agent.Session().Alias].ID, c.agent.Session().MessageCount()))
 	case "/skills":

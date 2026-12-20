@@ -41,7 +41,7 @@ func (summary Summary) Prompts() []string {
 	var prompts []string
 
 	err := saved.scan(func(m message) bool {
-		if m.Role == "user" {
+		if m.Role == "user" && !m.LocalBash {
 			prompts = append(prompts, m.Content)
 		}
 

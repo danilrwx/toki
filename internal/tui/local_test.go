@@ -1,0 +1,186 @@
+// Copyright 2026 Daniil Antoshin
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package tui
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/danilrwx/toki/internal/agent"
+)
+
+func localChat(t *testing.T) *chat {
+	t.Helper()
+	c := testChat(t)
+	home := t.TempDir()
+
+	s, err := agent.OpenSessionAt(home, home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(s.Close)
+
+	a, err := s.Start(c.cfg.Models["main"], "main", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c.open(a)
+
+	return c
+}
+
+func TestLocalShellModes(t *testing.T) {
+	c := localChat(t)
+	s := c.agent.Session()
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	c.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("!!printf private-fixture"), Paste: true})
+
+	if c.key(enter) != nil || c.cancel != nil {
+		t.Fatal("paste executed without confirmation")
+	}
+
+	cmd := c.key(enter)
+	if cmd == nil {
+		t.Fatal("command not started")
+	}
+
+	c.Update(cmd())
+
+	if !strings.Contains(c.content, "private-fixture") || s.Saved() || len(c.history) != 0 {
+		t.Fatal("private result persisted or not shown")
+	}
+
+	c.setInput("!printf shared-fixture")
+
+	cmd = c.key(enter)
+	if cmd == nil {
+		t.Fatal("no shell operation")
+	}
+
+	c.Update(cmd())
+
+	if !s.Saved() || s.MessageCount() != 2 || c.agent.Usage().Requests != 0 {
+		t.Fatal("missing result or provider request")
+	}
+
+	c.finishShell(shellResult{command: "read", output: "-----BEGIN PRIVATE KEY-----"})
+
+	if s.MessageCount() != 2 || strings.Contains(c.content, "PRIVATE KEY") {
+		t.Fatal("secret leaked")
+	}
+
+	c.setInput("!!echo ignored")
+
+	c.begin(answering, func(context.Context) tea.Msg { return nil })
+	defer c.finish()
+
+	c.key(enter)
+	c.key(tea.KeyMsg{Type: tea.KeyCtrlQ})
+
+	if len(c.queue) > 0 || c.steer.Len() != 0 {
+		t.Fatal("shell command queued as prompt")
+	}
+}
+
+func TestSecretWarning(t *testing.T) {
+	const marker = "-----BEGIN OPENSSH PRIVATE KEY-----"
+
+	c := localChat(t)
+	input := strings.Repeat("sample ", 201) + marker
+	c.setDraft(agent.Input{Text: input})
+
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	if cmd := c.key(enter); cmd != nil || c.cancel != nil || !strings.Contains(c.content, "Possible secret") || strings.Contains(c.content, marker) {
+		t.Fatal("unsafe prompt handling")
+	}
+
+	if err := c.saveDraft(); err != nil || c.agent.Session().Saved() {
+		t.Fatal("secret saved")
+	}
+
+	c.setDraft(agent.Input{Text: input + " changed"})
+
+	if cmd := c.key(enter); cmd != nil {
+		t.Fatal("approval reused after edit")
+	}
+
+	if cmd := c.key(enter); cmd == nil || c.cancel == nil {
+		t.Fatal("explicit confirmation ignored")
+	}
+
+	c.finish()
+
+	for _, prefix := range []string{"/steer ", "/queue ", "/btw ", "/handoff ", ""} {
+		c := testChat(t)
+		c.setInput(prefix + marker)
+		c.begin(answering, func(context.Context) tea.Msg { return nil })
+		c.key(enter)
+
+		if c.steer.Len() != 0 || len(c.queue) > 0 {
+			t.Fatal("secret sent")
+		}
+
+		c.finish()
+	}
+}
+
+func TestDraftRestart(t *testing.T) {
+	c := localChat(t)
+
+	s := c.agent.Session()
+	if err := c.agent.IncludeLocal("pwd", "sample"); err != nil {
+		t.Fatal(err)
+	}
+
+	text := strings.Repeat("long draft\n", 200)
+	c.setDraft(agent.Input{Text: text, Images: []string{"inline-image"}})
+	c.draftDirty = true
+	c.Update(idleCheck(time.Now()))
+	s.Close()
+
+	next, err := s.OpenSaved(s.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+
+	a, err := next.Start(c.cfg.Models["main"], "main", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c = testChat(t)
+	c.open(a)
+
+	got := c.currentInput()
+	if got.Text != text || len(got.Images) != 1 || got.Images[0] != "inline-image" || c.cancel != nil {
+		t.Fatal("draft not restored intact")
+	}
+
+	if cmd := c.key(tea.KeyMsg{Type: tea.KeyEnter}); cmd == nil {
+		t.Fatal("send failed")
+	}
+
+	c.finish()
+
+	if draft, err := next.LoadDraft(); err != nil || draft.Text != "" || len(draft.Images) != 0 {
+		t.Fatal("sent prompt recovered as draft")
+	}
+}

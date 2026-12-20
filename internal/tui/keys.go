@@ -37,7 +37,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 
-	if c.operation == generatingBrief || c.operation == askingAside {
+	if c.operation == runningShell || c.operation == generatingBrief || c.operation == askingAside {
 		if k.Type == tea.KeyEsc || k.Type == tea.KeyCtrlC {
 			c.stopping = true
 			c.cancel()
@@ -53,6 +53,8 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	}
 
 	if k.Paste {
+		c.confirmation = [32]byte{}
+		c.pastedShell = true
 		c.editor.InsertString(c.foldPaste(string(k.Runes)))
 		c.pos = len(c.history)
 		c.suggest()
@@ -65,6 +67,10 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	}
 
 	key := k.String()
+	if key != "enter" && key != "ctrl+q" && key != "ctrl+enter" {
+		c.confirmation = [32]byte{}
+	}
+
 	if (c.mention != "" || c.modelMenu()) && (key == "ctrl+p" || key == "ctrl+n") {
 		if len(c.menu) == 0 {
 			return nil
@@ -144,6 +150,16 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 			return nil
 		}
 
+		expanded := c.expand(value)
+		if strings.HasPrefix(strings.TrimPrefix(expanded, "/queue "), "!") {
+			c.add("! Local Bash cannot be queued")
+			return nil
+		}
+
+		if c.warnSecret(expanded, "queue") {
+			return nil
+		}
+
 		if !strings.HasPrefix(strings.TrimSpace(value), "/") {
 			c.enqueue(value)
 		} else if strings.HasPrefix(value, "/queue ") {
@@ -202,7 +218,13 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 			return nil
 		}
 
-		if value == "" && c.cancel == nil {
+		if c.cancel == nil && c.editIndex == 0 && !strings.HasPrefix(value, "/") {
+			expanded := c.expand(value)
+			if agent.PossibleSecret(expanded) || strings.HasPrefix(expanded, "!") || strings.HasPrefix(expanded, "/") || c.agent.Session().Alias == "" && (value != "" || len(c.images) > 0) {
+				c.add("! This draft cannot be saved · clear it first")
+				return nil
+			}
+
 			if c.queueDraft != nil {
 				c.afterDraftSent()
 				return nil
@@ -306,6 +328,11 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 			return nil
 		}
 
+		expanded := c.expand(value)
+		if strings.HasPrefix(expanded, "!") {
+			return c.localBash(expanded)
+		}
+
 		if c.mention != "" && len(c.menu) > 0 {
 			c.completeFile()
 			return nil
@@ -343,13 +370,21 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 
 		if len(c.images) > 0 && strings.TrimSpace(value) == "" {
 			value = imagePrompt
+			expanded = value
 		}
 
 		display := value
 
-		value = c.expand(value)
-		if strings.TrimSpace(value) == "" {
+		value = expanded
+		if strings.TrimSpace(value) == "" || c.warnSecret(value, "enter") {
 			return nil
+		}
+
+		if c.editIndex == 0 && c.cancel == nil {
+			if err := c.agent.Session().SaveDraft(agent.Input{}); err != nil {
+				c.add("! " + err.Error())
+				return nil
+			}
 		}
 
 		if c.editIndex != 0 {

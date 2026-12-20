@@ -31,7 +31,7 @@ import (
 )
 
 func TestPrint(t *testing.T) {
-	for _, mode := range []string{"bash", "limit", "invalid", "http", "truncated"} {
+	for _, mode := range []string{"bash", "limit", "invalid", "http", "truncated", "secret"} {
 		t.Run(mode, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
@@ -63,6 +63,11 @@ func TestPrint(t *testing.T) {
 			}
 
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if mode == "secret" {
+					t.Error("sensitive stdin was sent")
+					return
+				}
+
 				var req struct {
 					Model    string
 					Messages []struct {
@@ -135,7 +140,12 @@ func TestPrint(t *testing.T) {
 
 			defer func() { _ = input.Close() }()
 
-			if _, err := input.WriteAt([]byte("sample"), 0); err != nil {
+			sample := "sample"
+			if mode == "secret" {
+				sample = "-----BEGIN PRIVATE KEY-----"
+			}
+
+			if _, err := input.WriteAt([]byte(sample), 0); err != nil {
 				t.Fatal(err)
 			}
 

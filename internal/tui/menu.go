@@ -27,8 +27,9 @@ import (
 type choice struct{ value, detail string }
 
 var commands = []choice{
-	{"/help", "Commands and shortcuts"},
 	{"/model", "Choose a model"},
+	{"/reasoning", "Choose reasoning effort"},
+	{"/help", "Commands and shortcuts"},
 	{"/models", "Choose or mark a default model"},
 	{"/settings", "Model, UI, cache and Bash environment"},
 	{"/login", "Sign in to a provider"},
@@ -53,8 +54,7 @@ var commands = []choice{
 	{"/compact", "Archive old tool data, reasoning and images locally"},
 	{"/context", "Inspect history · compact, restore or auto"},
 	{"/cache", "Retention, refresh estimate, hits and usage"},
-	{"/effort", "Choose reasoning effort"},
-	{"/reasoning", "Choose reasoning effort · same as /effort"},
+	{"/effort", "Same as /reasoning"},
 	{"/mouse", "Toggle wheel scrolling / native selection"},
 	{"/paste", "Paste screenshot or text · Ctrl+V"},
 	{"/copy", "Copy the last answer as Markdown · Alt+C"},
