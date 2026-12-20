@@ -353,20 +353,39 @@ func (s *Session) appendJournal() (int64, error) {
 // journals. A locked chat is still the requested chat, never a reason to
 // silently select another one. Legacy directories have no selection marker.
 func latestID(root string) (string, error) {
-	// The common case is a single pointer lookup, even for thousands of chats.
-	pointer := filepath.Join(root, "latest")
-	if stat, err := os.Lstat(pointer); err == nil && stat.Mode().IsRegular() && stat.Size() <= 64 {
-		data, err := os.ReadFile(pointer)
-		if err != nil {
-			return "", err
-		}
-
-		id := string(data)
-		if validID(id) && savedDirectory(filepath.Join(root, id)) {
+	// A reservation can outlive a canceled turn. A gap can also mean the
+	// writer stopped between replacing selected and latest. Check markers then.
+	n, err := readOrder(filepath.Join(root, "activity-seq"))
+	if err == nil {
+		if id, order := selectionPointer(root); id != "" && order == n {
 			return id, nil
 		}
 	}
 
+	return recoverSelection(root)
+}
+
+func selectionPointer(root string) (string, uint64) {
+	path := filepath.Join(root, "latest")
+
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 64 {
+		return "", 0
+	}
+
+	data, err := os.ReadFile(path)
+
+	id := string(data)
+	if err != nil || !validID(id) || !savedDirectory(filepath.Join(root, id)) {
+		return "", 0
+	}
+
+	n, _ := readOrder(filepath.Join(root, id, "selected"))
+
+	return id, n
+}
+
+func recoverSelection(root string) (string, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err

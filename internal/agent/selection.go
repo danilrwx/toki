@@ -23,6 +23,8 @@ type activity struct {
 	at    time.Time
 }
 
+var errInvalidOrder = errors.New("invalid activity marker")
+
 func readOrder(path string) (uint64, error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -33,8 +35,12 @@ func readOrder(path string) (uint64, error) {
 		return 0, err
 	}
 
-	if !info.Mode().IsRegular() || info.Size() > 20 {
-		return 0, errors.New("invalid activity marker")
+	if !info.Mode().IsRegular() {
+		return 0, errors.New("activity marker is not a regular file")
+	}
+
+	if info.Size() > 20 {
+		return 0, errInvalidOrder
 	}
 
 	// Empty markers predate ordered selection.
@@ -49,7 +55,7 @@ func readOrder(path string) (uint64, error) {
 
 	order, err := strconv.ParseUint(string(raw), 10, 64)
 	if err != nil {
-		return 0, errors.New("invalid activity marker")
+		return 0, errInvalidOrder
 	}
 
 	return order, nil
@@ -58,12 +64,13 @@ func readOrder(path string) (uint64, error) {
 // Caller holds the project directory lock.
 func nextOrder(root string) (uint64, error) {
 	n, err := readOrder(filepath.Join(root, "activity-seq"))
-	if err != nil {
+	if err != nil && !errors.Is(err, errInvalidOrder) {
 		return 0, err
 	}
 
-	if n == 0 {
-		id, err := latestID(root)
+	_, published := selectionPointer(root)
+	if n == 0 || n < published {
+		id, err := recoverSelection(root)
 		if err != nil && !errors.Is(err, ErrNoSession) {
 			return 0, err
 		}
@@ -135,21 +142,31 @@ func (fileStore) activate(s *Session, a activity) error {
 			}
 		}
 
-		id, err := latestID(s.root)
-		if err != nil && !errors.Is(err, ErrNoSession) {
+		// Only an older reservation can be overtaken by another writer.
+		seq, err := readOrder(filepath.Join(s.root, "activity-seq"))
+		if err != nil {
 			return err
 		}
 
-		var last uint64
-		if id != "" {
-			last, err = readOrder(filepath.Join(s.root, id, "selected"))
-			if err != nil {
+		overtaken := false
+
+		if seq != a.order {
+			id, err := latestID(s.root)
+			if err != nil && !errors.Is(err, ErrNoSession) {
 				return err
 			}
-		}
 
-		if last > a.order && id == s.ID() {
-			return nil
+			if id != "" {
+				last, err := readOrder(filepath.Join(s.root, id, "selected"))
+				if err != nil {
+					return err
+				}
+
+				overtaken = last > a.order
+				if overtaken && id == s.ID() {
+					return nil
+				}
+			}
 		}
 
 		// Readers must see the order and display time of the same activity.
@@ -157,7 +174,7 @@ func (fileStore) activate(s *Session, a activity) error {
 			return err
 		}
 
-		if last > a.order {
+		if overtaken {
 			return nil
 		}
 

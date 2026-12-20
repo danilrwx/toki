@@ -265,3 +265,40 @@ func TestSelectionMigratesUnnumberedMarkers(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestSelectionInterruptedPointerUpdate(t *testing.T) {
+	home := t.TempDir()
+	a, b := persistedAgent(t, home).session, persistedAgent(t, home).session
+	// Simulate interruption after publishing b's marker but before replacing latest.
+	if err := writePrivate(a.root, "latest", []byte(a.ID())); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := latestID(a.root); err != nil || got != b.ID() {
+		t.Fatal(got, err)
+	}
+}
+
+func TestRecoverActivityCounter(t *testing.T) {
+	for _, value := range []string{"broken", "1", ""} {
+		t.Run(value, func(t *testing.T) {
+			home := t.TempDir()
+
+			a, b := persistedAgent(t, home).session, persistedAgent(t, home).session
+			if err := writePrivate(a.root, "activity-seq", []byte(value)); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := a.activateAt(time.Unix(1, 0)); err != nil {
+				t.Fatal(err)
+			}
+
+			n, err := readOrder(filepath.Join(a.dir, "selected"))
+
+			old, _ := readOrder(filepath.Join(b.dir, "selected"))
+			if err != nil || n <= old {
+				t.Fatal(n, old, err)
+			}
+		})
+	}
+}
