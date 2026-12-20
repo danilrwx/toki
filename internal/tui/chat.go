@@ -72,6 +72,7 @@ type inputState struct {
 	menu          []choice
 }
 type chat struct {
+	commandUsage  map[string]commandUse
 	lastActive    time.Time
 	recapShown    bool
 	gallery       galleryState
@@ -131,6 +132,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 		terminal: out, ctx: ctx, cfg: cfg, initial: input, workspace: workspace,
 		inputState: inputState{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, width: 80, height: 24,
 	}
+	c.commandUsage = readCommandUsage(cfg.Paths.Config)
 	c.editor.ShowLineNumbers = false
 	c.editor.Prompt = inputPrompt
 	c.editor.FocusedStyle = textarea.Style{Prompt: terminal.Marker}

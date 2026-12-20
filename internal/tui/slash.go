@@ -41,6 +41,8 @@ func (c *chat) execute(text string) tea.Cmd {
 		}
 	}
 
+	c.recordSlashUsage(command, time.Now())
+
 	if name == "/compact" || name == "/context" && arg == "compact" {
 		focus := ""
 		if name == "/compact" {

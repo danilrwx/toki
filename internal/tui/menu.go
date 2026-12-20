@@ -18,6 +18,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -115,7 +116,15 @@ func (c *chat) suggest() {
 			}
 		}
 
-		slices.SortStableFunc(c.menu, func(a, b choice) int { return rank(a.value, name) - rank(b.value, name) })
+		now := time.Now()
+
+		slices.SortStableFunc(c.menu, func(a, b choice) int {
+			if n := rank(a.value, name) - rank(b.value, name); n != 0 {
+				return n
+			}
+
+			return cmp.Compare(c.commandUsage[b.value].score(now), c.commandUsage[a.value].score(now))
+		})
 
 		return
 	}
