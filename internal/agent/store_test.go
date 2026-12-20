@@ -346,3 +346,27 @@ func TestRecentPromptsAcrossBlocks(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyPointerBeatsClockSkew(t *testing.T) {
+	home := t.TempDir()
+
+	a, b := persistedAgent(t, home).session, persistedAgent(t, home).session
+	if err := os.Remove(filepath.Join(a.root, "activity-seq")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, s := range []*Session{a, b} {
+		if err := writePrivate(s.dir, "selected", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	future := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(a.dir, "selected"), future, future); err != nil {
+		t.Fatal(err)
+	}
+
+	if id, err := latestID(a.root); err != nil || id != b.ID() {
+		t.Fatal("ignored legacy pointer", id, err)
+	}
+}

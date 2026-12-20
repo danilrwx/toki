@@ -372,10 +372,7 @@ func latestID(root string) (string, error) {
 	return recoverSelection(root)
 }
 
-// A matching number alone is not proof: both root files may come from an
-// older backup. Only trust the fast path when the counter and selected
-// marker are the same immutable file. Copies and old layouts use recovery.
-func selectionPointer(root string) string {
+func pointerID(root string) string {
 	path := filepath.Join(root, "latest")
 
 	info, err := os.Lstat(path)
@@ -387,6 +384,18 @@ func selectionPointer(root string) string {
 
 	id := string(data)
 	if err != nil || !validID(id) || !savedDirectory(filepath.Join(root, id)) {
+		return ""
+	}
+
+	return id
+}
+
+// A matching number alone is not proof: both root files may come from an
+// older backup. Only trust the fast path when the counter and selected
+// marker are the same immutable file. Copies and old layouts use recovery.
+func selectionPointer(root string) string {
+	id := pointerID(root)
+	if id == "" {
 		return ""
 	}
 
@@ -441,6 +450,17 @@ func recoverSelection(root string) (string, error) {
 		legacyCandidate := Session{dir: dir}
 		if best == "" && meta.ModTime().After(modified) && legacyCandidate.loadMeta() == nil && !legacyCandidate.DraftOnly {
 			legacy, modified = entry.Name(), meta.ModTime()
+		}
+	}
+
+	// Old selections had no sequence. When none of the chats has an
+	// ordered marker, the explicit pointer takes precedence over wall time.
+	if order == 0 {
+		if id := pointerID(root); id != "" {
+			candidate := Session{dir: filepath.Join(root, id)}
+			if candidate.loadMeta() == nil && !candidate.DraftOnly {
+				return id, nil
+			}
 		}
 	}
 
