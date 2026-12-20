@@ -45,6 +45,7 @@ type entry struct {
 	prefix     string
 	text       string
 	calls      []string
+	mcp        bool
 }
 
 const inputPrompt = "┃ "
@@ -479,13 +480,12 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		c.ranTool = true
-		if m.Name != "bash" {
-			c.message("•", "MCP "+m.Name)
-
-			break
+		if m.Name == "bash" {
+			c.recordCommand("$ " + strconv.Quote(m.Command))
+		} else {
+			c.recordTool(m.Name, true)
 		}
 
-		c.recordCommand("$ " + strconv.Quote(m.Command))
 		c.reflow()
 	case tick:
 		if c.cancel != nil {

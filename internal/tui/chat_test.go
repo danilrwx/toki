@@ -163,7 +163,7 @@ func TestBashDisplay(t *testing.T) {
 		t.Helper()
 
 		v := c.View()
-		if !strings.Contains(v, "Tool ×2") || strings.Contains(v, `$ "ls"`) != expanded || strings.Contains(v, `$ "pwd"`) != expanded {
+		if !strings.Contains(v, "Bash  ×2") || strings.Contains(v, `$ "ls"`) != expanded || strings.Contains(v, `$ "pwd"`) != expanded {
 			t.Fatal(v)
 		}
 	}
@@ -176,7 +176,7 @@ func TestBashDisplay(t *testing.T) {
 	c.execute("/bash")
 	check(false)
 
-	if !strings.Contains(c.View(), "Tool ×1") {
+	if !strings.Contains(c.View(), "Bash  ×1") {
 		t.Fatal(c.View())
 	}
 }
@@ -194,7 +194,7 @@ func TestChatRoles(t *testing.T) {
 	c.add("! error")
 
 	view := ansi.Strip(c.View())
-	for _, want := range []string{"┃ проверь", "• Tool ×1", "  ответ", "  ещё", "! error"} {
+	for _, want := range []string{"┃ проверь", "• Bash  ×1", "  ответ", "  ещё", "! error"} {
 		if !strings.Contains(view, want) {
 			t.Fatal(view)
 		}
@@ -381,7 +381,7 @@ func TestClearScreen(t *testing.T) {
 
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 
-	if v := c.View(); strings.Contains(v, "previous") || !strings.Contains(v, "Tool ×1") {
+	if v := c.View(); strings.Contains(v, "previous") || !strings.Contains(v, "Bash  ×1") {
 		t.Fatal(v)
 	}
 }
