@@ -173,7 +173,11 @@ func TestResponsesToolCommentary(t *testing.T) {
 		tool  = `{"type":"function_call","call_id":"a","name":"bash","arguments":"{}"}`
 		done  = `data: {"type":"response.completed","response":{"status":"completed","output":[` + tool + `]}}`
 	)
-	for _, tc := range []struct{ events, want string }{{delta, ""}, {part, "Checking"}, {item, "Checking"}, {delta + part + item, "Checking"}} {
+
+	first := `data: {"type":"response.output_text.done","output_index":0,"text":"First. "}` + "\n"
+
+	second := strings.ReplaceAll(part+item, `{"type":"response.`, `{"output_index":1,"type":"response.`)
+	for _, tc := range []struct{ events, want string }{{first + second, "First. Checking"}, {second + first, "First. Checking"}, {delta, ""}, {part, "Checking"}, {item, "Checking"}, {delta + part + item, "Checking"}} {
 		got, err := new(Limits).streamResponses(strings.NewReader(tc.events+done), true, nil)
 		if err != nil || got.Content != tc.want || len(got.Items) != 1 || string(got.Items[0]) != tool || len(got.Calls) != 1 {
 			t.Fatal(got, err)

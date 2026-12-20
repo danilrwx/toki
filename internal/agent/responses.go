@@ -21,6 +21,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -73,7 +75,8 @@ func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(str
 
 	// Some gateways omit finalized text from the tool-only completion. Keep
 	// only done events as a display fallback, never deltas or streamed calls.
-	var parts, items strings.Builder
+	parts := make(map[int][]string)
+	items := make(map[int][]string)
 
 	for scan.Scan() {
 		data, ok := bytes.CutPrefix(scan.Bytes(), []byte("data:"))
@@ -83,6 +86,7 @@ func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(str
 
 		var event struct {
 			Type     string
+			Index    *int `json:"output_index"`
 			Delta    json.RawMessage
 			Text     string
 			Item     json.RawMessage
@@ -92,6 +96,11 @@ func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(str
 			return completion{}, errors.New("malformed Responses event")
 		}
 
+		index := -1 // Compatibility with streams that omit output_index.
+		if event.Index != nil {
+			index = *event.Index
+		}
+
 		switch event.Type {
 		case "response.output_text.delta":
 			var text string
@@ -99,14 +108,21 @@ func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(str
 				preview(text)
 			}
 		case "response.output_text.done":
-			parts.WriteString(event.Text)
+			parts[index] = append(parts[index], event.Text)
 		case "response.output_item.done":
 			var item responseItem
-			if json.Unmarshal(event.Item, &item) == nil && item.Type == "message" && item.Role == "assistant" && (item.Status == "" || item.Status == "completed") {
-				for _, part := range item.Content {
-					if part.Type == "output_text" {
-						items.WriteString(part.Text)
-					}
+			if json.Unmarshal(event.Item, &item) != nil || item.Type != "message" {
+				continue
+			}
+
+			if item.Role != "assistant" || item.Status != "" && item.Status != "completed" {
+				delete(parts, index)
+				continue
+			}
+
+			for _, part := range item.Content {
+				if part.Type == "output_text" && part.Text != "" {
+					items[index] = append(items[index], part.Text)
 				}
 			}
 		case "codex.rate_limits":
@@ -114,10 +130,18 @@ func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(str
 		case "response.completed":
 			reply, err := completed(event.Response, allowBash)
 			if err == nil && len(reply.Calls) > 0 && reply.Content == "" {
-				reply.Content = items.String()
-				if reply.Content == "" {
-					reply.Content = parts.String()
+				// Prefer an item's complete text only for its own output index.
+				maps.Copy(parts, items)
+
+				var text strings.Builder
+
+				for _, i := range slices.Sorted(maps.Keys(parts)) {
+					for _, part := range parts[i] {
+						text.WriteString(part)
+					}
 				}
+
+				reply.Content = text.String()
 			}
 
 			return reply, err
