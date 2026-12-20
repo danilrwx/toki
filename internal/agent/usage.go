@@ -198,13 +198,20 @@ func (a *Agent) record(reply completion) {
 	defer a.usageMu.Unlock()
 
 	a.account(reply)
-	a.session.Estimated = false
-	a.session.PromptTokens = reply.promptTokens
+	// Estimate only missing counters. Never bill an estimate.
+	input, output := reply.promptTokens, reply.completionTokens
+	if !reply.measured {
+		if !reply.inputKnown && input == 0 {
+			input = a.projected
+		}
 
-	a.session.ContextTokens = reply.promptTokens + reply.completionTokens
-	if reply.promptTokens == 0 {
-		a.session.ContextTokens = a.projected + estimateTokens([]message{reply.message})
+		if !reply.outputKnown && output == 0 {
+			output = estimateTokens([]message{reply.message})
+		}
 	}
 
+	a.session.Estimated = !reply.measured
+	a.session.PromptTokens = reply.promptTokens
+	a.session.ContextTokens = input + output
 	a.projected = 0
 }

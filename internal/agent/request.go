@@ -27,10 +27,11 @@ type completion struct {
 	cacheWrite int
 	refresh    bool
 	message
-	cached           *int
-	promptTokens     int // Local usage metadata, never sent back to the provider.
-	completionTokens int
-	measured         bool
+	cached                  *int
+	promptTokens            int // Local usage metadata, never sent back to the provider.
+	completionTokens        int
+	measured                bool
+	inputKnown, outputKnown bool
 
 	limits Limits
 	prefix prefixState
@@ -38,7 +39,7 @@ type completion struct {
 }
 
 func (r completion) reported() bool {
-	return r.measured || r.promptTokens > 0 || r.completionTokens > 0 || r.cached != nil
+	return r.measured || r.inputKnown || r.outputKnown || r.promptTokens > 0 || r.completionTokens > 0 || r.cached != nil
 }
 
 type modelRequest struct {

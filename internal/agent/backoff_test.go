@@ -40,6 +40,8 @@ func TestBackoff(t *testing.T) {
 		{"rate", 429, "", "4", 3, 8 * time.Second},
 		{"too long", 429, "", "31", 1, 0},
 		{"quota", 429, `{"error":{"code":"insufficient_quota"}}`, "", 1, 0},
+		{"zero input", 503, `{"usage":{"prompt_tokens":0}}`, "", 1, 0},
+		{"zero output", 503, `{"usage":{"output_tokens":0}}`, "", 1, 0},
 		{"billed", 503, `{"usage":{"input_tokens":128}}`, "", 1, 0},
 		{"bad", 400, "", "", 1, 0},
 		{"broken response", 200, "{", "", 1, 0},

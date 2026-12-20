@@ -221,3 +221,20 @@ func TestPortableReplayDoesNotReuseAnotherModelsItems(t *testing.T) {
 		t.Fatal("changed endpoint inherited approval")
 	}
 }
+
+func TestPartialContextUsage(t *testing.T) {
+	for _, tc := range []struct {
+		input, output *int
+		want          int
+	}{{new(1000), nil, 1100}, {nil, new(12), 212}, {nil, new(0), 200}, {nil, nil, 300}} {
+		a := New(Model{}, nil, "")
+		a.projected = 200
+		r := completion{message: message{Content: strings.Repeat("w", 400)}}
+		r.setUsage(tc.input, tc.output, nil)
+		a.record(r)
+
+		if got, estimated := a.ContextSize(); got != tc.want || !estimated || a.Usage().Complete || a.Usage().Output != r.completionTokens {
+			t.Fatal(got, estimated, a.Usage())
+		}
+	}
+}

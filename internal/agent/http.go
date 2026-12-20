@@ -393,15 +393,18 @@ func decodeHTTP(body io.Reader, p provider, allowTools bool, limits *Limits, pre
 }
 
 func (reply *completion) setUsage(input, output, cached *int) {
-	if input != nil && *input >= 0 {
+	reply.inputKnown = input != nil && *input >= 0
+	reply.outputKnown = output != nil && *output >= 0
+
+	reply.measured = reply.inputKnown && reply.outputKnown
+	if reply.inputKnown {
 		reply.promptTokens = *input
 		if cached != nil && *cached >= 0 && *cached <= *input {
 			reply.cached = cached
 		}
 	}
 
-	if output != nil && *output >= 0 {
+	if reply.outputKnown {
 		reply.completionTokens = *output
-		reply.measured = input != nil && *input >= 0
 	}
 }
