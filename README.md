@@ -54,18 +54,12 @@ Press **Ctrl+P** to pick a model. Try: `Reproduce the failing test, fix the bug,
 > [!WARNING]
 > Toki runs commands without confirmation or a sandbox. Use an isolated workspace. Your model provider receives prompts, project instructions, skill metadata and tool results. Toki stores chat history locally.
 
-## Working with Toki
+## Why Toki?
 
-- **Steer a running task.** Press **Enter** to correct course, **Ctrl+V** to paste a screenshot, or **Ctrl+Q** to queue the next task.
-- **Inspect commands.** Press **Ctrl+O** to see what ran. Type `!git status` to share the output with the model or `!!git status` to keep it local.
-- **Resume tomorrow.** Run `tk -r` in the same directory. Use **Alt+PgUp** and **Alt+PgDn** to jump between your messages.
-- **Use Toki in a pipeline.** With a default model set, `git diff --staged | tk -p 'What could break?' > review.md` saves just the answer.
-
-## How Toki saves tokens
-
-If you change one line in a large file, Toki can send the diff on the next read instead of another copy of the file. It also folds repetitive logs, keeps the originals on disk and loads [skills](docs/guide.md#skills) and [MCP tools](docs/guide.md#plugins-and-mcp) on demand.
-
-Run `/status savings` to see how much output Toki removed and how many tokens the provider served from cache. [Automatic summaries](docs/guide.md#context-checkpoints) and [cache keepalive](docs/guide.md#usage-and-cache) can use extra model requests. Configure both in `/settings`.
+- **Fast and lightweight.** One 18 MiB binary. [24 ms to the first prompt and 23 MiB of RAM at idle](docs/benchmarks.md#startup-and-memory) on Linux ARM64.
+- **Token-efficient by design.** Toki can send just the changes when it rereads a file and fold repetitive logs. It used 70% fewer estimated tokens than Codex CLI in [our benchmarks](#benchmarks).
+- **Nothing extra.** Just Bash, [Skills](docs/guide.md#skills) and [MCP](docs/guide.md#plugins-and-mcp). Use your existing tools without indexing your repo or running a background daemon.
+- **Transparent usage.** Track token usage, cache hits, context savings and estimated costs. See remaining subscription limits right in the terminal when your provider reports them.
 
 ## Benchmarks
 
