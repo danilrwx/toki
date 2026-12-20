@@ -73,6 +73,22 @@ func (q *steeringQueue) remove(id uint64) bool {
 	return removeQueued(&q.pending, id)
 }
 
+func (q *steeringQueue) reorder(id uint64, step int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	reorderQueued(q.pending, id, step)
+}
+
+func reorderQueued(items []queuedInput, id uint64, step int) {
+	i := slices.IndexFunc(items, func(item queuedInput) bool { return item.id == id })
+	j := i + step
+
+	if i >= 0 && j >= 0 && j < len(items) {
+		items[i], items[j] = items[j], items[i]
+	}
+}
+
 func removeQueued(items *[]queuedInput, id uint64) bool {
 	for i, item := range *items {
 		if item.id == id {
@@ -276,7 +292,8 @@ func (c *chat) showQueuedInput(input agent.Input) {
 	}
 
 	c.history = append(c.history, input)
-	c.message(inputPrompt, attachmentLine(len(input.Images))+previewPrompt(input.Text))
+	c.thread = append(c.thread, promptEntry(input.Text, len(input.Images)))
+	c.reflow()
 }
 
 func (c *chat) showDelivered() {

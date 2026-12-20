@@ -172,3 +172,37 @@ func SumUsage(values []Usage) Usage {
 
 	return total
 }
+
+func (a *Agent) resetUsage() {
+	a.usageMu.Lock()
+	defer a.usageMu.Unlock()
+
+	a.usage = Usage{}
+	a.lastRequest = Usage{}
+	a.alerts = nil
+}
+
+func (a *Agent) account(reply completion) {
+	u := measure(reply, a.model.Prices)
+	a.observeCache(reply, &u)
+	a.lastRequest = u
+	a.usage.add(u)
+	a.session.LastTurn = a.usage
+	a.track(u, false)
+}
+
+func (a *Agent) record(reply completion) {
+	a.usageMu.Lock()
+	defer a.usageMu.Unlock()
+
+	a.account(reply)
+	a.session.Estimated = false
+	a.session.PromptTokens = reply.promptTokens
+
+	a.session.ContextTokens = reply.promptTokens + reply.completionTokens
+	if reply.promptTokens == 0 {
+		a.session.ContextTokens = a.projected + estimateTokens([]message{reply.message})
+	}
+
+	a.projected = 0
+}

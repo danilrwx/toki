@@ -52,7 +52,7 @@ func TestPreviewRecovery(t *testing.T) {
 	result, err := a.bash(t.Context(), `cat "$TOKI_OUTPUT/`+name+`" # raw`)
 
 	run := strings.Repeat("ok repeated line\n", 500)
-	if err != nil || result.String() != "exit 0\n"+run+"ERROR: 514\n"+run {
+	if err != nil || len(got.String())+got.filteredBytes != len(result.String()) || result.String() != "exit 0\n"+run+"ERROR: 514\n"+run {
 		t.Fatal("recovery failed", err)
 	}
 }

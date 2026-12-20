@@ -54,6 +54,7 @@ type shell interface {
 type (
 	systemShell struct{ dir string }
 	shellOutput struct {
+		filteredBytes     int
 		Text              string
 		ExitCode          int
 		Limited, TimedOut bool
@@ -87,7 +88,9 @@ func (a *Agent) bash(ctx context.Context, command string) (shellOutput, error) {
 
 	result, err := executor.Run(ctx, command, a.bashEnv.build(parent, a.outputDir))
 	if err == nil && result.success() {
+		before := len(result.Text)
 		result.Text = a.preview(command, result.Text)
+		result.filteredBytes = before - len(result.Text)
 	}
 
 	return result, err

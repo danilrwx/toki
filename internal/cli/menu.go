@@ -16,7 +16,6 @@ package cli
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -36,6 +35,11 @@ var commands = []choice{
 	{"/mcp", "MCP servers and sign-in"},
 	{"/resume", "Choose a saved session"},
 	{"/session", "Current session and model"},
+	{"/retry", "Retry a failed request · no tools after execution"},
+	{"/search", "Find messages in this chat"},
+	{"/btw", "Ask a side question · 1 request, no tools"},
+	{"/reload", "Reload config, skills and MCP"},
+	{"/rename", "Name this chat"},
 	{"/bash", "Show or hide commands · Ctrl+O"},
 	{"/clear", "Move prompt to top, keep scrollback · Ctrl+L"},
 	{"/new", "Start a new chat"},
@@ -131,7 +135,7 @@ func (c *chat) commandChoices(name, q, prefix string) {
 	case "/context":
 		choices = []choice{{"", "Inspect current context"}, {"compact", "Same as /compact"}, {"restore", "Restore archived data and pause compaction"}, {"auto", "Resume the configured budget"}}
 	case "/status":
-		choices = append(choices, choice{"", "Session and limits"})
+		choices = append(choices, choice{"", "Session and limits"}, choice{"savings", "Tool output and cache savings"})
 		for _, p := range periods {
 			choices = append(choices, choice{p.id, p.label})
 		}
@@ -273,179 +277,6 @@ func (c *chat) commandChoices(name, q, prefix string) {
 			c.selected = i
 		}
 	}
-}
-
-func (c *chat) execute(text string) tea.Cmd {
-	if len(c.menu) > 0 {
-		text = c.menu[c.selected].value
-	}
-
-	command, arg, _ := strings.Cut(strings.TrimSpace(text), " ")
-	name := canonicalCommand(command)
-
-	if name == "/settings" {
-		return c.settings(arg)
-	}
-
-	if name == "/mcp" {
-		return c.mcpMenu(arg)
-	}
-
-	if name == "/login" || name == "/logout" {
-		return c.login(name, arg)
-	}
-
-	if name == "/queue" || name == "/steer" {
-		if c.cancel == nil {
-			c.setInput(arg)
-			c.add("Idle · Enter to send")
-		} else if name == "/steer" {
-			c.pushSteering(c.expand(arg))
-		} else {
-			c.enqueue(arg)
-		}
-
-		return nil
-	}
-
-	if name == "/handoff" {
-		if strings.TrimSpace(arg) == "" {
-			c.setInput("/handoff ")
-			return nil
-		}
-
-		return c.startHandoff(c.expand(arg))
-	}
-
-	if name == "/fork" && arg != "" {
-		c.add("Use /handoff <goal> for a focused draft · 1 model request")
-		c.setInput("/handoff " + arg)
-
-		return nil
-	}
-
-	if name == "/resume" {
-		if arg == "" {
-			c.setInput("/resume ")
-
-			if len(c.menu) == 0 {
-				c.restoreDraft()
-				c.add("No saved sessions here")
-			}
-
-			return nil
-		}
-
-		if len(c.menu) == 0 {
-			return nil
-		}
-
-		c.restoreDraft()
-
-		if err := c.resume(arg); err != nil {
-			c.add("! " + err.Error())
-		}
-
-		return nil
-	}
-
-	if arg == "" && name == "/effort" {
-		return c.executePicker(command)
-	}
-
-	if arg == "" && (name == "/model" || name == "/skills") {
-		return c.executePicker(name)
-	}
-
-	c.restoreDraft()
-
-	if name == "/status" || name == "/usage" {
-		return c.openStatus(arg)
-	}
-
-	if name == "/context" {
-		c.contextCommand(arg)
-		return nil
-	}
-
-	if arg != "" && name != "/model" && name != "/skills" && name != "/effort" {
-		c.add("Unexpected argument for " + name)
-		return nil
-	}
-
-	switch name {
-	case "/compact":
-		c.contextCommand("compact")
-	case "/copy", "/clip":
-		return c.copyLastAnswer()
-	case "/paste":
-		return c.pasteClipboard()
-	case "/mouse":
-		return c.toggleMouse()
-	case "/effort":
-		if !slices.Contains(c.efforts(), arg) {
-			c.add("! Unknown effort")
-			return nil
-		}
-
-		label := arg
-
-		if arg == "default" {
-			arg = ""
-		}
-
-		if err := c.agent.SetEffort(arg); err != nil {
-			c.add("! " + err.Error())
-			return nil
-		}
-
-		c.add("Reasoning · " + label)
-	case "/cache":
-		c.add(c.cacheReport())
-	case "/new", "/fork":
-		if err := c.branch(name == "/fork"); err != nil {
-			c.add("! " + err.Error())
-		} else if name == "/new" {
-			return c.welcome()
-		}
-	case "/exit":
-		return tea.Quit
-	case "/bash":
-		c.toggleBash()
-	case "/clear":
-		return c.clearScreen()
-	case "/help":
-		var lines []string
-		for _, item := range commands {
-			lines = append(lines, item.value+"  "+item.detail)
-		}
-
-		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\nCtrl+Q queue · Alt+↑ manage queue · Ctrl+End latest · Shift+drag select\nEnter while working: steer · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Ctrl+J newline · Esc cancel · Ctrl+D quit · Ctrl+Z suspend\nBash and MCP run without confirmation.")
-	case "/session":
-		c.add(fmt.Sprintf("%s · %s · %s · %d saved messages", c.agent.Session().ID(), c.agent.Session().Alias, c.cfg.Models[c.agent.Session().Alias].ID, c.agent.Session().MessageCount()))
-	case "/model", "/skills":
-		if name == "/model" {
-			model, alias, err := c.cfg.selectModel(arg)
-			if err != nil {
-				c.add("! " + err.Error())
-				return nil
-			}
-
-			return c.chooseModel(modelChoice{alias: alias, model: model})
-		} else {
-			skill, err := c.workspace.Instructions([]string{arg})
-			if err != nil {
-				c.add("! " + err.Error())
-			} else {
-				c.agent.AddSkill(skill)
-				c.add("Skill · " + arg)
-			}
-		}
-	default:
-		c.add("Unknown command. Type / for commands.")
-	}
-
-	return nil
 }
 
 func (c *chat) executePicker(name string) tea.Cmd {

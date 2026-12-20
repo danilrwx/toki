@@ -31,8 +31,6 @@ type subscriptionResult struct {
 	err    error
 }
 
-func (c *chat) showStatus() tea.Cmd { return c.openStatus("") }
-
 func (cfg configFile) refreshLimits() bool {
 	return cfg.UI.SubscriptionRefresh == nil || *cfg.UI.SubscriptionRefresh
 }

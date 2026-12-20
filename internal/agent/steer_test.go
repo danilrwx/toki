@@ -59,12 +59,12 @@ func TestSteering(t *testing.T) {
 		queue = append(queue, Input{Text: "stop after this"}, Input{Text: "report only"})
 	}, "")
 
-	answer, err := a.TurnWithSteering(t.Context(), Input{Text: "check"}, func() []Input {
+	answer, err := a.StreamTurn(t.Context(), Input{Text: "check"}, func() []Input {
 		items := queue
 		queue = nil
 
 		return items
-	})
+	}, nil)
 	if a.Usage() != (Usage{Requests: 2, Input: 24, Output: 8, Complete: true}) {
 		t.Fatal(a.Usage())
 	}
@@ -108,7 +108,7 @@ func TestLastRequestReportsProgress(t *testing.T) {
 			err    error
 		)
 		if limit == 128 {
-			answer, err = a.TurnWithSteering(t.Context(), Input{Text: "check"}, nil)
+			answer, err = a.StreamTurn(t.Context(), Input{Text: "check"}, nil, nil)
 		} else {
 			answer, err = a.Turn(t.Context(), "check")
 		}

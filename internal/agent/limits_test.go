@@ -47,7 +47,7 @@ func TestSubscriptionLimits(t *testing.T) {
 	stream := `data: {"type":"codex.rate_limits","rate_limits":{"primary":{"window_minutes":10080,"used_percent":33},"secondary":{"window_minutes":300,"used_percent":0}}}
 
 data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]}}`
-	if _, err := a.parseResponses(strings.NewReader(stream), true); err != nil {
+	if _, err := a.streamResponses(strings.NewReader(stream), true, nil); err != nil {
 		t.Fatal(err)
 	}
 

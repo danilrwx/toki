@@ -1,0 +1,108 @@
+// Copyright 2026 Daniil Antoshin
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package agent
+
+// ContextStats measures projected history, not tokenizer output. Image URLs
+// and encrypted reasoning are opaque; their byte sizes are not token costs.
+type ContextStats struct {
+	// Compare the same set of measured results. Older journal entries and
+	// synthetic tool replies have no recorded pre-filter size.
+	MeasuredResults, OriginalBytes, ProjectedBytes, FilteredResults, Compactions int
+	ArchivedTools, ArchivedImages, ArchivedReplies, Stale                        int
+	Budget                                                                       int
+	Paused                                                                       bool
+	User, Assistant, Instructions, Tools, Calls, Reasoning, Images               int
+	FileDiffs, DiffBytes                                                         int
+	Prompts, Results, Attachments, Repeats, SavedBytes                           int
+}
+
+// ContextStats is only requested by the idle UI. Never expose message text.
+func (a *Agent) ContextStats() ContextStats {
+	stats := ContextStats{Compactions: a.session.Compactions, Budget: int(a.contextPolicy.Budget), Paused: a.session.ContextPaused}
+
+	archived := make(map[int]bool)
+	for _, e := range a.session.Archived {
+		archived[e.Index] = true
+		switch m := a.session.Messages[e.Index]; m.Role {
+		case "assistant":
+			stats.ArchivedReplies++
+		case "user":
+			stats.ArchivedImages += len(m.Images)
+		case "tool":
+			stats.ArchivedTools++
+		}
+
+		if e.Stale {
+			stats.Stale++
+		}
+	}
+
+	for i, m := range a.context("") {
+		switch m.Role {
+		case "system":
+			stats.Instructions += len(m.Content)
+		case "user":
+			stats.Prompts++
+			stats.User += len(m.Content)
+
+			stats.Attachments += len(m.Images)
+			for _, url := range m.Images {
+				stats.Images += len(url)
+			}
+		case "tool":
+			stats.Results++
+
+			stats.Tools += len(m.Content)
+			if raw := m.OriginalBytes; raw != nil && *raw >= 0 {
+				stats.MeasuredResults++
+				stats.OriginalBytes += *raw
+
+				stats.ProjectedBytes += len(m.Content)
+				if *raw > len(a.session.Messages[i].Content) {
+					stats.FilteredResults++
+				}
+			}
+
+			if saved := len(a.session.Messages[i].Content) - len(m.Content); saved > 0 && !archived[i] {
+				if m.fileDiff {
+					stats.FileDiffs++
+					stats.DiffBytes += saved
+				} else {
+					stats.Repeats++
+					stats.SavedBytes += saved
+				}
+			}
+		case "assistant":
+			stats.Assistant += len(m.Content)
+			for _, call := range m.Calls {
+				stats.Calls += len(call.Function.Arguments)
+			}
+
+			if a.provider.Responses {
+				for _, raw := range m.Items {
+					if reasoningItem(raw) {
+						stats.Reasoning += len(raw)
+					}
+				}
+			}
+		}
+	}
+
+	for _, skill := range a.pendingSkills {
+		stats.Instructions += len(skill)
+	}
+
+	return stats
+}

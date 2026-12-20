@@ -291,7 +291,7 @@ func TestResume(t *testing.T) {
 		t.Fatal(err, log.String())
 	}
 
-	first, err := agent.OpenSession(home, true)
+	first, err := agent.OpenSessionAt(home, ".", true)
 	if err != nil {
 		t.Fatal(err)
 	}

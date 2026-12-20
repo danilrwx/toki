@@ -262,8 +262,39 @@ func TestQueuePickerEditMoveRemove(t *testing.T) {
 	}
 }
 
+func TestQueuePickerReorder(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.send("start")
+	defer c.cancel()
+
+	c.pushSteering("one")
+	c.pushSteering("two")
+	c.enqueue("three")
+	c.enqueue("four")
+	c.Update(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
+
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+	press(tea.KeyCtrlDown)
+	press(tea.KeyCtrlDown) // Stop at the end of Steering.
+	press(tea.KeyDown)
+	press(tea.KeyDown)
+	press(tea.KeyCtrlUp)
+	press(tea.KeyCtrlUp) // Stop at the start of Queue.
+
+	if got := c.steer.Take(); len(got) != 2 || got[0].Text != "two" || got[1].Text != "one" {
+		t.Fatalf("steering: %v", got)
+	}
+
+	press(tea.KeyEnter)
+
+	if c.editor.Value() != "four" || len(c.queue) != 1 || c.queue[0].Text != "three" {
+		t.Fatal(c.View())
+	}
+}
+
 func TestQueuePickerDoesNotActOnAcceptedSteering(t *testing.T) {
-	for _, key := range []tea.KeyType{tea.KeyEnter, tea.KeyDelete, tea.KeyTab} {
+	for _, key := range []tea.KeyType{tea.KeyEnter, tea.KeyDelete, tea.KeyTab, tea.KeyCtrlDown} {
 		c := testChat(t)
 		_ = c.send("start")
 		c.pushSteering("accepted")

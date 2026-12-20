@@ -18,6 +18,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -29,17 +30,43 @@ import (
 // Integration tests may import other packages, but must never swap global HTTP state.
 func TestPackageBoundaries(t *testing.T) {
 	allowed := map[string][]string{
-		"cli":   {"agent", "auth", "mcp", "skills", "update", "proxyenv"},
-		"agent": {"auth", "mcp", "proxyenv"}, "mcp": {"auth", "proxyenv"}, "skills": {}, "auth": {}, "update": {},
+		"cli":          {"agent", "auth", "mcp", "skills", "update", "proxyenv"},
+		"agent":        {"agent/output", "auth", "mcp", "proxyenv"},
+		"agent/output": {},
+		"mcp":          {"auth", "proxyenv"},
+		"proxyenv":     {},
+		"skills":       {},
+		"auth":         {},
+		"update":       {},
 	}
 
-	files, err := filepath.Glob("*/*.go")
+	var files []string
+
+	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if entry.IsDir() && entry.Name() == "testdata" {
+			return filepath.SkipDir
+		}
+
+		if !entry.IsDir() && filepath.Dir(path) != "." && strings.HasSuffix(path, ".go") {
+			files = append(files, path)
+		}
+
+		return nil
+	})
 	if err != nil || len(files) == 0 {
 		t.Fatal("cannot find internal packages", err)
 	}
 
 	for _, path := range files {
-		pkg := filepath.Dir(path)
+		pkg := filepath.ToSlash(filepath.Dir(path))
+		if _, ok := allowed[pkg]; !ok {
+			t.Errorf("%s: declare allowed dependencies for %s", path, pkg)
+		}
+
 		fset := token.NewFileSet()
 
 		f, err := parser.ParseFile(fset, path, nil, 0)
@@ -68,6 +95,10 @@ func TestPackageBoundaries(t *testing.T) {
 
 			if dep, ok := strings.CutPrefix(name, "github.com/danilrwx/toki/internal/"); ok && !slices.Contains(allowed[pkg], dep) {
 				t.Errorf("%s: unexpected dependency on %s", path, dep)
+			}
+
+			if pkg == "agent/output" && (name == "os" || strings.HasPrefix(name, "os/") || name == "net" || strings.HasPrefix(name, "net/")) {
+				t.Errorf("%s: output filters must not access the filesystem or network", path)
 			}
 
 			if pkg != "cli" && (strings.HasPrefix(name, "github.com/charmbracelet/") || name == "github.com/atotto/clipboard") {

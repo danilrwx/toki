@@ -149,6 +149,10 @@ func TestCheckpointRoundTrip(t *testing.T) {
 		t.Fatal("unstable projection")
 	}
 
+	if stats := b.ContextStats(); stats.Compactions != 1 || stats.MeasuredResults != 0 || stats.ArchivedImages != 1 || stats.ArchivedTools != 3 {
+		t.Fatal(stats)
+	}
+
 	if err := b.RestoreContext(); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +218,7 @@ func TestCheckpointFailureKeepsHistory(t *testing.T) {
 	a := checkpointChat(t)
 
 	a.session.store = failingStore{}
-	if _, err := a.Compact(true); err == nil || len(a.session.Archived) != 0 {
+	if _, err := a.Compact(true); err == nil || len(a.session.Archived) != 0 || a.ContextStats().Compactions != 0 {
 		t.Fatal("published failed checkpoint")
 	}
 
@@ -223,7 +227,7 @@ func TestCheckpointFailureKeepsHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := a.Compact(true); err == nil || len(a.session.Archived) != 0 {
+	if _, err := a.Compact(true); err == nil || len(a.session.Archived) != 0 || a.ContextStats().Compactions != 0 {
 		t.Fatal("published missing log")
 	}
 }
@@ -321,7 +325,7 @@ func TestOverflowRecovery(t *testing.T) {
 					}
 				}
 
-				return new(Limits).parseResponses(strings.NewReader(`data: {"type":"error","code":"`+tc.code+`","usage":{"input_tokens":300,"output_tokens":10}}`), true)
+				return new(Limits).streamResponses(strings.NewReader(`data: {"type":"error","code":"`+tc.code+`","usage":{"input_tokens":300,"output_tokens":10}}`), true, nil)
 			})
 
 			_, err := a.Turn(t.Context(), "task")

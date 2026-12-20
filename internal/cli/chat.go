@@ -44,12 +44,14 @@ var (
 )
 
 type entry struct {
-	buttons  []replyButton
-	rendered string
-	columns  int
-	prefix   string
-	text     string
-	calls    []string
+	fullPrompt string
+	row        int
+	buttons    []replyButton
+	rendered   string
+	columns    int
+	prefix     string
+	text       string
+	calls      []string
 }
 
 const inputPrompt = "┃ "
@@ -163,86 +165,6 @@ func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg config
 	return err
 }
 
-func (c *chat) showHistory() {
-	c.lastAnswer = c.agent.Session().LastAnswer()
-	if !c.agent.Session().HasTranscript() {
-		return
-	}
-
-	c.thread = append(c.thread, entry{prefix: "·", text: "Resumed"})
-	for item := range c.agent.Session().Transcript {
-		switch item.Kind {
-		case agent.UserEntry:
-			c.history = append(c.history, agent.Input{Text: item.Text, Images: item.Images})
-			c.thread = append(c.thread, entry{prefix: inputPrompt, text: strings.Map(clean, attachmentLine(len(item.Images))+previewPrompt(item.Text))})
-		case agent.AnswerEntry:
-			c.thread = append(c.thread, entry{text: strings.Map(clean, item.Text)})
-			if item.Reply != nil {
-				c.thread = append(c.thread, entry{prefix: "stats", text: replyStatsLabel(*item.Reply)})
-			}
-		case agent.ModelEntry:
-			c.thread = append(c.thread, entry{prefix: "·", text: "Model · " + strings.Map(clean, item.Text)})
-		case agent.FailureEntry:
-			label := strings.Map(clean, item.Text)
-			if item.RanTool {
-				label += " · commands may already have run"
-			}
-
-			c.thread = append(c.thread, entry{prefix: "!", text: label})
-		case agent.CommandEntry:
-			c.recordCommand("$ " + strconv.Quote(item.Text))
-		}
-	}
-
-	c.pos = len(c.history)
-	c.reflow()
-	c.view.GotoBottom()
-}
-
-func (c *chat) startAgent(s *agent.Session, model agent.Model, alias string, names []string) (*agent.Agent, error) {
-	instructions, err := c.workspace.Startup(names)
-	if err != nil {
-		return nil, err
-	}
-
-	a, err := s.Start(model, alias, c.emit, instructions)
-	if err != nil {
-		return nil, err
-	}
-
-	c.startupSkills = names
-
-	return a, nil
-}
-
-func (c *chat) resume(id string) error {
-	next, err := c.agent.Session().OpenSaved(id)
-	if err != nil {
-		return err
-	}
-
-	if next == c.agent.Session() {
-		c.add("Already in this session")
-		return nil
-	}
-
-	model, alias, err := c.cfg.selectModel(next.Alias)
-	if err != nil {
-		next.Close()
-		return err
-	}
-
-	a, err := c.startAgent(next, model, alias, nil)
-	if err != nil {
-		next.Close()
-		return err
-	}
-
-	c.open(a)
-
-	return nil
-}
-
 func (c *chat) Init() tea.Cmd {
 	focus := tea.Batch(c.editor.Focus(), checkIdle(), c.autoUpdate(), c.pollLimits(time.Now(), 5*time.Minute))
 	c.warnIdle(time.Now())
@@ -304,12 +226,16 @@ func attachmentLine(n int) string {
 	return strings.TrimSpace(imageLabel(n)) + "\n"
 }
 
-func previewPrompt(text string) string {
+func promptEntry(text string, images int) entry {
+	e := entry{prefix: inputPrompt}
 	if utf8.RuneCountInString(text) > 1000 {
-		return fmt.Sprintf("[Long prompt · %d lines]", strings.Count(text, "\n")+1)
+		e.fullPrompt = attachmentLine(images) + text
+		text = fmt.Sprintf("[Long prompt · %d lines]", strings.Count(text, "\n")+1)
 	}
 
-	return text
+	e.text = attachmentLine(images) + strings.Map(clean, text)
+
+	return e
 }
 
 func (c *chat) send(text string) tea.Cmd {
@@ -318,7 +244,8 @@ func (c *chat) send(text string) tea.Cmd {
 	c.view.GotoBottom()
 	images := c.images
 	c.images = nil
-	c.message(inputPrompt, attachmentLine(len(images))+previewPrompt(text))
+	c.thread = append(c.thread, promptEntry(text, len(images)))
+	c.reflow()
 
 	return tea.Batch(pulse(), c.runTurn(agent.Input{Text: text, Images: images}))
 }
@@ -373,6 +300,17 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.credentialsChanged(m)
 	case loginResult:
 		c.add(string(m))
+	case asideResult:
+		c.finish()
+
+		if c.stopping || errors.Is(m.err, context.Canceled) {
+			c.add("Side question cancelled")
+		} else if m.err != nil {
+			c.add("! " + m.err.Error())
+		} else {
+			c.message("", m.answer)
+			c.message("stats", "Side answer · not in context"+tokenStats(m.usage))
+		}
 	case handoffResult:
 		c.finishHandoff(m)
 	case idleCheck:
@@ -389,6 +327,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.message("stats", m.label())
 		cmd = c.continueWork(m.err == nil)
 	case result:
+		c.preview = ""
 		c.cacheAlerts()
 
 		c.finish()
@@ -401,6 +340,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if errors.Is(m.err, context.Canceled) {
 			c.add("Cancelled" + suffix)
 		} else if m.err != nil {
+			if c.agent.CanRetry() {
+				suffix += " · /retry"
+			}
+
 			c.add("! " + m.err.Error() + suffix)
 		} else {
 			c.lastAnswer = m.answer
@@ -427,6 +370,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.pos = len(c.history)
 		}
 	case agent.ToolEvent:
+		c.preview = ""
 		if m.Compacted != nil {
 			c.add(compactionLabel(*m.Compacted))
 			break
@@ -445,6 +389,12 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if c.cancel != nil {
 			if c.operation == answering {
 				c.live = c.agent.Stats()
+				if c.stream != nil {
+					if text := c.stream.snapshot(); text != c.preview {
+						c.preview = text
+						c.reflow()
+					}
+				}
 			}
 
 			c.cacheAlerts()

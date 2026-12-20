@@ -46,6 +46,11 @@ func (c *chat) promptMenu(query string) {
 	}
 	query = strings.ToLower(strings.TrimSpace(query))
 
+	if c.picker == "search" {
+		c.searchMenu(query)
+		return
+	}
+
 	if c.picker == "history" {
 		for i := len(c.history) - 1; i >= 0; i-- {
 			add(i, imageLabel(len(c.history[i].Images))+c.history[i].Text)
@@ -77,6 +82,11 @@ func (c *chat) pickKey(k tea.KeyMsg) bool {
 
 		index, err := strconv.Atoi(c.menu[c.selected].value)
 		if err != nil {
+			return true
+		}
+
+		if c.picker == "search" {
+			c.jumpToMatch(index)
 			return true
 		}
 

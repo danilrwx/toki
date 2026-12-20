@@ -365,6 +365,8 @@ func (c *chat) activityLabel() string {
 	switch c.operation {
 	case refreshingCache:
 		working = "Cache refresh · Esc cancel"
+	case askingAside:
+		working = "Side question · Esc cancel"
 	case generatingBrief:
 		working = "Handoff · Esc cancel"
 	}
@@ -387,6 +389,13 @@ func (c *chat) editorHint() string {
 		spacer = dim.Render(ansi.Truncate("↑↓ select · Enter switch · Ctrl+D default · Esc cancel", c.width, "…"))
 	} else if strings.HasPrefix(c.editor.Value(), settingsPrefix) {
 		spacer = dim.Render(ansi.Truncate("Settings · ↑↓ select · Enter save · Esc back", c.width, "…"))
+	} else if c.picker == "search" {
+		hint := "Search · ↑↓ select · Enter jump · Esc back"
+		if len(c.menu) == 0 {
+			hint = "No matches · Esc back"
+		}
+
+		spacer = dim.Render(ansi.Truncate(hint, c.width, "…"))
 	} else if c.picker != "" {
 		spacer = dim.Render(ansi.Truncate(c.picker+" · ↑↓ select · Enter edit · Esc cancel", c.width, "…"))
 	} else if c.editIndex != 0 {

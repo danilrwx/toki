@@ -1,0 +1,17 @@
+task,requests,before_total,before_simulated_without_read,after_total,after_simulated_without_read
+lookup,2,373,373,373,373
+search,3,793,793,793,793
+failure,3,826,826,826,826
+repair,6,2715,2715,2723,2723
+status,3,1440,1440,1440,1440
+diff,3,12483,6467,12483,6467
+logs,4,1161,1161,1161,1161
+dense,3,4707,2531,4707,2531
+reread,4,7071,2719,7071,2719
+changed,4,7140,2788,7140,2788
+large-review,13,82567,9095,82567,9095
+large-incident,16,15884,8076,15888,8080
+large-repair,19,73782,9910,73799,9927
+large-dense,21,419700,35956,419700,35956
+large-migration,22,27954,8754,27954,8754
+large-debug,21,35127,10295,35115,10283

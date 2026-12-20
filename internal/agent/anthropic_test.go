@@ -89,7 +89,7 @@ func TestAnthropicMessages(t *testing.T) {
 		return shellOutput{Text: "ok"}, nil
 	})
 
-	answer, err := a.TurnWithSteering(t.Context(), Input{Text: "go", Images: []string{"data:image/png;base64,QQ=="}}, nil)
+	answer, err := a.StreamTurn(t.Context(), Input{Text: "go", Images: []string{"data:image/png;base64,QQ=="}}, nil, nil)
 	if err != nil || answer != "done" || shellCalls != 1 || requests.Load() != 2 {
 		t.Fatal(err, answer, shellCalls, requests.Load())
 	}

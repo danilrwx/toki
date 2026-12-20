@@ -25,7 +25,7 @@ func TestBranchHistoryAndUsage(t *testing.T) {
 	home := t.TempDir()
 	t.Chdir(home)
 
-	s, err := OpenSession(home, false)
+	s, err := OpenSessionAt(home, ".", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestBranchHistoryAndUsage(t *testing.T) {
 
 	next.Close()
 
-	restored, err := OpenSession(home, true)
+	restored, err := OpenSessionAt(home, ".", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestEditAndReference(t *testing.T) {
 	home := t.TempDir()
 	t.Chdir(home)
 
-	s, err := OpenSession(home, false)
+	s, err := OpenSessionAt(home, ".", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestSwitchModelBeforeResume(t *testing.T) {
 	home := t.TempDir()
 	t.Chdir(home)
 
-	s, err := OpenSession(home, false)
+	s, err := OpenSessionAt(home, ".", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestSwitchModelBeforeResume(t *testing.T) {
 
 	s.Close()
 
-	reopened, err := OpenSession(home, true)
+	reopened, err := OpenSessionAt(home, ".", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestDirectorySessions(t *testing.T) {
 
 		t.Chdir(dir)
 
-		s, err := OpenSession(home, false)
+		s, err := OpenSessionAt(home, ".", false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -259,7 +259,7 @@ func TestDirectorySessions(t *testing.T) {
 
 	t.Chdir(link)
 
-	base, err := OpenSession(home, false)
+	base, err := OpenSessionAt(home, ".", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestDirectorySessions(t *testing.T) {
 		t.Fatal("wrong project list", err, len(list))
 	}
 
-	if _, err = OpenSessionID(home, other); err == nil {
+	if _, err = base.OpenSaved(other); err == nil {
 		t.Fatal("cross-project session")
 	}
 
@@ -290,7 +290,7 @@ func TestDirectorySessions(t *testing.T) {
 	for dir, want := range map[string]string{first: id, link: id, second: other, child: nested} {
 		t.Chdir(dir)
 
-		s, err := OpenSession(home, true)
+		s, err := OpenSessionAt(home, ".", true)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -107,25 +107,26 @@ func (input modelRequest) anthropicBody() map[string]any {
 
 // Native Messages counts input, cache read and cache creation separately.
 // Normalize to Toki's inclusive input counter; keep writes for pricing.
+type anthropicReply struct {
+	Role    string
+	Stop    string `json:"stop_reason"`
+	Error   *providerFailure
+	Content []anthropicBlock
+	Usage   anthropicUsage
+}
+
 func parseAnthropic(raw []byte, allowTools bool) (completion, error) {
-	var r struct {
-		Role    string
-		Stop    string `json:"stop_reason"`
-		Error   *providerFailure
-		Content []struct {
-			Type, Text, ID, Name string
-			Input                json.RawMessage
-		}
-		Usage struct {
-			Input  *int `json:"input_tokens"`
-			Output *int `json:"output_tokens"`
-			Read   int  `json:"cache_read_input_tokens"`
-			Write  int  `json:"cache_creation_input_tokens"`
-		}
-	}
+	var r anthropicReply
 
 	err := json.Unmarshal(raw, &r)
+	if err != nil {
+		err = errors.New("malformed Anthropic Messages response")
+	}
 
+	return r.validate(allowTools, err)
+}
+
+func (r anthropicReply) validate(allowTools bool, err error) (completion, error) {
 	var result completion
 
 	u := r.Usage
@@ -138,7 +139,7 @@ func parseAnthropic(raw []byte, allowTools bool) (completion, error) {
 	}
 
 	if err != nil {
-		return result, errors.New("malformed Anthropic Messages response")
+		return result, err
 	}
 
 	if r.Error != nil {
@@ -212,4 +213,16 @@ func parseAnthropic(raw []byte, allowTools bool) (completion, error) {
 func anthropicContextError(text string) bool {
 	text = strings.ToLower(strings.TrimSpace(text))
 	return strings.HasPrefix(text, "prompt is too long:")
+}
+
+type anthropicBlock struct {
+	Type, Text, ID, Name string
+	Input                json.RawMessage
+}
+
+type anthropicUsage struct {
+	Input  *int `json:"input_tokens"`
+	Output *int `json:"output_tokens"`
+	Read   int  `json:"cache_read_input_tokens"`
+	Write  int  `json:"cache_creation_input_tokens"`
 }

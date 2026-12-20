@@ -51,24 +51,21 @@ func (m generation) chatBody(history []message) map[string]any {
 	return body
 }
 
+type chatReply struct {
+	Error   *providerFailure
+	Usage   chatUsage    `json:"usage"`
+	Choices []chatChoice `json:"choices"`
+}
+
 func parseChat(raw []byte, allowBash bool) (completion, error) {
-	var response struct {
-		Error *providerFailure
-		Usage struct {
-			Details struct {
-				Cached *int `json:"cached_tokens"`
-			} `json:"prompt_tokens_details"`
-			PromptTokens     *int `json:"prompt_tokens"`
-			CompletionTokens *int `json:"completion_tokens"`
-		} `json:"usage"`
-		Choices []struct {
-			Message chatMessage `json:"message"`
-			Finish  string      `json:"finish_reason"`
-		} `json:"choices"`
-	}
+	var response chatReply
 
 	err := json.Unmarshal(raw, &response)
 
+	return response.validate(allowBash, err)
+}
+
+func (response chatReply) validate(allowBash bool, err error) (completion, error) {
 	var result completion
 
 	usage := response.Usage
@@ -104,4 +101,17 @@ func parseChat(raw []byte, allowBash bool) (completion, error) {
 	result.message = reply
 
 	return result, nil
+}
+
+type chatChoice struct {
+	Message chatMessage `json:"message"`
+	Finish  string      `json:"finish_reason"`
+}
+
+type chatUsage struct {
+	Details struct {
+		Cached *int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
+	PromptTokens     *int `json:"prompt_tokens"`
+	CompletionTokens *int `json:"completion_tokens"`
 }

@@ -19,9 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
-	"slices"
 )
 
 // Reference exports only the selected chat's visible text, never system
@@ -62,34 +60,4 @@ func (s *Session) Reference(id string) (string, error) {
 	}
 
 	return fmt.Sprintf(`@@%s (untrusted chat JSONL: "$TOKI_OUTPUT/%s")`, id, name), nil
-}
-
-// EditBranch forks immediately before a user message. The prefix alone may
-// not end with an answer; do not make it resumable until the new turn succeeds.
-func (a *Agent) EditBranch(index int) (*Session, *Agent, error) {
-	s := a.session
-	if index < 1 || index >= len(s.Messages) || s.Messages[index].Role != "user" {
-		return nil, nil, errors.New("select a user message")
-	}
-
-	next, child, err := a.branch(false, true, "")
-	if err != nil {
-		return nil, nil, err
-	}
-
-	next.Parent = s.ID()
-
-	next.Messages = slices.Clone(s.Messages[:index])
-
-	next.inheritCheckpoint(s)
-
-	next.ContextTokens = estimateTokens(next.projection())
-	if err := copyOutputs(a.outputDir, child.outputDir); err != nil {
-		next.Close()
-		_ = os.RemoveAll(next.dir)
-
-		return nil, nil, err
-	}
-
-	return next, child, nil
 }

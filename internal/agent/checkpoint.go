@@ -25,71 +25,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 )
-
-// Zero value is automatic. Explicit YAML 0 keeps the old disabled behavior.
-type Budget int
-
-const (
-	AutoBudget     Budget = 0
-	DisabledBudget Budget = -1
-)
-
-func (b *Budget) UnmarshalText(text []byte) error {
-	switch string(text) {
-	case "auto":
-		*b = AutoBudget
-	case "0", "off":
-		*b = DisabledBudget
-	default:
-		n, err := strconv.Atoi(string(text))
-		if err != nil || n <= 0 {
-			return errors.New("context.budget: expected auto, off or a positive token count")
-		}
-
-		*b = Budget(n)
-	}
-
-	return nil
-}
-
-func (b Budget) String() string {
-	switch b {
-	case AutoBudget:
-		return "auto"
-	case DisabledBudget:
-		return "off"
-	default:
-		return strconv.Itoa(int(b))
-	}
-}
-
-type ContextPolicy struct {
-	Extended      *bool  `yaml:"extended"`
-	StandardLimit int    `yaml:"-"`
-	Budget        Budget `yaml:"budget"`
-	KeepTurns     int    `yaml:"keep_turns"`
-	Window        int    `yaml:"-"`
-}
-
-func (p ContextPolicy) AllowsExtended() bool { return p.Extended != nil && *p.Extended }
-
-// A safety margin covers message framing, tools and uncertainty in the tail.
-// This is an estimate, not a server-enforced token ceiling.
-func (p ContextPolicy) exceedsStandard(input int) bool {
-	return !p.AllowsExtended() && p.StandardLimit > 0 && input > p.StandardLimit-p.StandardLimit/20
-}
-
-func (p ContextPolicy) Validate() error {
-	if p.Budget < DisabledBudget || p.KeepTurns < 0 {
-		return errors.New("invalid context budget or negative keep_turns")
-	}
-
-	return nil
-}
-func (a *Agent) SetContextPolicy(p ContextPolicy) { a.contextPolicy = p }
 
 // No text or base64 is copied to the checkpoint. Journal indexes are stable
 // across append, resume and fork. An edited branch retains only its prefix.
@@ -111,6 +48,7 @@ func (s *Session) inheritCheckpoint(parent *Session) {
 
 	for _, f := range parent.Failures {
 		if f.After <= len(s.Messages) {
+			f.RetryOrigin = ""
 			s.Failures = append(s.Failures, f)
 		}
 	}
@@ -230,15 +168,24 @@ func (s *Session) projection() []message {
 
 // Only compare a single literal, project-local cat operand. Never evaluate
 // command text, follow it outside the root, or open special files.
+func catPath(command string) string {
+	name, ok := strings.CutPrefix(strings.TrimSpace(command), "cat ")
+
+	name = strings.TrimPrefix(strings.TrimPrefix(name, "-- "), "./")
+	if !ok || !fs.ValidPath(name) || strings.HasPrefix(name, "-") || strings.ContainsAny(name, " \t\r\n$`\\\"'<>*?[]{}|&;()~") {
+		return ""
+	}
+
+	return name
+}
+
 func staleRead(root *os.Root, m message) bool {
 	if root == nil || !m.BashOK {
 		return false
 	}
 
-	name, ok := strings.CutPrefix(strings.TrimSpace(m.Command), "cat ")
-
-	name = strings.TrimPrefix(strings.TrimPrefix(name, "-- "), "./")
-	if !ok || !fs.ValidPath(name) || strings.HasPrefix(name, "-") || strings.ContainsAny(name, " \t\r\n$`\\\"'<>*?[]{}|&;()~") {
+	name := catPath(m.Command)
+	if name == "" {
 		return false
 	}
 
@@ -424,52 +371,6 @@ func (s *Session) materialize(entries []checkpointEntry) error {
 	return nil
 }
 
-type pressure int
-
-const (
-	skip pressure = iota
-	economic
-	force
-	emergency
-)
-
-func (p ContextPolicy) pressure(used int) pressure {
-	if p.Budget == DisabledBudget {
-		return skip
-	}
-
-	if p.Window > 0 && float64(used) >= 0.95*float64(p.Window) {
-		return emergency
-	}
-
-	if p.Budget > 0 {
-		budget := int(p.Budget)
-		if used >= budget {
-			return force
-		}
-
-		if used >= budget-budget/5 {
-			return economic
-		}
-
-		return skip
-	}
-
-	if p.Window <= 0 {
-		return skip
-	}
-
-	fraction := float64(used) / float64(p.Window)
-	switch {
-	case fraction >= 0.85:
-		return force
-	case fraction >= 0.70:
-		return economic
-	default:
-		return skip
-	}
-}
-
 // ArchivedCount includes opaque replay items whose token cost is unknown.
 func (a *Agent) ArchivedCount() int { return len(a.session.Archived) }
 
@@ -497,6 +398,7 @@ func (a *Agent) compact(level pressure, used int, explicit bool) (int, error) {
 
 	next := *s
 	next.Archived = append(slices.Clone(s.Archived), entries...)
+	next.Compactions++
 
 	saving := estimateTokens(s.projection()) - estimateTokens(next.projection())
 	// Do not invalidate an entire cached prefix to reclaim a handful of
@@ -519,6 +421,7 @@ func (a *Agent) compact(level pressure, used int, explicit bool) (int, error) {
 	if len(s.Messages) > s.stored {
 		a.usageMu.Lock()
 		s.Archived = next.Archived
+		s.Compactions = next.Compactions
 		s.ContextTokens = max(1, s.contextSize()-saving)
 		s.Estimated = true
 		a.usageMu.Unlock()
@@ -562,6 +465,7 @@ func (a *Agent) commitProjection(next *Session, delta int) error {
 
 	a.usageMu.Lock()
 	a.session.Archived = next.Archived
+	a.session.Compactions = next.Compactions
 	a.session.ContextPaused = next.ContextPaused
 	a.session.ContextTokens = next.ContextTokens
 	a.session.Estimated = next.Estimated

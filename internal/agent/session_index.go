@@ -1,0 +1,204 @@
+// Copyright 2026 Daniil Antoshin
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package agent
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+)
+
+type Summary struct {
+	ID, Alias, Title, Parent string
+	Updated                  time.Time
+	Current                  bool
+	dir                      string
+}
+
+// Prompts is lazy: Ctrl+R stops after collecting enough recent inputs.
+func (summary Summary) Prompts() []string {
+	saved := Session{dir: summary.dir}
+	if saved.loadMeta() != nil {
+		return nil
+	}
+
+	var prompts []string
+
+	err := saved.scan(func(m message) bool {
+		if m.Role == "user" {
+			prompts = append(prompts, m.Content)
+		}
+
+		return true
+	})
+	if err != nil {
+		return nil
+	}
+
+	return prompts
+}
+
+func (s *Session) List() ([]Summary, error) {
+	root := s.root
+
+	dirs, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	var list []Summary
+
+	for _, dir := range dirs {
+		if !dir.IsDir() || !validID(dir.Name()) {
+			continue
+		}
+
+		path := filepath.Join(root, dir.Name())
+
+		updated, err := sessionUpdated(path)
+		if err != nil {
+			continue
+		}
+
+		saved := Session{dir: path}
+		if saved.loadMeta() != nil || saved.Alias == "" {
+			continue
+		}
+
+		if saved.Title == "" && saved.readTitle() != nil {
+			continue
+		}
+
+		if saved.Title != "" {
+			list = append(list, Summary{ID: dir.Name(), Title: saved.Title, Parent: saved.Parent, Alias: saved.Alias, Updated: updated, Current: dir.Name() == s.ID(), dir: saved.dir})
+		}
+	}
+
+	slices.SortStableFunc(list, func(a, b Summary) int { return b.Updated.Compare(a.Updated) })
+
+	return list, nil
+}
+
+// Usage reads only the committed metadata; it does not lock or activate the chat.
+func (summary Summary) Usage() (Usage, error) {
+	s := Session{dir: summary.dir}
+	err := s.loadMeta()
+
+	return s.Total, err
+}
+
+// RemoveSaved removes only an unlocked session in this project. Detach it
+// before removing its contents so no new process can open it midway through.
+func (s *Session) RemoveSaved(id string) error {
+	_, err := s.removeSaved(id, time.Time{})
+	return err
+}
+
+// PruneSaved rechecks selection time under the same lock used for deletion.
+func (s *Session) PruneSaved(id string, cutoff time.Time) (bool, error) {
+	if cutoff.IsZero() {
+		return false, errors.New("prune needs a cutoff")
+	}
+
+	return s.removeSaved(id, cutoff)
+}
+
+func sessionUpdated(dir string) (time.Time, error) {
+	info, err := os.Lstat(filepath.Join(dir, "session.json"))
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	if !info.Mode().IsRegular() {
+		return time.Time{}, errors.New("invalid session metadata")
+	}
+
+	if selected, err := os.Lstat(filepath.Join(dir, "selected")); err == nil && selected.Mode().IsRegular() {
+		info = selected
+	}
+
+	return info.ModTime(), nil
+}
+
+func (s *Session) removeSaved(id string, cutoff time.Time) (bool, error) {
+	if s.root == "" || !validID(id) {
+		return false, errors.New("invalid session ID")
+	}
+
+	dir := filepath.Join(s.root, id)
+	if !savedDirectory(dir) {
+		return false, errors.New("saved session not found in this directory")
+	}
+
+	victim := Session{dir: dir}
+	if err := victim.acquire(); err != nil {
+		return false, err
+	}
+	defer victim.Close()
+
+	if !cutoff.IsZero() {
+		updated, err := sessionUpdated(dir)
+		if err != nil {
+			return false, err
+		}
+
+		if !updated.Before(cutoff) {
+			return false, nil
+		}
+	}
+
+	trash, err := os.MkdirTemp(s.root, ".removed-")
+	if err != nil {
+		return false, err
+	}
+
+	if err := os.Rename(dir, filepath.Join(trash, "session")); err != nil {
+		_ = os.Remove(trash)
+		return false, err
+	}
+
+	return true, os.RemoveAll(trash)
+}
+
+// Rename changes metadata only. It must not publish a blank chat or select it.
+func (s *Session) Rename(title string) error {
+	if !s.HasTranscript() {
+		return errors.New("send a message before naming this session")
+	}
+
+	title = strings.Join(strings.Fields(title), " ")
+	if title == "" || len(title) > 512 || strings.IndexFunc(title, unicode.IsControl) >= 0 {
+		return errors.New("expected a title of 1–512 bytes without control characters")
+	}
+
+	next := *s
+
+	next.Title = title
+	if err := next.save(); err != nil {
+		return err
+	}
+
+	*s = next
+
+	return nil
+}

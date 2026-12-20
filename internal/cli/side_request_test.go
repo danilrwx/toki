@@ -67,7 +67,7 @@ func TestHandoffDraft(t *testing.T) {
 
 	c := testChat(t)
 
-	s, err := agent.OpenSession(home, false)
+	s, err := agent.OpenSessionAt(home, ".", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestHandoffDraft(t *testing.T) {
 		t.Fatal(c.View())
 	}
 
-	latest, err := agent.OpenSession(home, true)
+	latest, err := agent.OpenSessionAt(home, ".", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,5 +118,67 @@ func TestHandoffDraft(t *testing.T) {
 
 	if latest.ID() != s.ID() || latest.Total.Input != 210 {
 		t.Fatal("draft replaced latest")
+	}
+}
+
+func TestSideCommandStaysOutOfNextRequest(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct{ Content string }
+			Tools    json.RawMessage
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Messages) == 0 {
+			t.Error("invalid request")
+			return
+		}
+
+		switch body.Messages[len(body.Messages)-1].Content {
+		case "side question":
+			if len(body.Messages) != 4 || body.Tools != nil {
+				t.Error("wrong side context")
+			}
+
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"temporary answer"},"finish_reason":"stop"}]}`)
+
+			return
+		case "continue":
+			if len(body.Messages) != 4 || body.Messages[2].Content != "main answer" {
+				t.Error("side conversation leaked")
+			}
+		}
+
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"main answer"},"finish_reason":"stop"}]}`)
+	}))
+	defer server.Close()
+
+	c := testChat(t)
+
+	c.agent = agent.New(agent.Model{ID: "test", NoAuth: true, URL: server.URL}, nil, "")
+	if _, err := c.agent.Turn(t.Context(), "first"); err != nil {
+		t.Fatal(err)
+	}
+
+	c.setInput("/btw side question")
+
+	cmd := c.execute(c.editor.Value())
+	if cmd == nil {
+		t.Fatal("no side request")
+	}
+
+	c.Update(cmd())
+
+	if !strings.Contains(c.content, "temporary answer") || c.cancel != nil || len(c.history) > 0 {
+		t.Fatal(c.View())
+	}
+
+	if _, err := c.agent.Turn(t.Context(), "continue"); err != nil {
+		t.Fatal(err)
+	}
+
+	c.setInput("/rename Release discussion")
+	c.execute(c.editor.Value())
+
+	if c.agent.Session().Title != "Release discussion" {
+		t.Fatal(c.View())
 	}
 }

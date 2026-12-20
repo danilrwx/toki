@@ -30,6 +30,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/danilrwx/toki/internal/agent/output"
 	"github.com/danilrwx/toki/internal/mcp"
 )
 
@@ -109,6 +110,10 @@ func TestLoopWithoutProcesses(t *testing.T) {
 	if err != nil || answer != "done" || !tools.closed || !tools.called || len(events) != 2 || events[0].Command != "test" || events[1].Name != "lookup" || a.Usage().Input != 200 {
 		t.Fatal(err, answer, events)
 	}
+
+	if stats := a.ContextStats(); stats.MeasuredResults != 2 || stats.OriginalBytes != len("exit 2\nfailedlookup{}") || stats.ProjectedBytes != stats.OriginalBytes {
+		t.Fatal(stats)
+	}
 }
 
 func TestRejectedResponseAccounting(t *testing.T) {
@@ -130,7 +135,7 @@ func TestRejectedResponseAccounting(t *testing.T) {
 
 			a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) {
 				if tc.stream {
-					return new(Limits).parseResponses(strings.NewReader(tc.wire), true)
+					return new(Limits).streamResponses(strings.NewReader(tc.wire), true, nil)
 				}
 
 				return parseChat([]byte(tc.wire), true)
@@ -296,18 +301,18 @@ func FuzzToolAndResponseBoundaries(f *testing.F) {
 
 		chat, e1 := parseChat([]byte(raw), true)
 
-		stream, e2 := new(Limits).parseResponses(strings.NewReader(raw), true)
+		stream, e2 := new(Limits).streamResponses(strings.NewReader(raw), true, nil)
 		if e1 != nil && len(chat.Calls) > 0 || e2 != nil && len(stream.Calls) > 0 {
 			t.Fatal("rejected response exposed executable calls")
 		}
 
 		for _, cmd := range []string{"cat log", "go test ./...", "kubectl get pods"} {
-			if preview := compact(cmd, raw); len(preview) > len(raw) {
+			if preview := output.Preview(cmd, raw); len(preview) > len(raw) {
 				t.Fatal("preview grew")
 			}
 		}
 
-		if compact("cat log # raw", raw) != raw {
+		if output.Preview("cat log # raw", raw) != raw {
 			t.Fatal("raw output modified")
 		}
 	})
@@ -448,7 +453,7 @@ func TestProtocolContract(t *testing.T) {
 				return &http.Response{StatusCode: code, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(data))}, nil
 			})
 
-			if text, err := a.TurnWithSteering(t.Context(), Input{Text: "question", Images: []string{"data:image/png;base64,QQ=="}}, nil); err != nil || text != "finished" {
+			if text, err := a.StreamTurn(t.Context(), Input{Text: "question", Images: []string{"data:image/png;base64,QQ=="}}, nil, nil); err != nil || text != "finished" {
 				t.Fatal(err, text)
 			}
 
@@ -541,7 +546,7 @@ func TestFailureHistory(t *testing.T) {
 		case 1:
 			return completion{message: message{Role: "assistant", Calls: []call{invocationFor("once", "bash", `{"command":"test"}`)}}}, nil
 		case 2:
-			return new(Limits).parseResponses(strings.NewReader(`data: {"type":"error","code":"rate_limit_exceeded","message":"private-fixture"}`), true)
+			return new(Limits).streamResponses(strings.NewReader(`data: {"type":"error","code":"rate_limit_exceeded","message":"private-fixture"}`), true, nil)
 		case 3:
 			return completion{}, errors.New("private-fixture")
 		default:
