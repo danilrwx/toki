@@ -16,6 +16,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -190,6 +191,20 @@ func (c *chat) sessionMenu(query string, reference bool) {
 	short := func(id string) string { return id[max(0, len(id)-5):] }
 
 	list := c.sessions
+	if !reference && !c.resumeTree {
+		list = slices.Clone(list)
+		slices.SortStableFunc(list, func(a, b agent.Summary) int {
+			if a.Pinned == b.Pinned {
+				return 0
+			}
+
+			if a.Pinned {
+				return -1
+			}
+
+			return 1
+		})
+	}
 
 	var levels map[string]int
 	if c.resumeTree && !reference {
@@ -210,7 +225,37 @@ func (c *chat) sessionMenu(query string, reference bool) {
 			label += "● "
 		}
 
-		label += s.Title
+		if !reference && !c.resumeTree {
+			day := s.Updated.Local().Format("02 Jan 2006")
+
+			now := time.Now()
+			switch day {
+			case now.Format("02 Jan 2006"):
+				day = "Today"
+			case now.AddDate(0, 0, -1).Format("02 Jan 2006"):
+				day = "Yesterday"
+			}
+
+			if s.Pinned {
+				day = "★ " + day
+			}
+
+			state := ""
+			if s.Current {
+				state += "● "
+			}
+
+			if s.Running {
+				state += "Unfinished · "
+			} else if s.Draft {
+				state += "Draft · "
+			}
+
+			label = day + "  " + s.Updated.Local().Format("15:04") + "  " + state + s.Title + " · " + s.Alias + " · #" + short(s.ID)
+		} else {
+			label += s.Title
+		}
+
 		if depth := levels[s.ID]; depth > 0 {
 			label = strings.Repeat("  ", min(10, depth-1)) + "└─ " + label
 		}

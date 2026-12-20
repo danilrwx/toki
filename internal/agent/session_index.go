@@ -25,6 +25,8 @@ import (
 )
 
 type Summary struct {
+	Pinned, Running, Draft   bool
+	Total                    Usage
 	ID, Alias, Title, Parent string
 	Updated                  time.Time
 	Current                  bool
@@ -90,7 +92,7 @@ func (s *Session) List() ([]Summary, error) {
 		}
 
 		if saved.Title != "" {
-			list = append(list, Summary{ID: dir.Name(), Title: saved.Title, Parent: saved.Parent, Alias: saved.Alias, Updated: updated, Current: dir.Name() == s.ID(), dir: saved.dir})
+			list = append(list, Summary{Pinned: saved.Pinned, Running: saved.Running, Draft: saved.DraftOnly, Total: saved.Total, ID: dir.Name(), Title: saved.Title, Parent: saved.Parent, Alias: saved.Alias, Updated: updated, Current: dir.Name() == s.ID(), dir: saved.dir})
 		}
 	}
 
@@ -182,7 +184,7 @@ func (s *Session) removeSaved(id string, cutoff time.Time) (bool, error) {
 
 // Rename changes metadata only. It must not publish a blank chat or select it.
 func (s *Session) Rename(title string) error {
-	if !s.HasTranscript() {
+	if !s.HasTranscript() && s.Offset == 0 {
 		return errors.New("send a message before naming this session")
 	}
 
@@ -201,4 +203,47 @@ func (s *Session) Rename(title string) error {
 	*s = next
 
 	return nil
+}
+
+// editListing changes only saved metadata. In particular it does not recover
+// an interrupted turn, activate the chat or move its selection timestamp.
+func (s *Session) editListing(id string, change func(*Session) error) error {
+	if s.root == "" || !validID(id) {
+		return errors.New("invalid session ID")
+	}
+
+	if s.ID() == id && s.lock != nil {
+		return change(s)
+	}
+
+	saved := &Session{root: s.root, dir: filepath.Join(s.root, id), store: s.store}
+	if err := saved.acquire(); err != nil {
+		return err
+	}
+	defer saved.Close()
+
+	if err := saved.loadMeta(); err != nil {
+		return err
+	}
+
+	return change(saved)
+}
+
+func (s *Session) RenameSaved(id, title string) error {
+	return s.editListing(id, func(saved *Session) error { return saved.Rename(title) })
+}
+
+func (s *Session) TogglePin(id string) error {
+	return s.editListing(id, func(saved *Session) error {
+		next := *saved
+
+		next.Pinned = !next.Pinned
+		if err := next.save(); err != nil {
+			return err
+		}
+
+		saved.Pinned = next.Pinned
+
+		return nil
+	})
 }

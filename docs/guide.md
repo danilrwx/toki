@@ -250,7 +250,7 @@ The rewind picker shows local prompt times and relative ages for today, dates fo
 After 30 minutes away, resuming a session or returning to an idle chat shows a short local recap of the last completed exchange. It appears at most once per reply while the chat stays open. It does not interrupt editing or scrollback, call a model, or change the saved conversation.
 
 
-`/session` shows the full ID, model and message count. In `/resume`, Tab switches between recent sessions and a nested tree. Ctrl+R previews the selected chat’s last prompt, answer, recent tool calls and recorded usage without opening it. Esc returns to the same selection. The picker supports fuzzy search and marks branches with `↳ #parent`. Editing an earlier request branches just before that message. Neither branching nor resuming restores project files, changes the working tree or replays old commands.
+`/session` shows the full ID, model and message count. In `/resume`, Ctrl+F pins or unpins a chat, Ctrl+T renames it, and Space previews a selection in the unfiltered list. Tab switches between recent sessions and a nested tree. Ctrl+R previews the selected chat’s last prompt, answer, recent tool calls and recorded usage without opening it. Esc returns to the same selection. The picker supports fuzzy search and marks branches with `↳ #parent`. Editing an earlier request branches just before that message. Neither branching nor resuming restores project files, changes the working tree or replays old commands.
 
 Handoff sends the current history to the selected provider and can cost as much as another full-context request. The extraction counts toward the source chat. The original remains intact. Preparing the draft alone does not make the new chat the latest saved conversation.
 

@@ -144,3 +144,32 @@ func (c *chat) returnToChat(now time.Time) {
 		"Answer  " + recapLine(r.Answer, width*2),
 	}, "\n"))
 }
+
+func (c *chat) splitRecap() string {
+	w := c.width/2 - 2
+	rows := make([]string, c.height)
+	rows[0] = "Sessions"
+	n := min(len(c.menu), c.height-2)
+
+	start := c.menuStart(n)
+	for i, item := range c.menu[start : start+n] {
+		prefix := "  "
+		if i+start == c.selected {
+			prefix = "❯ "
+		}
+
+		rows[i+1] = prefix + singleLine(item.detail)
+	}
+
+	right := strings.Split(c.statsPanel.recapView(c.width-w-3, c.height), "\n")
+	for i, line := range rows {
+		left := ansi.Truncate(line, w, "…")
+
+		rows[i] = left + strings.Repeat(" ", w-ansi.StringWidth(left)) + " │ "
+		if i < len(right) {
+			rows[i] += right[i]
+		}
+	}
+
+	return strings.Join(rows, "\n")
+}

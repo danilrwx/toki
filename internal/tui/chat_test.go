@@ -1516,3 +1516,29 @@ func TestContextualHints(t *testing.T) {
 		t.Fatal(c.View())
 	}
 }
+
+func TestSessionBrowser(t *testing.T) {
+	c := testChat(t)
+	c.sessions = []agent.Summary{{ID: "first"}, {ID: "second", Pinned: true, Title: "Pinned task", Running: true, Updated: time.Now()}}
+	c.setInput("/resume ")
+
+	if c.menu[0].value != "/resume second" || !strings.Contains(c.View(), "Unfinished") || !strings.Contains(c.View(), "Today") {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.WindowSizeMsg{Width: 105, Height: 16})
+
+	cmd := c.key(tea.KeyMsg{Type: tea.KeySpace})
+	if cmd == nil || !strings.Contains(c.View(), "Pinned task") || !strings.Contains(c.View(), "Loading recap") {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+	c.key(tea.KeyMsg{Type: tea.KeyCtrlT})
+	c.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("draft")})
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if c.renameID != "" || c.sessions[1].Title != "Pinned task" {
+		t.Fatal(c.View())
+	}
+}

@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/terminal"
 )
@@ -162,4 +164,76 @@ func (c *chat) resume(id string) error {
 	c.resumeRecap(time.Now())
 
 	return nil
+}
+
+func (c *chat) resumePanel() bool {
+	return c.cancel == nil && c.editIndex == 0 && c.picker == "" && len(c.images) == 0 && c.height >= 8 && c.width >= 32 && strings.HasPrefix(c.editor.Value(), "/resume ")
+}
+
+func (c *chat) resumeView() string {
+	detail := "Filter by title, model or ID"
+
+	if len(c.menu) > 0 {
+		id := strings.TrimPrefix(c.menu[c.selected].value, "/resume ")
+		for _, s := range c.sessions {
+			if s.ID == id {
+				detail = singleLine(s.Alias) + " · #" + s.ID + " " + usageFooter(s.Total) + " " + costLabel(s.Total)
+				break
+			}
+		}
+	}
+
+	if c.panelNotice != "" {
+		detail = c.panelNotice
+	}
+
+	hint := "Enter Resume · Ctrl+R Preview · Ctrl+F Pin · Ctrl+T Rename · Tab Tree · Esc Back"
+
+	if c.renameID != "" {
+		detail = "New title: " + c.renameText + "▏"
+		hint = "Enter Rename · Esc Cancel"
+	}
+
+	return c.choicePanel("Resume session", strings.TrimPrefix(c.editor.Value(), "/resume "), hint, []string{detail}, func(item choice) string { return singleLine(item.detail) })
+}
+
+func (c *chat) refreshListing(id string, err error) {
+	if err != nil {
+		c.panelNotice = singleLine(err.Error())
+		return
+	}
+
+	c.sessions = nil
+	c.suggest()
+
+	for i, item := range c.menu {
+		if item.value == "/resume "+id {
+			c.selected = i
+			break
+		}
+	}
+}
+
+func (c *chat) renameKey(k tea.KeyMsg) {
+	switch k.Type {
+	case tea.KeyEsc, tea.KeyCtrlC:
+		c.renameID, c.renameText = "", ""
+	case tea.KeyEnter:
+		id, title := c.renameID, c.renameText
+		c.renameID, c.renameText = "", ""
+		c.refreshListing(id, c.agent.Session().RenameSaved(id, title))
+	case tea.KeyBackspace:
+		if text := []rune(c.renameText); len(text) > 0 {
+			c.renameText = string(text[:len(text)-1])
+		}
+	case tea.KeySpace, tea.KeyRunes:
+		text := singleLine(string(k.Runes))
+		if k.Type == tea.KeySpace {
+			text = " "
+		}
+
+		if len(c.renameText)+len(text) <= 512 {
+			c.renameText += text
+		}
+	}
 }

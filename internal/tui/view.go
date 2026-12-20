@@ -106,7 +106,15 @@ func (c *chat) viewScreen() string {
 	}
 
 	if c.statsPanel != nil {
+		if c.statsPanel.recap != "" && c.resumePanel() && c.width >= 96 {
+			return c.splitRecap()
+		}
+
 		return c.statsPanel.view(c.width, c.height)
+	}
+
+	if c.resumePanel() {
+		return c.resumeView()
 	}
 
 	if c.modelPanel() {

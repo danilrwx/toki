@@ -45,3 +45,37 @@ func TestRecapUsesOnlyLastExchange(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestEditSavedListing(t *testing.T) {
+	home := t.TempDir()
+	first := persistedAgent(t, home).session
+	id := first.ID()
+	first.Close()
+
+	last := persistedAgent(t, home).session
+	if err := last.TogglePin(id); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := last.RenameSaved(id, "Pinned chat"); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := last.List()
+	if err != nil || len(list) != 2 {
+		t.Fatal(list, err)
+	}
+
+	for _, s := range list {
+		if s.ID == id {
+			r, err := s.Recap(t.Context())
+			if err != nil || r.Answer != "answer" || !s.Pinned || s.Title != "Pinned chat" {
+				t.Fatal(s, r, err)
+			}
+		}
+	}
+
+	if active, err := latestID(last.root); err != nil || active != last.ID() {
+		t.Fatal(active, err)
+	}
+}

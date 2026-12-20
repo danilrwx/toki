@@ -27,6 +27,7 @@ import (
 
 // Session owns the transcript and its durable accounting.
 type Session struct {
+	Pinned              bool `json:"pinned,omitempty"`
 	previousActivity    time.Time
 	DraftOnly           bool              `json:"draft_only,omitempty"`
 	Compactions         int               `json:"compactions,omitempty"`

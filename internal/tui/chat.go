@@ -51,6 +51,7 @@ type entry struct {
 const inputPrompt = "┃ "
 
 type inputState struct {
+	renameID, renameText     string
 	effortAlias, effortValue string
 	panelNotice              string
 	confirmation             [32]byte

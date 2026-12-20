@@ -34,6 +34,11 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return tea.Suspend
 	}
 
+	if c.renameID != "" {
+		c.renameKey(k)
+		return nil
+	}
+
 	if c.gallery.preview != "" {
 		switch k.String() {
 		case " ", "esc", "ctrl+c":
@@ -173,6 +178,25 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	}
 
 	value := c.editor.Value()
+
+	if c.resumePanel() && len(c.menu) > 0 {
+		id := strings.TrimPrefix(c.menu[c.selected].value, "/resume ")
+
+		switch key {
+		case " ":
+			if value == "/resume " {
+				return c.previewSession()
+			}
+		case "ctrl+f":
+			c.refreshListing(id, c.agent.Session().TogglePin(id))
+			return nil
+		case "ctrl+t":
+			c.renameID = id
+			c.renameText = ""
+
+			return nil
+		}
+	}
 
 	if key == " " && c.settingsPanel() && value == settingsPrefix && len(c.menu) > 0 {
 		switch strings.TrimPrefix(c.menu[c.selected].value, settingsPrefix) {
