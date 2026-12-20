@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/terminal"
 )
 
@@ -53,7 +52,7 @@ func (c *chat) submit(value string) tea.Cmd {
 	}
 
 	if c.editIndex == 0 && c.cancel == nil {
-		if err := c.agent.Session().SaveDraft(agent.Input{}); err != nil {
+		if err := c.persistDrafts(c.recovered); err != nil {
 			c.add("! " + err.Error())
 			return nil
 		}

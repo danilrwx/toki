@@ -232,7 +232,7 @@ func TestRecoverQueueWithParkedDraft(t *testing.T) {
 
 func TestQueueEditDoesNotPersistParkedCommands(t *testing.T) {
 	c := localChat(t)
-	for _, command := range []string{"!local-only", "/model main"} {
+	for _, command := range []string{"!local-only", "/model main", "  /model main"} {
 		c.queueDraft = &agent.Input{Text: command}
 		c.setDraft(agent.Input{Text: "edit", Images: []string{"image"}})
 
@@ -244,5 +244,34 @@ func TestQueueEditDoesNotPersistParkedCommands(t *testing.T) {
 		if err != nil || got.Text != "edit" || len(got.Images) != 1 {
 			t.Fatal(got, err)
 		}
+	}
+}
+
+func TestRecoveredDraftImageLimit(t *testing.T) {
+	c := localChat(t)
+	first := agent.Input{Text: "one", Images: []string{"1", "2", "3"}}
+	second := agent.Input{Text: "two", Images: []string{"4", "5"}}
+	c.queue = []queuedInput{{Input: first}, {Input: second}}
+	c.recoverPending()
+
+	if !c.validImages() || c.currentInput().Text != "one" {
+		t.Fatal(c.currentInput())
+	}
+
+	if err := c.saveDraft(); err != nil {
+		t.Fatal(err)
+	}
+
+	c.composer = composer{editor: c.editor}
+	c.recoverDraft()
+
+	if got := c.currentInput(); got.Text != "one" || strings.Join(got.Images, "") != "123" {
+		t.Fatal(got)
+	}
+
+	c.afterDraftSent()
+
+	if got := c.currentInput(); got.Text != "two" || strings.Join(got.Images, "") != "45" || len(c.queue) != 0 {
+		t.Fatal(got)
 	}
 }

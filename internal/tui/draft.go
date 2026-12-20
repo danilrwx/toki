@@ -25,13 +25,7 @@ func (c *chat) saveDraft() error {
 		return nil
 	}
 
-	input := c.unsentInput()
-
-	if strings.HasPrefix(input.Text, "!") || strings.HasPrefix(input.Text, "/") || agent.PossibleSecret(input.Text) {
-		input = agent.Input{}
-	}
-
-	if err := c.agent.Session().SaveDraft(input); err != nil {
+	if err := c.persistDrafts(c.unsentInputs()); err != nil {
 		return err
 	}
 
@@ -40,8 +34,25 @@ func (c *chat) saveDraft() error {
 	return nil
 }
 
+func (c *chat) persistDrafts(inputs []agent.Input) error {
+	var safe []agent.Input
+
+	for _, in := range inputs {
+		in = messageDraft(in)
+		if (in.Text != "" || len(in.Images) > 0) && !agent.PossibleSecret(in.Text) {
+			safe = append(safe, in)
+		}
+	}
+
+	if len(safe) == 0 {
+		return c.agent.Session().SaveDraft(agent.Input{})
+	}
+
+	return c.agent.Session().SaveDraft(safe[0], safe[1:]...)
+}
+
 func (c *chat) recoverDraft() {
-	input, err := c.agent.Session().LoadDraft()
+	input, rest, err := c.agent.Session().LoadDrafts()
 	if err != nil {
 		c.add("! " + err.Error())
 		return
@@ -49,13 +60,15 @@ func (c *chat) recoverDraft() {
 
 	if input.Text != "" || len(input.Images) > 0 {
 		c.setDraft(input)
+		c.recovered = rest
+		c.showRemaining()
 		c.add("Draft restored · not sent")
 	}
 }
 
 // A picker temporarily replaces the editor, not the user's draft. A queue
 // edit instead owns a second unsent input until the edit is submitted.
-func (c *composer) unsentInput() agent.Input {
+func (c *composer) unsentInputs() []agent.Input {
 	var input agent.Input
 	if c.draft != nil {
 		input = *c.draft
@@ -64,16 +77,43 @@ func (c *composer) unsentInput() agent.Input {
 	}
 	// Filter each editor separately: a command appended to an ordinary message
 	// would no longer have its command prefix at the start of the draft.
-	input = messageDraft(input)
+	inputs := []agent.Input{messageDraft(input)}
 	if c.queueDraft != nil {
-		return joinInputs(input, messageDraft(*c.queueDraft))
+		inputs = append(inputs, messageDraft(*c.queueDraft))
 	}
 
-	return input
+	return append(recoveryDrafts(inputs), c.recovered...)
+}
+
+// Keep the familiar combined draft when it fits. On overflow preserve the
+// original message boundaries so each screenshot stays with its question.
+func recoveryDrafts(inputs []agent.Input) []agent.Input {
+	var drafts []agent.Input
+
+	count := 0
+
+	for _, in := range inputs {
+		if in.Text != "" || len(in.Images) > 0 {
+			drafts = append(drafts, in)
+			count += len(in.Images)
+		}
+	}
+
+	if count <= maxImages && len(drafts) > 1 {
+		return []agent.Input{joinInputs(drafts...)}
+	}
+
+	return drafts
+}
+
+func (c *chat) showRemaining() {
+	if len(c.recovered) > 0 {
+		c.add("More drafts to review · not queued")
+	}
 }
 
 func messageDraft(input agent.Input) agent.Input {
-	if strings.HasPrefix(input.Text, "/") || strings.HasPrefix(input.Text, "!") {
+	if strings.HasPrefix(strings.TrimSpace(input.Text), "/") || strings.HasPrefix(input.Text, "!") {
 		return agent.Input{}
 	}
 

@@ -288,7 +288,7 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 			return nil
 		}
 
-		if value == "" && c.queueDraft != nil {
+		if value == "" && (c.queueDraft != nil || len(c.recovered) > 0) {
 			c.afterDraftSent()
 			return nil
 		}

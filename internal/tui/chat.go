@@ -51,6 +51,7 @@ type entry struct {
 const inputPrompt = "┃ "
 
 type composer struct {
+	recovered                []agent.Input // Review only. Never dispatched by continueWork.
 	queueDraft               *agent.Input
 	toast                    *briefNotice
 	searchFilter, matchPos   int

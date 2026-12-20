@@ -22,14 +22,15 @@ import (
 )
 
 type savedDraft struct {
-	Binding string
-	Input   Input
+	Binding   string
+	Input     Input
+	Remaining []Input `json:",omitempty"`
 }
 
 const draftLimit = 64 << 20
 
 // Drafts are private, local editor state, never journal entries or selections.
-func (s *Session) SaveDraft(input Input) error {
+func (s *Session) SaveDraft(input Input, remaining ...Input) error {
 	if s.dir == "" {
 		return nil
 	}
@@ -39,7 +40,7 @@ func (s *Session) SaveDraft(input Input) error {
 	}
 
 	path := filepath.Join(s.dir, "draft.json")
-	if input.Text == "" && len(input.Images) == 0 {
+	if input.Text == "" && len(input.Images) == 0 && len(remaining) == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -61,7 +62,7 @@ func (s *Session) SaveDraft(input Input) error {
 		return errors.New("choose a model to save a draft")
 	}
 
-	data, err := json.Marshal(savedDraft{s.Binding, input})
+	data, err := json.Marshal(savedDraft{Binding: s.Binding, Input: input, Remaining: remaining})
 	if err != nil {
 		return err
 	}
@@ -87,40 +88,45 @@ func (s *Session) SaveDraft(input Input) error {
 }
 
 func (s *Session) LoadDraft() (Input, error) {
+	input, _, err := s.LoadDrafts()
+	return input, err
+}
+
+func (s *Session) LoadDrafts() (Input, []Input, error) {
 	if s.dir == "" {
-		return Input{}, nil
+		return Input{}, nil, nil
 	}
 
 	path := filepath.Join(s.dir, "draft.json")
 
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return Input{}, nil
+		return Input{}, nil, nil
 	}
 
 	if err != nil {
-		return Input{}, err
+		return Input{}, nil, err
 	}
 
 	if !info.Mode().IsRegular() || info.Size() > draftLimit {
-		return Input{}, errors.New("invalid draft file")
+		return Input{}, nil, errors.New("invalid draft file")
 	}
 
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return Input{}, err
+		return Input{}, nil, err
 	}
 
 	var saved savedDraft
 	if err := json.Unmarshal(data, &saved); err != nil {
-		return Input{}, err
+		return Input{}, nil, err
 	}
 
 	if saved.Binding != s.Binding {
-		return Input{}, errors.New("draft belongs to another connection")
+		return Input{}, nil, errors.New("draft belongs to another connection")
 	}
 
-	return saved.Input, nil
+	return saved.Input, saved.Remaining, nil
 }
 
 func (s *Session) emptyDraft() bool {
