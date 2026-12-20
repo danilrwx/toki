@@ -4,7 +4,10 @@ SPDX-License-Identifier: Apache-2.0
 -->
 
 <h1 align="center">Toki</h1>
-<p align="center"><img src="docs/mascot.svg" width="152" alt="Toki the ibis"></p>
+<p align="center">
+  <img src="docs/hidden-terminal.jpg" width="800" alt="Toki, a white crested ibis wearing a &gt;_ headband, spreads his wings over a rain-soaked village">
+</p>
+<p align="center"><em>Toki, a shinobi from the Village Hidden in the Terminal.</em></p>
 
 <p align="center"><strong>A coding agent that respects your tokens.</strong></p>
 <p align="center">Run <code>tk</code> in your repo. Give it a failing test, a bug report, or a screenshot.<br>Use your ChatGPT subscription, an API key, or a local model.</p>
