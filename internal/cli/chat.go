@@ -69,9 +69,10 @@ type inputState struct {
 	menu          []choice
 }
 type chat struct {
-	frame      int
-	stopUpdate context.CancelFunc
-	refreshing bool
+	frame         int
+	welcomeUpdate string
+	stopUpdate    context.CancelFunc
+	refreshing    bool
 	transcript
 	inputState
 	startPrompt       int
@@ -395,6 +396,12 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case updateNotice:
 		c.add(string(m))
+	case updateReady:
+		if c.showMascot() {
+			c.welcomeUpdate = welcomeUpdateHint()
+		} else {
+			c.add(updateMessage(string(m)))
+		}
 	case blink:
 		if c.frame == m.frame && c.showMascot() {
 			c.frame++

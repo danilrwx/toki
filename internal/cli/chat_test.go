@@ -305,7 +305,7 @@ func TestWelcome(t *testing.T) {
 		c.Update(blink{c.frame})
 	}
 
-	if !strings.Contains(c.View(), "─ ᴥ ─") {
+	if !strings.Contains(ansi.Strip(c.View()), "⠐⠒⠲⠤⠤⠄") {
 		t.Fatal(c.View())
 	}
 
@@ -316,11 +316,51 @@ func TestWelcome(t *testing.T) {
 	}
 
 	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
-	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("hi")})
+	if strings.Contains(ansi.Strip(c.View()), inputPrompt) {
+		t.Fatal("editor visible on welcome screen")
+	}
+	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("я")})
 	c.Update(blink{7})
-
-	if strings.Contains(c.View(), "Toki") || !strings.HasPrefix(ansi.Strip(c.View()), "┃ hi") {
+	if view := ansi.Strip(c.View()); strings.Contains(view, "Toki") || !strings.HasPrefix(view, inputPrompt+"я") {
+		t.Fatal(view)
+	}
+	c.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	if c.showMascot() || !strings.HasPrefix(ansi.Strip(c.View()), inputPrompt) {
 		t.Fatal(c.View())
+	}
+}
+
+func TestWelcomeLayout(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "1")
+	c := testChat(t)
+	c.cfg.version = strings.Repeat("v", 50)
+	for _, size := range []struct {
+		width, height int
+		artRows       int
+	}{
+		{42, 11, 4}, {42, 20, 13}, {80, 16, 4}, {66, 20, 13}, {45, 24, 13}, {46, 24, 17}, {80, 32, 17},
+	} {
+		c.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
+		view := ansi.Strip(c.View())
+		if lipgloss.Height(view) != size.height || lipgloss.Width(view) > size.width ||
+			strings.Contains(view, "⢀⣠⠴⠒⠒") != (size.artRows == 13) ||
+			strings.Contains(view, "⣀⡤⠔⠒") != (size.artRows == 17) || strings.Contains(view, inputPrompt) || !strings.Contains(view, "Toki\n") {
+			t.Fatalf("%dx%d:\n%s", size.width, size.height, view)
+		}
+	}
+}
+
+func TestWelcomeUpdateHint(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "1")
+	c := testChat(t)
+	c.cfg.version = "v1.0.0"
+	if strings.Contains(c.View(), " update") {
+		t.Fatal(c.View())
+	}
+	c.Update(updateReady("v1.1.0"))
+	view := ansi.Strip(c.View())
+	if !c.showMascot() || !strings.Contains(strings.Join(strings.Fields(view), " "), "Toki v1.0.0 "+welcomeUpdateHint()) {
+		t.Fatal(view)
 	}
 }
 

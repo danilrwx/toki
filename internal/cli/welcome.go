@@ -28,7 +28,7 @@ func (cfg configFile) welcomeEnabled() bool {
 }
 
 func (c *chat) showMascot() bool {
-	return c.frame > 0 && len(c.thread) == 0 && c.cancel == nil && (c.editor.Value() == "" || c.session.Alias == "") && c.width >= 42 && c.height >= 11+c.visible()
+	return c.frame > 0 && len(c.thread) == 0 && c.cancel == nil && c.editor.Value() == "" && c.picker == "" && len(c.menu) == 0 && c.width >= 42 && c.height >= 11
 }
 
 type blink struct{ frame int }
@@ -59,31 +59,106 @@ func (c *chat) animate() tea.Cmd {
 }
 
 func (c *chat) mascot() string {
-	eyes := "● ᴥ ●"
-	if c.frame%14 == 7 {
-		eyes = "─ ᴥ ─"
+	blinking := c.frame%14 == 7
+	version := c.cfg.version
+	if version == "" {
+		version = "dev"
+	}
+	labels := []string{accent.Render("Toki"), dim.Render(version)}
+	if c.welcomeUpdate != "" {
+		labels = append(labels, c.welcomeUpdate)
+	}
+	available := c.height - len(labels) - 2
+	var lines []string
+	bodyWidth := 0
+	switch {
+	case available >= 17 && c.width >= 46:
+		lines = largeMascot(blinking)
+		bodyWidth = 29
+	case available >= 13:
+		lines = mediumMascot(blinking)
+		bodyWidth = 24
+	default:
+		eye := "⠳⠇"
+		if blinking {
+			eye = "⠒⠂"
+		}
+		lines = []string{
+			" ⣠⠴⠒⠢⣄",
+			"⠜⠋⠉⣩⠞⠉⠙⢦",
+			" ⢀⠞⠁ " + eye + "⠈⠳⣄",
+			" ⠘⠤⠄⠠⠄⠂⠘⠉⠢⣳",
+		}
 	}
 
-	star := "✦"
-	if c.frame%8 < 4 {
-		star = "·"
+	// Center the body over the labels, leaving room for the beak on the right.
+	width := 0
+	for _, line := range lines {
+		width = max(width, ansi.StringWidth(line))
 	}
-
-	tail := []string{" ▄▀", " ▄ ", " ▀▄", " ▄ "}[(c.frame/2)%4]
-	title := accent.Render("Toki") + dim.Render("  "+c.cfg.version)
-
-	hint := dim.Render("@ files  ·  / commands")
-	lines := []string{
-		marker.Render("  ▄     ▄") + "    " + dim.Render(star),
-		marker.Render("  █▀▀▀▀▀█") + "  " + marker.Render(tail) + "   " + title,
-		marker.Render(" ▐ ") + eyes + marker.Render(" ▌  █   ") + " " + hint,
-		marker.Render("  ▀█▄▄▄█▀▀▀▀▀"),
+	left := (c.width - width) / 2
+	if bodyWidth > 0 {
+		left = min((c.width-bodyWidth)/2, c.width-width)
 	}
-
-	pad := strings.Repeat(" ", max(0, (c.width-40)/2))
+	pad := strings.Repeat(" ", max(0, left))
 	for i, line := range lines {
 		lines[i] = pad + ansi.Truncate(line, c.width-len(pad), "…")
 	}
+	if available > len(lines) {
+		lines = append(lines, "")
+	}
+	for _, label := range labels {
+		label = ansi.Truncate(label, c.width-2, "…")
+		lines = append(lines, strings.Repeat(" ", (c.width-ansi.StringWidth(label))/2)+label)
+	}
+	space := c.height - len(lines)
+	return strings.Repeat("\n", space/2) + strings.Join(lines, "\n") + strings.Repeat("\n", space-space/2)
+}
 
-	return "\n" + strings.Join(lines, "\n") + "\n"
+func mediumMascot(blinking bool) []string {
+	brow, eye := "⡶⣤⢤", "⠙⠚⠋"
+	if blinking {
+		brow, eye = "⠲⠤⠤", "   "
+	}
+	return []string{
+		"    ⢀⣠⠴⠒⠒⠒⠒⠒⠦⣄⡀",
+		"   ⠐⠛⠉⠉⠉⠉⠉⠙⠒⠤⣀⠙⠲⣄",
+		"     ⢀⣠⠤⠖⠒⠚⠉⠑⢚⣓⡤⠬⠧⠤⠤⣀⡀",
+		"   ⣠⣶⠿⠒⠋⠉⠉⠉⣩⠟⠉       ⠉⠳⡀",
+		" ⢠⡾⠋     ⣠⠞⠁     ⠐⠒" + brow + "⠄⢳",
+		"       ⣠⡴⠁         " + eye + " ⠈⠓⠦⣄",
+		"     ⢀⡤⠋             ⢀⣤⢤⣀⣀ ⠙⢦⡀",
+		"   ⢀⡴⠋                ⢸  ⠈⠙⠲⢤⡙⢦",
+		"  ⢠⠏                  ⠈⢇     ⠙⢦⣣",
+		" ⢠⠇                    ⢸       ⠱⣇",
+		" ⢸                     ⡞        ⠙",
+		" ⠘⢦⣀                ⢀⡠⠞⠁",
+		"   ⠈⠉⠉⠑⠒⠒⠒⠦⠤⠤⠤⠤⠤⠤⠒⠒⠋⠉",
+	}
+}
+
+func largeMascot(blinking bool) []string {
+	eye, lid := "⢸⡀⠿⣹", "⠉⠉⠁"
+	if blinking {
+		eye, lid = "  ⠉⠉", "   "
+	}
+	return []string{
+		"     ⣀⡤⠔⠒⠒⠒⠒⠒⠦⢤⣀",
+		"  ⢀⡴⠯⠓⠒⠒⠒⠒⠒⠦⠤⣀⡀⠈⠑⠦⣀",
+		"           ⢀⣀⣀⣉⡳⢤⡀⠈⠳⣄",
+		"     ⢀⡠⠴⠒⠉⣉⣁⣀⡀ ⢈⣉⡽⠶⠔⠚⠓⠒⠦⠤⣄⡀",
+		"  ⢀⡤⣚⠥⠖⠚⠉⠉⠁  ⣩⠟⠉          ⠈⠳⣄",
+		" ⣴⠿⠊⠁      ⣠⠞⠁       ⢀⣀⣀⣀   ⠘⡆",
+		"⠚⠁       ⢀⡴⠁           " + eye + "⠉ ⢧⣀",
+		"       ⢠⣴⠏              " + lid + "   ⠈⠑⠦⣄",
+		"      ⣠⠞⠁                  ⢀⣀⣀⡀   ⠙⢦⡀",
+		"    ⣠⠞⠁                   ⠈⢹⡁ ⠉⠙⠒⠦⣄⡀⠉⢢⡀",
+		"  ⣠⠞⠁                       ⢧      ⠙⠲⣄⠹⡄",
+		" ⡰⠁                         ⠈⡆       ⠈⠳⡜⣆",
+		"⣸⠁                           ⡇         ⠘⣾⡄",
+		"⡇                            ⡇          ⠈⡇",
+		"⣇                           ⡼⠁",
+		"⠘⠦⣀⡀                     ⣀⠴⠊",
+		"   ⠉⠉⠉⠑⠒⠒⠒⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠔⠒⠚⠉",
+	}
 }
