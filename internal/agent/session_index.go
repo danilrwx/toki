@@ -193,16 +193,10 @@ func (s *Session) Rename(title string) error {
 		return errors.New("expected a title of 1–512 bytes without control characters")
 	}
 
-	next := *s
-
+	next := s.sessionMeta
 	next.Title = title
-	if err := next.save(); err != nil {
-		return err
-	}
 
-	*s = next
-
-	return nil
+	return s.updateMeta(next)
 }
 
 // editListing changes only saved metadata. In particular it does not recover
@@ -235,15 +229,9 @@ func (s *Session) RenameSaved(id, title string) error {
 
 func (s *Session) TogglePin(id string) error {
 	return s.editListing(id, func(saved *Session) error {
-		next := *saved
-
+		next := saved.sessionMeta
 		next.Pinned = !next.Pinned
-		if err := next.save(); err != nil {
-			return err
-		}
 
-		saved.Pinned = next.Pinned
-
-		return nil
+		return saved.updateMeta(next)
 	})
 }

@@ -33,6 +33,30 @@ type sessionStore interface {
 
 type fileStore struct{}
 
+// Metadata changes are copy-on-write. Callers replace slices rather than
+// mutating their backing arrays. Only publish the new metadata after commit.
+func (s *Session) updateMeta(next sessionMeta) error {
+	previous := s.sessionMeta
+
+	s.sessionMeta = next
+	if err := s.save(); err != nil {
+		s.sessionMeta = previous
+		return err
+	}
+
+	return nil
+}
+
+func (s *Session) changePreference(next sessionMeta) error {
+	if s.stored > 0 || s.Saved() {
+		return s.updateMeta(next)
+	}
+
+	s.sessionMeta = next
+
+	return nil
+}
+
 func (s *Session) save() error {
 	if s.store != nil {
 		return s.store.commit(s)
@@ -88,10 +112,16 @@ func (s *Session) loadMeta() error {
 		return err
 	}
 
-	if err = json.Unmarshal(data, s); err != nil {
+	// Older chat files embedded messages instead of a journal offset.
+	var disk struct {
+		sessionMeta
+		Messages []message `json:"messages"`
+	}
+	if err = json.Unmarshal(data, &disk); err != nil {
 		return err
 	}
 
+	s.sessionMeta, s.Messages = disk.sessionMeta, disk.Messages
 	if s.Offset < 0 || (s.Offset > 0 && len(s.Messages) > 0) {
 		return errors.New("invalid journal offset")
 	}
@@ -265,9 +295,7 @@ func (fileStore) commit(s *Session) error {
 		}
 	}
 
-	meta := *s
-
-	meta.Messages = nil
+	meta := s.sessionMeta
 	if len(s.Messages) > s.stored {
 		offset, err := s.appendJournal()
 		if err != nil {

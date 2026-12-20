@@ -96,7 +96,7 @@ func TestReadDiffBoundedChain(t *testing.T) {
 		}
 	}
 
-	s := Session{Messages: msgs, Archived: []checkpointEntry{{Index: 0}}}
+	s := Session{Messages: msgs, sessionMeta: sessionMeta{Archived: []checkpointEntry{{Index: 0}}}}
 	if projected := s.projection(); projected[1].Content != msgs[1].Content || !projected[2].fileDiff {
 		t.Fatal("diff depends on archived base")
 	}

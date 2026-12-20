@@ -49,6 +49,7 @@ func (s *Session) SaveDraft(input Input) error {
 				return err
 			}
 
+			s.stored, s.Offset = 0, 0
 			s.DraftOnly = false
 			s.Title = ""
 		}
@@ -74,15 +75,12 @@ func (s *Session) SaveDraft(input Input) error {
 	}
 
 	if len(s.Messages) == 1 && !s.Saved() {
-		next := *s
+		next := s.sessionMeta
 		next.Title = "Draft"
 
 		next.DraftOnly = true
-		if err := next.save(); err != nil {
-			return err
-		}
 
-		*s = next
+		return s.updateMeta(next)
 	}
 
 	return nil

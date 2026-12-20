@@ -129,7 +129,7 @@ func (a *Agent) switchModel(alias string, model Model, approved bool) error {
 		return nil
 	}
 
-	next := *s
+	next := s.sessionMeta
 	if changed || a.model.ID != model.ID {
 		next.PortableReplay = true
 		next.Estimated = true
@@ -151,7 +151,7 @@ func (a *Agent) switchModel(alias string, model Model, approved bool) error {
 		next.AffinityRoot = ""
 		next.Endpoint = endpointID(model)
 		next.Binding = connectionID(model)
-		next.cacheKey = fmt.Sprintf("%x", sha256.Sum256([]byte(next.Endpoint+"/"+next.ID())))
+
 		next.ApprovedConnections = slices.Clone(s.ApprovedConnections)
 
 		if a.provider.URL != "" {
@@ -168,13 +168,14 @@ func (a *Agent) switchModel(alias string, model Model, approved bool) error {
 	}
 	// An existing session must remember the choice even if the user exits
 	// before sending another prompt. Never publish an empty chat or edit draft.
-	if s.stored > 0 || s.Saved() {
-		if err := next.save(); err != nil {
-			return fmt.Errorf("save model selection: %w", err)
-		}
+	if err := s.changePreference(next); err != nil {
+		return fmt.Errorf("save model selection: %w", err)
 	}
 
-	*s = next
+	if changed {
+		s.cacheKey = fmt.Sprintf("%x", sha256.Sum256([]byte(s.Endpoint+"/"+s.ID())))
+	}
+
 	a.retry = nil
 	a.idle = idleBudget{}
 
@@ -200,7 +201,7 @@ func (a *Agent) SetDefaultEffort(effort string) error {
 }
 
 func (a *Agent) setEffort(override *string, base string) error {
-	next := *a.session
+	next := a.session.sessionMeta
 	next.Effort, next.EffortBase = override, nil
 	effort := base
 
@@ -209,13 +210,10 @@ func (a *Agent) setEffort(override *string, base string) error {
 		effort = *override
 	}
 
-	if next.stored > 0 || next.Saved() {
-		if err := next.save(); err != nil {
-			return fmt.Errorf("save reasoning effort: %w", err)
-		}
+	if err := a.session.changePreference(next); err != nil {
+		return fmt.Errorf("save reasoning effort: %w", err)
 	}
 
-	*a.session = next
 	a.idle = idleBudget{}
 	a.model.Reasoning = effort
 	a.defaultEffort = base

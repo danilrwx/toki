@@ -32,8 +32,23 @@ var (
 
 // Session owns the transcript and its durable accounting.
 type Session struct {
-	Pinned              bool `json:"pinned,omitempty"`
-	previousActivity    time.Time
+	sessionMeta
+	previousActivity time.Time
+	paths            projectPaths
+	store            sessionStore
+	stored           int
+	cacheKey         string
+	Messages         []message `json:"messages,omitempty"`
+	root             string    // Fixed to the canonical working directory at OpenSession.
+	dir              string
+	lock             *os.File
+	pendingActivity  activity // Consumed by the first durable turn checkpoint.
+}
+
+// sessionMeta is the on-disk contract. Journal messages, writer state,
+// selection reservations and locks never enter session.json.
+type sessionMeta struct {
+	Pinned              bool              `json:"pinned,omitempty"`
 	DraftOnly           bool              `json:"draft_only,omitempty"`
 	Compactions         int               `json:"compactions,omitempty"`
 	Daily               []DailyUsage      `json:"daily,omitempty"`
@@ -48,32 +63,23 @@ type Session struct {
 	Archived            []checkpointEntry `json:"context_checkpoint,omitempty"`
 	ContextPaused       bool              `json:"context_paused,omitempty"`
 	Estimated           bool              `json:"context_estimated,omitempty"`
-	paths               projectPaths
-	store               sessionStore
-	Title               string `json:"title,omitempty"`
-	Offset              int64  `json:"journal_bytes,omitempty"`
-	Running             bool   `json:"running,omitempty"`
-	Active              string `json:"active_call,omitempty"`
-	stored              int
-	cacheKey            string
-	Refreshes           Usage       `json:"cache_refresh,omitzero"`
-	LastHit             time.Time   `json:"last_hit,omitzero"`
-	AffinityRoot        string      `json:"affinity_root,omitempty"`
-	Parent              string      `json:"parent,omitempty"`
-	Cache               CacheSample `json:"last_cache,omitzero"`
-	Total               Usage       `json:"usage"`
-	Effort              *string     `json:"effort,omitempty"`
-	EffortBase          *string     `json:"effort_base,omitempty"`
-	ContextTokens       int         `json:"context_tokens,omitempty"`
-	PromptTokens        int         `json:"prompt_tokens,omitempty"`
-	ModelID             string      `json:"model_id,omitempty"`
-	Alias               string      `json:"alias"`
-	Endpoint            string      `json:"endpoint_hash"`
-	Messages            []message   `json:"messages,omitempty"`
-	root                string      // Fixed to the canonical working directory at OpenSession.
-	dir                 string
-	lock                *os.File
-	pendingActivity     activity // Consumed by the first durable turn checkpoint.
+	Title               string            `json:"title,omitempty"`
+	Offset              int64             `json:"journal_bytes,omitempty"`
+	Running             bool              `json:"running,omitempty"`
+	Active              string            `json:"active_call,omitempty"`
+	Refreshes           Usage             `json:"cache_refresh,omitzero"`
+	LastHit             time.Time         `json:"last_hit,omitzero"`
+	AffinityRoot        string            `json:"affinity_root,omitempty"`
+	Parent              string            `json:"parent,omitempty"`
+	Cache               CacheSample       `json:"last_cache,omitzero"`
+	Total               Usage             `json:"usage"`
+	Effort              *string           `json:"effort,omitempty"`
+	EffortBase          *string           `json:"effort_base,omitempty"`
+	ContextTokens       int               `json:"context_tokens,omitempty"`
+	PromptTokens        int               `json:"prompt_tokens,omitempty"`
+	ModelID             string            `json:"model_id,omitempty"`
+	Alias               string            `json:"alias"`
+	Endpoint            string            `json:"endpoint_hash"`
 }
 
 type projectPaths struct{ cwd, home string }
