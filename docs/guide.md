@@ -53,7 +53,7 @@ tk -p 'Explain the package layout'      # answer once and exit
 git diff | tk -p 'Review this diff'     # stdin is data, not a second prompt
 ```
 
-In print mode, stdout contains the answer; commands and diagnostics go to stderr. Input from a pipe is limited to 1 MiB of UTF-8. **Print mode still runs Bash and saves a session.**
+In print mode, stdout contains the final answer; intermediate assistant messages, commands and diagnostics go to stderr. Input from a pipe is limited to 1 MiB of UTF-8. **Print mode still runs Bash and saves a session.**
 
 ## Shell completion
 

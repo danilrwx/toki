@@ -124,7 +124,7 @@ func TestPrint(t *testing.T) {
 					return
 				}
 
-				fmt.Fprintf(w, `{"choices":[{"finish_reason":%q,"message":{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":%q,"arguments":%q}}]}}]}`, reason, name, args)
+				fmt.Fprintf(w, `{"choices":[{"finish_reason":%q,"message":{"role":"assistant","content":"Checking files","tool_calls":[{"id":"a","type":"function","function":{"name":%q,"arguments":%q}}]}}]}`, reason, name, args)
 			}))
 			defer server.Close()
 
@@ -153,7 +153,7 @@ func TestPrint(t *testing.T) {
 
 			err = Run(t.Context(), []string{"-p", "--model", "work", "--skill", "chosen", "inspect"}, "dev", input, &out, &log)
 			if mode == "bash" || mode == "limit" {
-				if err != nil || out.String() != "done\n" || !strings.HasPrefix(log.String(), "$ ") {
+				if err != nil || out.String() != "done\n" || !strings.HasPrefix(log.String(), "Checking files\n$ ") {
 					t.Fatal(err, out.String(), log.String())
 				}
 			} else if err == nil || out.Len() != 0 || log.Len() != 0 {

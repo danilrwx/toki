@@ -173,6 +173,11 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 	}
 
 	emit := func(event agent.ToolEvent) {
+		if event.Commentary != "" {
+			fmt.Fprintln(log, strings.Map(terminal.Clean, event.Commentary))
+			return
+		}
+
 		if event.Compacted != nil {
 			fmt.Fprintln(log, terminal.CompactionLabel(*event.Compacted))
 		} else if event.Name == "bash" {
