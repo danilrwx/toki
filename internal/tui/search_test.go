@@ -72,3 +72,37 @@ func TestSearchFoldedPrompt(t *testing.T) {
 		t.Fatal(c.View())
 	}
 }
+
+func TestSearchSourcesAndRepeat(t *testing.T) {
+	c := testChat(t)
+	c.message(inputPrompt, "needle one")
+	c.recordCommand("needle")
+
+	for range 24 {
+		c.message("", "other")
+	}
+
+	c.message(inputPrompt, "needle two")
+	c.setInput("/search needle")
+
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+	press(tea.KeyEnter)
+	press(tea.KeyTab)
+
+	if len(c.menu) != 2 || !strings.Contains(c.menu[0].detail, "You · needle two") {
+		t.Fatal(c.View())
+	}
+
+	press(tea.KeyEnter)
+
+	if c.view.YOffset == 0 {
+		t.Fatal("wrong first match")
+	}
+
+	c.setInput("draft")
+	press(tea.KeyF3)
+
+	if c.view.YOffset != 0 || c.editor.Value() != "draft" {
+		t.Fatal(c.View())
+	}
+}

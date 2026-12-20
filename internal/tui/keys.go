@@ -124,6 +124,18 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 
+	if (key == "f3" || key == "alt+f3") && len(c.matches) > 0 && c.picker == "" && len(c.menu) == 0 {
+		step := 1
+		if key == "alt+f3" {
+			step = -1
+		}
+
+		c.matchPos = (c.matchPos + step + len(c.matches)) % len(c.matches)
+		c.showMatch(c.matches[c.matchPos], c.matchQuery)
+
+		return nil
+	}
+
 	if key == "alt+pgup" || key == "alt+pgdown" {
 		c.jumpPrompt(key == "alt+pgdown")
 		return nil

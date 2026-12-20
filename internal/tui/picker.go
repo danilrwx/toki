@@ -107,6 +107,18 @@ func (c *chat) promptMenu(query string) {
 func (c *chat) closePicker() { c.picker = ""; c.restoreDraft(); c.pos = len(c.history) }
 
 func (c *chat) pickKey(k tea.KeyMsg) bool {
+	if c.picker == "search" && (k.String() == "tab" || k.String() == "shift+tab") {
+		step := 1
+		if k.String() == "shift+tab" {
+			step = -1
+		}
+
+		c.searchFilter = (c.searchFilter + step + len(searchKinds)) % len(searchKinds)
+		c.suggest()
+
+		return true
+	}
+
 	if c.picker == "prompts" && c.galleryKey(k.String()) {
 		return true
 	}

@@ -113,6 +113,7 @@ func (c *chat) execute(text string) tea.Cmd {
 		query := c.expand(arg)
 		c.restoreDraft()
 		c.stashDraft()
+		c.searchFilter = 0
 		c.picker = "search"
 		c.setInput(query)
 

@@ -51,6 +51,9 @@ type entry struct {
 const inputPrompt = "┃ "
 
 type inputState struct {
+	searchFilter, matchPos   int
+	matches                  []int
+	matchQuery               string
 	renameID, renameText     string
 	effortAlias, effortValue string
 	panelNotice              string

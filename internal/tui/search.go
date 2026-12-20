@@ -19,14 +19,56 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/charmbracelet/lipgloss"
+
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/terminal"
 )
 
+var searchKinds = []string{"All", "You", "Toki", "Bash", "MCP", "Errors", "Notices"}
+
+func searchKind(item entry) string {
+	switch {
+	case item.mcp:
+		return "MCP"
+	case len(item.calls) > 0:
+		return "Bash"
+	case item.prefix == inputPrompt:
+		return "You"
+	case item.prefix == "!":
+		return "Errors"
+	case item.prefix == "":
+		return "Toki"
+	default:
+		return "Notices"
+	}
+}
+
+func highlightMatch(text, query string) string {
+	query = strings.ToLower(strings.TrimSpace(query))
+	lower := strings.ToLower(text)
+
+	at := strings.Index(lower, query)
+	if query == "" || at < 0 {
+		return text
+	}
+
+	start := utf8.RuneCountInString(lower[:at])
+	end := start + utf8.RuneCountInString(query)
+	r := []rune(text)
+
+	return string(r[:start]) + lipgloss.NewStyle().Underline(true).Render(string(r[start:end])) + string(r[end:])
+}
+
 func (c *chat) searchMenu(query string) {
 	for i := len(c.thread) - 1; i >= 0; i-- {
 		item := c.thread[i]
+
+		kind := searchKind(item)
+		if c.searchFilter != 0 && kind != searchKinds[c.searchFilter] {
+			continue
+		}
 
 		text := item.text
 		if item.fullPrompt != "" {
@@ -56,7 +98,7 @@ func (c *chat) searchMenu(query string) {
 			}
 
 			label := strings.TrimSpace(strings.Map(terminal.Clean, line))
-			c.menu = append(c.menu, choice{strconv.Itoa(i), label})
+			c.menu = append(c.menu, choice{strconv.Itoa(i), kind + " · " + label})
 
 			break
 		}
@@ -65,8 +107,22 @@ func (c *chat) searchMenu(query string) {
 
 func (c *chat) jumpToMatch(index int) {
 	query := strings.ToLower(strings.TrimSpace(c.editor.Value()))
-	c.closePicker()
+	c.matchQuery = query
+	c.matchPos = c.selected
 
+	c.matches = c.matches[:0]
+	for _, item := range c.menu {
+		n, err := strconv.Atoi(item.value)
+		if err == nil {
+			c.matches = append(c.matches, n)
+		}
+	}
+
+	c.closePicker()
+	c.showMatch(index, query)
+}
+
+func (c *chat) showMatch(index int, query string) {
 	if index < 0 || index >= len(c.thread) {
 		return
 	}

@@ -139,6 +139,8 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 
 The activity line shows total elapsed time, the current action and its elapsed time. It distinguishes waiting for the model, running Bash, calling MCP and streaming a reply.
 
+**Chat search.** `/search TEXT` labels matches by source. Tab and Shift+Tab cycle through sources. Enter jumps to a result, F3 advances through that result set, and Alt+F3 goes back.
+
 **Tool inspector.** While idle, `/tools` lists completed calls, newest first. Enter opens one recorded result, not a new invocation. C copies the command and O copies the recorded output. Results may be shortened. Older sessions may lack timing and outcome data. Esc goes back.
 
 **MCP calls.** In the live chat, Toki groups consecutive calls to the same tool. For example, `Loop  read_post ×6` means six calls to `mcp__loop__read_post`. Press Ctrl+O to see each call with its full name. Press Ctrl+O again to return to the compact view.

@@ -172,6 +172,10 @@ func (c *chat) viewScreen() string {
 
 			if c.picker != "" || strings.HasPrefix(c.mention, "@@") || strings.HasPrefix(item.value, "/resume ") {
 				label = item.detail
+				if c.picker == "search" {
+					label = highlightMatch(label, c.editor.Value())
+				}
+
 				item.detail = ""
 			}
 
@@ -358,7 +362,7 @@ func (c *chat) editorHint() string {
 		}
 	}
 
-	if c.cancel != nil {
+	if c.cancel != nil && c.picker != "search" {
 		if c.activityRows() == 0 {
 			return c.activityLabel()
 		}
@@ -371,9 +375,9 @@ func (c *chat) editorHint() string {
 	} else if c.picker == "prompts" {
 		spacer = terminal.Dim.Render(ansi.Truncate("Prompts · Space preview · Ctrl+F favorite · Enter insert · Esc cancel", c.width, "…"))
 	} else if c.picker == "search" {
-		hint := "Search · ↑↓ select · Enter jump · Esc back"
+		hint := fmt.Sprintf("%s · %d/%d · Tab filter · Enter jump · F3 next · Esc back", searchKinds[c.searchFilter], c.selected+1, len(c.menu))
 		if len(c.menu) == 0 {
-			hint = "No matches · Esc back"
+			hint = searchKinds[c.searchFilter] + " · No matches · Tab filter · Esc back"
 		}
 
 		spacer = terminal.Dim.Render(ansi.Truncate(hint, c.width, "…"))
