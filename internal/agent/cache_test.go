@@ -50,3 +50,36 @@ func TestCacheDrops(t *testing.T) {
 		t.Fatal(a.usage, a.session.Total)
 	}
 }
+
+func TestAlertKeepsMissPrefix(t *testing.T) {
+	a := persistedAgent(t, t.TempDir())
+	history := a.context("")
+	prefix := func(mode requestMode) {
+		body := modelRequest{model: a.model, history: history, mode: mode}.body(a.provider)
+		a.prefix, a.report = trace(a.prefix, body, history)
+	}
+	prefix(withTools)
+	prefix(textOnly)
+	a.record(completion{promptTokens: 10000, measured: true, cached: new(0), report: a.report})
+	prefix(textOnly)
+	a.record(completion{promptTokens: 10100, measured: true, cached: new(10000), report: a.report})
+
+	alerts := a.CacheAlerts()
+	if len(alerts) != 1 || alerts[0].Prefix.Tools || !a.Stats().Prefix.Tools {
+		t.Fatal(alerts)
+	}
+
+	if err := a.session.save(); err != nil {
+		t.Fatal(err)
+	}
+
+	disk := Session{dir: a.session.dir}
+	if err := disk.load(); err != nil {
+		t.Fatal(err)
+	}
+
+	event := disk.LastAlert
+	if event == nil || event.Request != 2 || event.After.Read != 0 || len(event.Prefix.Removed) != 1 || event.Prefix.Removed[0] != "bash" {
+		t.Fatal(event)
+	}
+}

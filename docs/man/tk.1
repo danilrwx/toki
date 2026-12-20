@@ -1,0 +1,74 @@
+.\" Copyright 2026 Daniil Antoshin
+.\" SPDX-License-Identifier: Apache-2.0
+.Dd December 20, 2026
+.Dt TK 1
+.Os
+.Sh NAME
+.Nm tk
+.Nd terminal coding agent
+.Sh SYNOPSIS
+.Nm
+.Op Fl r | Fl c | Fl -session Ar id
+.Op Fl p
+.Op Fl -model Ar model
+.Op Fl -config Ar file
+.Op Fl -skill Ar name
+.Op Fl -no-color
+.Op Ar prompt
+.Nm
+.Cm command
+.Op Ar arguments
+.Sh DESCRIPTION
+Run in the project directory. By default Toki opens an interactive chat.
+With
+.Fl p ,
+optional stdin joins the prompt and the answer goes to stdout.
+Bash and MCP run without confirmation or sandboxing.
+.Sh COMMANDS
+.Bl -tag -width "completion shell"
+.It Cm login Ns / Ns Cm logout Op Ar provider
+Manage local provider credentials.
+.It Cm providers Ns / Ns Cm models
+List provider connections and model choices.
+.It Cm doctor
+Inspect local programs, configuration, credentials and sessions without network requests.
+.It Cm whoami
+Report credential presence without revealing keys or verifying accounts remotely.
+.It Cm config Cm show Ns | Ns Cm validate Ns | Ns Cm edit
+Inspect effective settings, validate configuration, or open it in your editor.
+.It Cm sessions Op Fl -json Cm list Ns | Ns Cm export Ar id
+List chats in this directory or export visible text as Markdown or JSONL.
+.It Cm sessions Cm remove Ar id
+Delete an unlocked chat and its saved files from this directory.
+.It Cm sessions Cm prune Op Fl -older-than Ar duration Op Fl -apply
+Preview chats older than 720 hours by default. Delete only with
+.Fl -apply .
+.It Cm usage Op Fl -json
+Show saved usage totals for the current directory.
+.It Cm completion Cm bash Ns | Ns Cm zsh Ns | Ns Cm fish
+Print a completion script. Completion itself is local and read-only.
+.It Cm plugins Ns / Ns Cm skills Ns / Ns Cm mcp
+Manage extensions and MCP connections. Use
+.Fl -help
+for syntax.
+.It Cm update
+Check for a newer release.
+.El
+.Sh ENVIRONMENT
+.Bl -tag -width TOKI_AUTO_UPDATE
+.It Ev NO_COLOR
+Disable styling in the interactive interface when nonempty.
+.It Ev VISUAL , Ev EDITOR
+Editor for configuration and drafts, in that order.
+.It Ev TOKI_AUTO_UPDATE
+Set to 0 to disable automatic update checks.
+.El
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa ~/.config/toki/config.yaml
+User configuration.
+.It Pa ~/.config/toki/mcp.yaml
+MCP configuration.
+.It Pa ~/.local/share/toki/sessions/
+Private session journals, grouped by working directory.
+.El

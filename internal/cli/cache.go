@@ -74,15 +74,66 @@ func (c *chat) warnIdle(now time.Time) {
 
 func (c *chat) cacheAlerts() {
 	for _, event := range c.agent.CacheAlerts() {
-		s := event.After
+		c.message("!", cacheAlertLabel(event))
+	}
+}
 
-		label := "Cache drop"
-		if s.Read == 0 {
-			label = "Cache miss"
+func cacheAlertLabel(event agent.CacheAlert) string {
+	s := event.After
+
+	label := "Cache drop"
+	if s.Read == 0 {
+		label = "Cache miss"
+	}
+
+	if event.Refresh {
+		label += " (keepalive)"
+	}
+
+	return fmt.Sprintf("%s #%d · %.1f%% → %.1f%% · ↑%s/%s\n%s", label, event.Request, 100*event.Before.Hit(), 100*s.Hit(), tokenCount(s.Input-s.Read), tokenCount(s.Input), prefixChanges(event.Prefix))
+}
+
+func prefixChanges(p agent.PrefixReport) string {
+	if !p.Known || p.First {
+		return "No previous prefix to compare"
+	}
+
+	var changes []string
+
+	if !p.Tools {
+		names := []string{}
+		for _, name := range p.Added {
+			names = append(names, "+"+name)
 		}
 
-		c.message("!", fmt.Sprintf("%s · %.1f%% → %.1f%% · %s fresh / %s input", label, 100*event.Before.Hit(), 100*s.Hit(), tokenCount(s.Input-s.Read), tokenCount(s.Input)))
+		for _, name := range p.Removed {
+			names = append(names, "-"+name)
+		}
+
+		changes = append(changes, strings.TrimSpace("tools "+strings.Join(names, " ")))
 	}
+
+	if !p.Model {
+		changes = append(changes, "model or effort")
+	}
+
+	if !p.Instructions {
+		changes = append(changes, "instructions")
+	}
+
+	if !p.Key {
+		changes = append(changes, "cache key")
+	}
+
+	if !p.AppendOnly {
+		changes = append(changes, "history")
+	}
+
+	if len(changes) == 0 {
+		return "Local prefix stable · cause unknown"
+	}
+
+	return "Changed: " + strings.Join(changes, ", ")
 }
 
 func (c *chat) cacheReport() string {
@@ -150,6 +201,10 @@ func (c *chat) cacheReport() string {
 	}
 
 	lines = append(lines, fmt.Sprintf("Session alerts · %d misses · %d drops", u.Misses, u.Drops), prefixLabel(stats.Prefix))
+
+	if stats.LastAlert != nil {
+		lines = append(lines, "Last alert · "+age(stats.LastAlert.After.At), cacheAlertLabel(*stats.LastAlert))
+	}
 
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }

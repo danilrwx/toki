@@ -81,10 +81,7 @@ func (a *Limits) parseResponses(raw io.Reader, allowBash bool) (completion, erro
 		case "response.completed":
 			return completed(event.Response, allowBash)
 		case "error", "response.failed", "response.incomplete":
-			partial, _ := completed(event.Response, false)
-			partial.message = message{}
-
-			return partial, fmt.Errorf("OpenAI Responses: %s", event.Type)
+			return streamFailure(event.Type, data, event.Response)
 		}
 	}
 

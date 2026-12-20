@@ -24,23 +24,60 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
-// A soft budget controls the working set, never the journal or provider limit.
-type ContextPolicy struct {
-	Budget    int `yaml:"budget"`
-	KeepTurns int `yaml:"keep_turns"`
-}
+// Zero value is automatic. Explicit YAML 0 keeps the old disabled behavior.
+type Budget int
 
-func (p ContextPolicy) Validate() error {
-	if p.Budget < 0 || p.KeepTurns < 0 {
-		return errors.New("context.budget and context.keep_turns must be nonnegative")
+const (
+	AutoBudget     Budget = 0
+	DisabledBudget Budget = -1
+)
+
+func (b *Budget) UnmarshalText(text []byte) error {
+	switch string(text) {
+	case "auto":
+		*b = AutoBudget
+	case "0", "off":
+		*b = DisabledBudget
+	default:
+		n, err := strconv.Atoi(string(text))
+		if err != nil || n <= 0 {
+			return errors.New("context.budget: expected auto, off or a positive token count")
+		}
+
+		*b = Budget(n)
 	}
 
 	return nil
 }
 
+func (b Budget) String() string {
+	switch b {
+	case AutoBudget:
+		return "auto"
+	case DisabledBudget:
+		return "off"
+	default:
+		return strconv.Itoa(int(b))
+	}
+}
+
+type ContextPolicy struct {
+	Budget    Budget `yaml:"budget"`
+	KeepTurns int    `yaml:"keep_turns"`
+	Window    int    `yaml:"-"`
+}
+
+func (p ContextPolicy) Validate() error {
+	if p.Budget < DisabledBudget || p.KeepTurns < 0 {
+		return errors.New("invalid context budget or negative keep_turns")
+	}
+
+	return nil
+}
 func (a *Agent) SetContextPolicy(p ContextPolicy) { a.contextPolicy = p }
 
 // No text or base64 is copied to the checkpoint. Journal indexes are stable
@@ -52,6 +89,12 @@ type checkpointEntry struct {
 
 func (s *Session) inheritCheckpoint(parent *Session) {
 	s.ContextPaused = parent.ContextPaused
+	for _, f := range parent.Failures {
+		if f.After <= len(s.Messages) {
+			s.Failures = append(s.Failures, f)
+		}
+	}
+
 	for _, e := range parent.Archived {
 		if e.Index < len(s.Messages) {
 			s.Archived = append(s.Archived, e)
@@ -141,7 +184,7 @@ func staleRead(root *os.Root, m message) bool {
 }
 
 // Keep complete recent turns, even when they contain many tool calls.
-func (a *Agent) candidates() []checkpointEntry {
+func (a *Agent) candidates(emergency bool) []checkpointEntry {
 	s := a.session
 
 	keep := a.contextPolicy.KeepTurns
@@ -159,6 +202,23 @@ func (a *Agent) candidates() []checkpointEntry {
 				break
 			}
 		}
+	}
+
+	// Emergency mode may shorten older tool results inside a long turn,
+	// never the last tool batch or images in the protected turns.
+	imageEnd := end
+
+	if emergency {
+		i := len(s.Messages)
+		for i > 0 && s.Messages[i-1].Role == "tool" {
+			i--
+		}
+
+		if i > 0 && s.Messages[i-1].Role == "user" {
+			i--
+		}
+
+		end = max(end, i)
 	}
 
 	if end == 0 {
@@ -185,7 +245,7 @@ func (a *Agent) candidates() []checkpointEntry {
 			continue
 		}
 
-		if m.Role == "user" && len(m.Images) > 0 {
+		if i < imageEnd && m.Role == "user" && len(m.Images) > 0 {
 			candidates = append(candidates, checkpointEntry{Index: i})
 			continue
 		}
@@ -195,7 +255,7 @@ func (a *Agent) candidates() []checkpointEntry {
 		}
 
 		stale := staleRead(root, m)
-		if len(m.Content) >= 2048 || stale && len(m.Content) >= 256 {
+		if len(m.Content) >= 2048 || (stale || emergency) && len(m.Content) >= 256 {
 			candidates = append(candidates, checkpointEntry{Index: i, Stale: stale})
 		}
 	}
@@ -250,23 +310,70 @@ func (s *Session) materialize(entries []checkpointEntry) error {
 	return nil
 }
 
-// Compact once between turns. At 80% of the budget, only compact if the
-// estimated savings outweigh the cost of losing the previous prefix. At the
-// configured budget, prioritize fitting the next request over cache affinity.
+type pressure int
+
+const (
+	skip pressure = iota
+	economic
+	force
+	emergency
+)
+
+func (p ContextPolicy) pressure(used int) pressure {
+	if p.Budget == DisabledBudget {
+		return skip
+	}
+
+	if p.Window > 0 && float64(used) >= 0.95*float64(p.Window) {
+		return emergency
+	}
+
+	if p.Budget > 0 {
+		budget := int(p.Budget)
+		if used >= budget {
+			return force
+		}
+
+		if used >= budget-budget/5 {
+			return economic
+		}
+
+		return skip
+	}
+
+	if p.Window <= 0 {
+		return skip
+	}
+
+	fraction := float64(used) / float64(p.Window)
+	switch {
+	case fraction >= 0.85:
+		return force
+	case fraction >= 0.70:
+		return economic
+	default:
+		return skip
+	}
+}
+
 func (a *Agent) Compact(manual bool) (int, error) {
+	level := a.contextPolicy.pressure(a.session.contextSize())
+	if manual {
+		level = force
+	} else if a.session.ContextPaused {
+		return 0, nil
+	}
+
+	return a.compact(level)
+}
+
+func (a *Agent) compact(level pressure) (int, error) {
 	s := a.session
-	budget := a.contextPolicy.Budget
-
-	used := s.contextSize()
-	if !manual && (budget == 0 || s.ContextPaused || used < budget-budget/5) {
+	if level == skip || !s.Saved() {
 		return 0, nil
 	}
 
-	if !s.Saved() {
-		return 0, nil
-	}
-
-	entries := a.candidates()
+	entries := a.candidates(level == emergency)
 	if len(entries) == 0 {
 		return 0, nil
 	}
@@ -275,7 +382,7 @@ func (a *Agent) Compact(manual bool) (int, error) {
 	next.Archived = append(slices.Clone(s.Archived), entries...)
 
 	saving := estimateTokens(s.projection()) - estimateTokens(next.projection())
-	if saving <= 0 || !manual && used < budget && !a.worthCompacting(saving) {
+	if saving <= 0 || level == economic && !a.worthCompacting(saving) {
 		return 0, nil
 	}
 
@@ -283,7 +390,15 @@ func (a *Agent) Compact(manual bool) (int, error) {
 		return 0, err
 	}
 
-	if err := a.commitProjection(&next, -saving); err != nil {
+	// During a turn only publish the projection with the next normal
+	// checkpoint. Never commit an unsent user prompt or an incomplete batch.
+	if len(s.Messages) > s.stored {
+		a.usageMu.Lock()
+		s.Archived = next.Archived
+		s.ContextTokens = max(1, s.contextSize()-saving)
+		s.Estimated = true
+		a.usageMu.Unlock()
+	} else if err := a.commitProjection(&next, -saving); err != nil {
 		return 0, err
 	}
 
@@ -347,4 +462,27 @@ func (a *Agent) worthCompacting(saving int) bool {
 	}
 
 	return saving > sample.Read
+}
+
+func (a *Agent) shrink(level pressure, used int) (int, error) {
+	before := len(a.session.Archived)
+
+	saved, err := a.compact(level)
+	if err != nil {
+		return 0, fmt.Errorf("context checkpoint: %w", err)
+	}
+
+	if saved > 0 {
+		after := max(1, used-saved)
+
+		a.usageMu.Lock()
+		a.projected = after
+		a.usageMu.Unlock()
+
+		if a.emit != nil {
+			a.emit(ToolEvent{Compacted: &Compaction{Before: used, After: after, Items: len(a.session.Archived) - before}})
+		}
+	}
+
+	return saved, nil
 }

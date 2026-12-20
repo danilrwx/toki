@@ -20,8 +20,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -128,7 +126,12 @@ func mcpCommand(ctx context.Context, root string, args []string, out io.Writer) 
 				kind = "stdio"
 			}
 
-			fmt.Fprintf(out, "%s\t%s\t%s\n", name, kind, s.Source)
+			state := ""
+			if s.OAuthSaved(name) {
+				state = "\tOAuth saved"
+			}
+
+			fmt.Fprintf(out, "%s\t%s\t%s%s\n", name, kind, s.Source, state)
 		}
 
 		return nil
@@ -149,7 +152,7 @@ func mcpCommand(ctx context.Context, root string, args []string, out io.Writer) 
 	case "tools":
 		return listTools(ctx, servers, name, out)
 	case "login":
-		if err := s.Login(ctx, name, out); err != nil {
+		if err := s.Login(ctx, name, out, terminalBrowser(out)); err != nil {
 			return err
 		}
 
@@ -213,20 +216,30 @@ func (c *chat) mcpMenu(arg string) tea.Cmd {
 		return nil
 	}
 
-	bin, err := os.Executable()
-	if err != nil {
-		c.add("! " + err.Error())
-		return nil
-	}
+	login := &mcpLogin{ctx: c.ctx, server: s, name: name}
 
-	return tea.ExecProcess(exec.CommandContext(c.ctx, bin, "mcp", "login", name), func(err error) tea.Msg {
+	return tea.Exec(login, func(err error) tea.Msg {
 		if err != nil {
-			return loginResult("! MCP login failed · try tk mcp login " + name + " for details")
+			return loginResult("! MCP " + name + " · " + err.Error())
 		}
 
 		return loginResult("MCP signed in · " + name)
 	})
 }
+
+// Release the terminal for browser sign-in, but keep the precise login error
+// when Bubble Tea restores the alternate screen.
+type mcpLogin struct {
+	ctx    context.Context
+	server mcp.Server
+	name   string
+	out    io.Writer
+}
+
+func (l *mcpLogin) Run() error            { return l.server.Login(l.ctx, l.name, l.out, terminalBrowser(l.out)) }
+func (*mcpLogin) SetStdin(io.Reader)      {}
+func (*mcpLogin) SetStderr(io.Writer)     {}
+func (l *mcpLogin) SetStdout(w io.Writer) { l.out = w }
 
 func listTools(ctx context.Context, servers mcp.Servers, name string, out io.Writer) error {
 	hub := mcp.New(servers)

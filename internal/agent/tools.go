@@ -15,7 +15,6 @@
 package agent
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,17 +25,20 @@ import (
 
 type tools interface {
 	Definitions() []mcp.Definition
-	Known(string) bool
-	Call(context.Context, string, string) (mcp.Result, error)
+	Prepare(string, string) (mcp.Prepared, error)
 	Close()
 }
 
 type invocation struct {
 	call
 	command string
+	remote  mcp.Prepared
 }
 
-var errArguments = errors.New("invalid Bash arguments")
+var (
+	errRemote    = errors.New("invalid MCP call")
+	errArguments = errors.New("invalid Bash arguments")
+)
 
 func commands(calls []call, remote tools) ([]invocation, error) {
 	seen := make(map[string]bool)
@@ -50,16 +52,12 @@ func commands(calls []call, remote tools) ([]invocation, error) {
 
 		seen[c.ID] = true
 		if c.Function.Name != "bash" {
-			if !remote.Known(c.Function.Name) {
-				return nil, errors.New("unknown tool; use tool_search before calling MCP tools")
+			prepared, err := remote.Prepare(c.Function.Name, c.Function.Arguments)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", errRemote, err)
 			}
 
-			var args map[string]json.RawMessage
-			if json.Unmarshal([]byte(c.Function.Arguments), &args) != nil || args == nil {
-				return nil, errors.New("invalid MCP arguments")
-			}
-
-			result = append(result, invocation{call: c})
+			result = append(result, invocation{call: c, remote: prepared})
 
 			continue
 		}

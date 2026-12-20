@@ -79,11 +79,7 @@ func (c *chat) settingsMenu(query string) {
 		delayLabel += " · inactive"
 	}
 
-	budget := "off"
-	if c.cfg.Context.Budget > 0 {
-		budget = strconv.Itoa(c.cfg.Context.Budget)
-	}
-
+	budget := c.cfg.Context.Budget.String()
 	items := []choice{
 		{"model", c.agent.Session().Alias},
 		{"effort", c.currentEffort()},
@@ -110,7 +106,7 @@ func (c *chat) settingsMenu(query string) {
 		case "budget":
 			current = budget
 
-			items = []choice{{"off", "Manual /context compact only"}}
+			items = []choice{{"auto", "Follow the model context window"}, {"off", "Manual /context compact only"}}
 			for _, n := range []int{32000, 64000, 128000, 256000, 512000} {
 				items = append(items, choice{strconv.Itoa(n), "tokens · may invalidate cached input"})
 			}
@@ -205,15 +201,14 @@ func (c *chat) settings(arg string) tea.Cmd {
 	} else {
 		switch name {
 		case "budget":
-			n := 0
-			if value != "off" {
-				n, _ = strconv.Atoi(value)
+			if err := c.cfg.Context.Budget.UnmarshalText([]byte(value)); err != nil {
+				c.add(err.Error())
+				return nil
 			}
 
-			c.cfg.Context.Budget = n
-			c.agent.SetContextPolicy(c.cfg.Context)
+			c.cfg.configureContext(c.agent)
 
-			if n > 0 && c.agent.Session().ContextPaused {
+			if value != "off" && c.agent.Session().ContextPaused {
 				c.add("Paused in this chat · /context auto to resume")
 			}
 		case "environment":

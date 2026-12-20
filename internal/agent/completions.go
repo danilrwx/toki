@@ -53,6 +53,7 @@ func (m generation) chatBody(history []message) map[string]any {
 
 func parseChat(raw []byte, allowBash bool) (completion, error) {
 	var response struct {
+		Error *providerFailure
 		Usage struct {
 			Details struct {
 				Cached *int `json:"cached_tokens"`
@@ -75,6 +76,14 @@ func parseChat(raw []byte, allowBash bool) (completion, error) {
 
 	if err != nil {
 		return result, err
+	}
+
+	if response.Error != nil {
+		if err := response.Error.diagnostic(); err != nil {
+			return result, diagnosticError{err}
+		}
+
+		return result, errors.New("provider rejected the request")
 	}
 
 	if len(response.Choices) != 1 {

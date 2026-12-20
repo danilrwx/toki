@@ -16,6 +16,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -60,8 +61,27 @@ func TestMCPDeferred(t *testing.T) {
 	}))
 	defer remote.Close()
 
+	var original string
+
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
+
+		var request struct {
+			Tools    json.RawMessage
+			Messages []message
+		}
+		if err := json.Unmarshal(data, &request); err != nil {
+			t.Error(err)
+			return
+		}
+
+		if original == "" {
+			original = string(request.Tools)
+		}
+
+		if string(request.Tools) != original || !strings.Contains(original, "tool_call") || strings.Contains(original, "mcp__demo__ping") {
+			t.Error("MCP definitions changed")
+		}
 
 		body := string(data)
 		if strings.Contains(body, "fixture-key") || strings.Contains(body, remote.URL) || strings.Contains(body, "mcp__demo__other") {
@@ -78,11 +98,11 @@ func TestMCPDeferred(t *testing.T) {
 
 			fn, args = "tool_search", `{"server":"demo","query":"ping"}`
 		case 2:
-			if !strings.Contains(body, `"name":"mcp__demo__ping"`) {
+			if !strings.Contains(request.Messages[len(request.Messages)-1].Content, `"name":"mcp__demo__ping"`) {
 				t.Error("no discovered schema", body)
 			}
 
-			fn, args = "mcp__demo__ping", `{"n":42}`
+			fn, args = "tool_call", `{"name":"mcp__demo__ping","arguments":{"n":42}}`
 		default:
 			if !strings.Contains(body, "MCP reply") {
 				t.Error("missing result", body)
@@ -104,5 +124,17 @@ func TestMCPDeferred(t *testing.T) {
 	answer, err := a.Turn(t.Context(), "task")
 	if err != nil || answer != "done" || calls.Load() != 1 {
 		t.Fatal(answer, err, calls.Load())
+	}
+}
+
+func TestMCPBatchRejectsBeforeBash(t *testing.T) {
+	a := New(Model{}, func(ToolEvent) { t.Fatal("executed a rejected batch") }, "")
+	a.SetServers(mcp.Servers{"demo": {URL: "https://fixture.invalid"}})
+
+	a.backend = modelFunc(func(_ context.Context, _ modelRequest) (completion, error) {
+		return completion{message: message{Role: "assistant", Calls: []call{invocationFor("a", "bash", `{"command":"echo test"}`), invocationFor("b", "tool_call", `{"name":"mcp__demo__unknown","arguments":{}}`)}}}, nil
+	})
+	if _, err := a.Turn(t.Context(), "task"); err == nil {
+		t.Fatal("accepted unknown tool")
 	}
 }

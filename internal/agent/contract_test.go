@@ -15,7 +15,9 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -44,11 +46,13 @@ func (f shellFunc) Run(ctx context.Context, cmd string, env []string) (shellOutp
 type stubTools struct{ closed, called bool }
 
 func (s *stubTools) Definitions() []mcp.Definition { return []mcp.Definition{{Name: "lookup"}} }
-func (s *stubTools) Known(name string) bool        { return name == "lookup" }
 func (s *stubTools) Close()                        { s.closed = true }
-func (s *stubTools) Call(_ context.Context, name, args string) (mcp.Result, error) {
-	s.called = true
-	return mcp.Result{Text: name + args}, nil
+func (s *stubTools) Prepare(name, args string) (mcp.Prepared, error) {
+	if name != "lookup" {
+		return mcp.Prepared{}, errors.New("unknown tool")
+	}
+
+	return mcp.Prepared{Name: name, Run: func(context.Context) (mcp.Result, error) { s.called = true; return mcp.Result{Text: name + args}, nil }}, nil
 }
 
 func invocationFor(id, name, args string) call {
@@ -521,5 +525,93 @@ func TestLastTurnSurvivesResume(t *testing.T) {
 
 	if stats := b.Stats(); stats.Turn != before.Turn || stats.Total != before.Total || stats.Turn.Requests != 1 || stats.Total.Requests != 2 {
 		t.Fatal(stats)
+	}
+}
+
+func TestFailureHistory(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	a := persistedAgent(t, home)
+	count := 0
+	a.backend = modelFunc(func(_ context.Context, req modelRequest) (completion, error) {
+		count++
+		switch count {
+		case 1:
+			return completion{message: message{Role: "assistant", Calls: []call{invocationFor("once", "bash", `{"command":"test"}`)}}}, nil
+		case 2:
+			return new(Limits).parseResponses(strings.NewReader(`data: {"type":"error","code":"rate_limit_exceeded","message":"private-fixture"}`), true)
+		case 3:
+			return completion{}, errors.New("private-fixture")
+		default:
+			return completion{message: message{Role: "assistant", Content: "recovered"}}, nil
+		}
+	})
+
+	a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) { return shellOutput{Text: "ok"}, nil })
+	for _, q := range []string{"test", "retry", "continue"} {
+		if _, err := a.Turn(t.Context(), q); (err == nil) != (q == "continue") {
+			t.Fatal(q, err)
+		}
+	}
+
+	a.session.Close()
+
+	s, err := OpenSessionAt(home, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	var entries []Entry
+	for entry := range s.Transcript {
+		entries = append(entries, entry)
+	}
+
+	tail := entries[len(entries)-4:]
+	if tail[0].Kind != FailureEntry || !tail[0].RanTool || !strings.Contains(tail[0].Text, "rate_limit_exceeded") || tail[1].Kind != FailureEntry || tail[1].RanTool || tail[3].Text != "recovered" {
+		t.Fatal(tail)
+	}
+
+	wire, err := json.Marshal(s.projection())
+	if err != nil || bytes.Contains(wire, []byte("rate_limit_exceeded")) {
+		t.Fatal("sent diagnostic to model")
+	}
+
+	for _, name := range []string{"session.json", "messages.jsonl"} {
+		data, err := os.ReadFile(filepath.Join(s.dir, name))
+		if err != nil || bytes.Contains(data, []byte("private-fixture")) {
+			t.Fatal("raw error saved", name)
+		}
+	}
+}
+
+func TestFirstFailureCanResume(t *testing.T) {
+	home := t.TempDir()
+
+	s, err := OpenSessionAt(home, home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a, err := s.Start(Model{ID: "test"}, "test", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) { return completion{}, context.DeadlineExceeded })
+	if _, err := a.Turn(t.Context(), "task"); err == nil {
+		t.Fatal("missing error")
+	}
+
+	s.Close()
+
+	resumed, err := OpenSessionAt(home, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resumed.Close()
+
+	if !resumed.HasTranscript() || resumed.HasTurns() || len(resumed.Failures) != 1 || resumed.Failures[0].Text != "Request timed out" {
+		t.Fatal("lost error or replayed rejected prompt")
 	}
 }

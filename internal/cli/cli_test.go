@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -428,5 +429,104 @@ func TestGlobalCacheConfig(t *testing.T) {
 		} else if err == nil {
 			t.Fatal("accepted", value)
 		}
+	}
+}
+
+func TestBrowserOpener(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	t.Setenv("BROWSER", "")
+	t.Setenv("CAPTURE", dir+"/args")
+
+	for _, name := range []string{"open", "xdg-open"} {
+		if err := os.WriteFile(dir+"/"+name, []byte("#!/bin/sh\n[ \"$#\" = 1 ] && printf '%s' \"$1\" > \"$CAPTURE\"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const link = "https://fixture.invalid/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A1234%2Fauth%2Fcallback&state=mock"
+	openBrowser(t.Context(), link)
+
+	data, err := os.ReadFile(dir + "/args")
+	if err != nil || string(data) != link {
+		t.Fatal("opener lost redirect_uri")
+	}
+}
+
+func TestContextBudgetYAML(t *testing.T) {
+	for _, tc := range []struct{ value, want string }{{"", "auto"}, {"0", "off"}, {"auto", "auto"}, {"off", "off"}, {"12345", "12345"}, {"-1", "invalid"}, {"bad", "invalid"}} {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+
+		config := "{}"
+		if tc.value != "" {
+			config = "context: {budget: " + tc.value + "}\n"
+		}
+
+		if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		cfg, err := readConfig(path)
+		if (err != nil) != (tc.want == "invalid") || err == nil && cfg.Context.Budget.String() != tc.want {
+			t.Error(tc, err, cfg.Context.Budget)
+		}
+	}
+}
+
+func TestCommandAndPromptRouting(t *testing.T) {
+	home := t.TempDir()
+	paths := appPaths{home: home, project: home, config: home, cache: home}
+
+	var prompts []string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Messages []struct{ Content string } }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) < 2 {
+			t.Error("invalid request", err)
+			return
+		}
+
+		prompts = append(prompts, req.Messages[len(req.Messages)-1].Content)
+		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"answer"}}]}`)
+	}))
+	defer srv.Close()
+
+	cfg := filepath.Join(home, "fixture.yaml")
+	if err := os.WriteFile(cfg, []byte("default: fixture/test\nproviders: {fixture: {base_url: "+srv.URL+", auth: none, models: {test: {}}}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	in, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = in.Close() }()
+
+	for _, args := range [][]string{{"-p", "login"}, {"--", "login"}, {"-print", "sessions"}, {"--print=true", "config"}} {
+		var out, log bytes.Buffer
+		if err := paths.run(t.Context(), append([]string{"--config", cfg}, args...), "dev", in, &out, &log); err != nil || !strings.Contains(out.String(), "answer") {
+			t.Fatal(args, err, out.String(), log.String())
+		}
+	}
+
+	if strings.Join(prompts, ",") != "login,login,sessions,config" {
+		t.Fatal(prompts)
+	}
+
+	var out, log bytes.Buffer
+	if err := paths.run(t.Context(), []string{"--config", cfg, "config", "validate"}, "dev", nil, &out, &log); err != nil || !strings.Contains(out.String(), "Configuration valid") {
+		t.Fatal(err, out.String())
+	}
+
+	out.Reset()
+
+	if err := paths.run(t.Context(), []string{"--not-a-flag"}, "dev", nil, &out, &log); err == nil || out.Len() != 0 {
+		t.Fatal("usage error wrote to stdout", err, out.String())
+	}
+
+	out.Reset()
+
+	if err := paths.run(t.Context(), []string{"--version"}, "dev", nil, &out, &log); err != nil || out.String() != "tk dev\n" {
+		t.Fatal(err, out.String())
 	}
 }

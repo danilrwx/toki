@@ -115,7 +115,13 @@ func usageReport(total, last agent.Usage) string {
 // existing history, pasted data or a pending draft to a different endpoint.
 func (c *chat) switchModel(alias string, m agent.Model) error {
 	if c.agent.SameConnection(m) {
-		return c.agent.SwitchModel(alias, m)
+		if err := c.agent.SwitchModel(alias, m); err != nil {
+			return err
+		}
+
+		c.cfg.configureContext(c.agent)
+
+		return nil
 	}
 
 	if m.Provider == "" {
@@ -207,16 +213,22 @@ func (c *chat) contextReport() string {
 		lines = append(lines, fmt.Sprintf("Images · %s encoded · %d attached", contextBytes(s.Images), s.Attachments))
 	}
 
-	if s.Budget == 0 {
-		lines = append(lines, "Context budget · off · /context compact for a manual checkpoint")
-	} else {
-		mode := "auto"
-		if s.Paused {
-			mode = "paused"
+	mode := agent.Budget(s.Budget).String()
+	if s.Budget > 0 {
+		mode += " tokens"
+	} else if s.Budget == 0 {
+		if limit, _ := c.contextWindow(); limit == 0 {
+			mode += " · unknown window, on overflow only"
+		} else {
+			mode += " · 70% / 85% / 95%"
 		}
-
-		lines = append(lines, fmt.Sprintf("Context budget · %d tokens · %s", s.Budget, mode))
 	}
+
+	if s.Paused {
+		mode += " · paused"
+	}
+
+	lines = append(lines, "Context budget · "+mode)
 
 	if s.ArchivedTools+s.ArchivedImages > 0 {
 		lines = append(lines, fmt.Sprintf("Checkpoint · %d results (%d stale reads) · %d images archived", s.ArchivedTools, s.Stale, s.ArchivedImages))

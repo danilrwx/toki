@@ -15,6 +15,7 @@
 package agent
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -28,6 +29,8 @@ import (
 
 // Session owns the transcript and its durable accounting.
 type Session struct {
+	Failures      []Failure         `json:"local_failures,omitempty"`
+	LastAlert     *CacheAlert       `json:"last_cache_alert,omitempty"`
 	LastTurn      Usage             `json:"last_turn,omitzero"`
 	Archived      []checkpointEntry `json:"context_checkpoint,omitempty"`
 	ContextPaused bool              `json:"context_paused,omitempty"`
@@ -157,7 +160,8 @@ func (current *Session) OpenSaved(name string) (*Session, error) {
 		return nil, fmt.Errorf("read session: %w", err)
 	}
 
-	if len(s.Messages) < 3 || s.Messages[0].Role != "system" || s.Messages[len(s.Messages)-1].Role != "assistant" || s.Alias == "" {
+	onlyErrors := len(s.Messages) == 1 && len(s.Failures) > 0
+	if len(s.Messages) == 0 || s.Messages[0].Role != "system" || s.Alias == "" || !onlyErrors && (len(s.Messages) < 3 || s.Messages[len(s.Messages)-1].Role != "assistant") {
 		s.Close()
 		return nil, errors.New("invalid saved session")
 	}
@@ -210,6 +214,8 @@ func (s *Session) acquire() error {
 
 func (s *Session) Close() {
 	if s.lock != nil {
+		// A concurrent fork may briefly retain a duplicate descriptor until exec.
+		_ = syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)
 		_ = s.lock.Close()
 		s.lock = nil
 	}
@@ -322,33 +328,65 @@ const (
 	UserEntry EntryKind = iota
 	AnswerEntry
 	CommandEntry
+	FailureEntry
 )
 
 type Entry struct {
-	Kind   EntryKind
-	Text   string
-	Images []string
+	RanTool bool
+	Kind    EntryKind
+	Text    string
+	Images  []string
+}
+
+// Failure is local display metadata anchored after a journal entry. Neither
+// the diagnostic nor the execution warning is part of the model projection.
+type Failure struct {
+	After       int    `json:"after"`
+	Text        string `json:"text"`
+	RanTool     bool   `json:"ran_tool,omitempty"`
+	Interrupted bool   `json:"interrupted,omitempty"`
+}
+
+func (s *Session) HasTranscript() bool { return s.HasTurns() || len(s.Failures) > 0 }
+
+func (m message) entry() (Entry, bool) {
+	switch {
+	case m.Role == "user":
+		return Entry{Kind: UserEntry, Text: m.Content, Images: slices.Clone(m.Images)}, true
+	case m.Role == "assistant" && m.Content != "":
+		return Entry{Kind: AnswerEntry, Text: m.Content}, true
+	case m.Role == "tool" && m.Command != "":
+		return Entry{Kind: CommandEntry, Text: m.Command}, true
+	default:
+		return Entry{}, false
+	}
 }
 
 func (s *Session) Transcript(yield func(Entry) bool) {
-	for _, m := range s.Messages {
-		var e Entry
-
-		switch {
-		case m.Role == "user":
-			e = Entry{UserEntry, m.Content, slices.Clone(m.Images)}
-		case m.Role == "assistant" && m.Content != "":
-			e = Entry{Kind: AnswerEntry, Text: m.Content}
-		case m.Role == "tool" && m.Command != "":
-			e = Entry{Kind: CommandEntry, Text: m.Command}
-		default:
-			continue
-		}
-
-		if !yield(e) {
+	pending := s.Failures
+	for index, m := range s.Messages {
+		interrupted := len(pending) > 0 && pending[0].After == index+1 && pending[0].Interrupted
+		if entry, ok := m.entry(); ok && !interrupted && !yield(entry) {
 			return
 		}
+
+		for len(pending) > 0 && pending[0].After <= index+1 {
+			f := pending[0]
+			pending = pending[1:]
+
+			if !yield(Entry{Kind: FailureEntry, Text: f.Text, RanTool: f.RanTool}) {
+				return
+			}
+		}
 	}
+}
+
+func (s *Session) noteFailure(scope string, err error) {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return
+	}
+
+	s.Failures = append(s.Failures, Failure{After: len(s.Messages), Text: scope + safeFailure(err)})
 }
 
 func (s *Session) Last() (string, string) {
@@ -606,4 +644,43 @@ func (a *Agent) HandoffBranch(instructions string) (*Session, *Agent, error) {
 	}
 
 	return s, child, err
+}
+
+// Usage reads only the committed metadata; it does not lock or activate the chat.
+func (summary Summary) Usage() (Usage, error) {
+	s := Session{dir: summary.dir}
+	err := s.loadMeta()
+
+	return s.Total, err
+}
+
+// RemoveSaved removes only an unlocked session in this project. Detach it
+// before removing its contents so no new process can open it midway through.
+func (s *Session) RemoveSaved(id string) error {
+	if s.root == "" || !validID(id) {
+		return errors.New("invalid session ID")
+	}
+
+	dir := filepath.Join(s.root, id)
+	if !savedDirectory(dir) {
+		return errors.New("saved session not found in this directory")
+	}
+
+	victim := Session{dir: dir}
+	if err := victim.acquire(); err != nil {
+		return err
+	}
+	defer victim.Close()
+
+	trash, err := os.MkdirTemp(s.root, ".removed-")
+	if err != nil {
+		return err
+	}
+
+	if err := os.Rename(dir, filepath.Join(trash, "session")); err != nil {
+		_ = os.Remove(trash)
+		return err
+	}
+
+	return os.RemoveAll(trash)
 }

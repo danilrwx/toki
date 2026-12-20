@@ -21,7 +21,6 @@ import (
 	"context"
 	_ "embed"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -36,7 +35,6 @@ import (
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/mcp"
 	"github.com/danilrwx/toki/internal/skills"
-	"github.com/danilrwx/toki/internal/update"
 )
 
 const usage = `usage: tk [-r | --session ID] [-p] [--model alias|provider/id] [--config file] [--skill name]... [prompt]
@@ -54,6 +52,12 @@ const usage = `usage: tk [-r | --session ID] [-p] [--model alias|provider/id] [-
        tk skills update [NAME ...]
        tk skills remove NAME ...
        tk update
+       tk doctor | whoami
+       tk config show|validate|edit
+       tk sessions list|export|remove|prune
+       tk usage [--json]
+       tk completion bash|zsh|fish
+       tk --no-color
        tk --version
 
 -r, --resume, -c, --continue  continue the last session in this directory
@@ -90,124 +94,28 @@ func Run(ctx context.Context, args []string, version string, in *os.File, out, l
 	return paths.run(ctx, args, version, in, out, log)
 }
 
-func (paths appPaths) run(ctx context.Context, args []string, version string, in *os.File, out, log io.Writer) error {
+func (paths appPaths) conversation(ctx context.Context, opts options, args []string, version string, in *os.File, out, log io.Writer) error {
 	home, cwd, root := paths.home, paths.project, paths.config
+	print, resume := opts.print, opts.resume
+	alias, sessionID, names := opts.alias, opts.sessionID, opts.names
 
-	var config, sessionID string
-
-	workspace := skills.Discover(filepath.Join(root, "skills"), home, cwd)
-	if len(args) > 0 && args[0] == "plugins" {
-		return plugins(ctx, root, args[1:], out)
+	if len(args) > 1 {
+		return errors.New("expected one prompt; quote prompts with spaces")
 	}
 
-	if len(args) > 0 && args[0] == "mcp" {
-		return mcpCommand(ctx, root, args[1:], out)
+	if opts.sessionSet && sessionID == "" {
+		return errors.New("missing session ID")
 	}
 
-	if len(args) > 0 && args[0] == "skills" {
-		return manage(ctx, workspace, args[1:], out)
-	}
+	customConfig := opts.config
 
-	flags := flag.NewFlagSet("tk", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-
-	var (
-		print, showVersion, resume bool
-		alias                      string
-		names                      []string
-	)
-
-	for _, name := range []string{"r", "resume", "c", "continue"} {
-		flags.BoolVar(&resume, name, false, "")
-	}
-
-	flags.BoolVar(&print, "p", false, "")
-	flags.BoolVar(&print, "print", false, "")
-	flags.BoolVar(&showVersion, "version", false, "")
-	flags.BoolVar(&showVersion, "v", false, "")
-	flags.Func("session", "", func(value string) error {
-		if value == "" {
-			return errors.New("missing session ID")
-		}
-
-		sessionID = value
-
-		return nil
-	})
-	flags.StringVar(&alias, "model", "", "")
-	flags.StringVar(&config, "config", config, "")
-	flags.Func("skill", "", func(name string) error { names = append(names, name); return nil })
-
-	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(out, "Toki (Токи) — coding agent\n\n"+usage)
-		return nil
-	} else if err != nil {
-		return err
-	}
-
-	if showVersion {
-		fmt.Fprintln(out, "tk", version)
-		return nil
-	}
-
-	local := !print && !resume && sessionID == "" && alias == "" && len(names) == 0
-	if local && flags.Arg(0) == "update" {
-		if flags.NArg() != 1 {
-			return errors.New("usage: tk update")
-		}
-
-		tag, err := update.Run(ctx, version, false)
-		if err != nil {
-			return err
-		}
-
-		if tag == "" {
-			fmt.Fprintln(out, "Already up to date · tk", version)
-		} else {
-			fmt.Fprintln(out, updateMessage(tag))
-		}
-
-		return nil
-	}
-
-	login := local && (flags.Arg(0) == "login" || flags.Arg(0) == "logout")
-
-	catalog := local && (flags.Arg(0) == "providers" || flags.Arg(0) == "models")
-	if !login && !catalog && flags.NArg() > 1 {
-		return errors.New(usage)
-	}
-
-	customConfig := config
-	if config == "" {
-		config = filepath.Join(root, "config.yaml")
-		if _, err := os.Stat(config); errors.Is(err, os.ErrNotExist) {
-			legacy := filepath.Join(root, "config.json")
-			if _, err := os.Stat(legacy); err == nil {
-				config = legacy
-			}
-		}
-	}
-
-	if (login || catalog) && customConfig == "" {
-		if _, err := os.Stat(config); errors.Is(err, os.ErrNotExist) {
-			if err := createConfig(config); err != nil {
-				return err
-			}
-		}
-	}
-
-	cfg, err := paths.readConfig(config)
+	cfg, err := paths.readConfig(paths.configPath(customConfig))
 	if err != nil {
 		return err
 	}
 
-	if login {
-		return cfg.login(ctx, flags.Args(), in, log)
-	}
-
-	if catalog {
-		return cfg.catalog(ctx, flags.Args(), out, log)
-	}
+	cfg.noColor = opts.noColor || os.Getenv("NO_COLOR") != ""
+	workspace := skills.Discover(filepath.Join(root, "skills"), home, cwd)
 
 	info, err := in.Stat()
 	if err != nil {
@@ -219,7 +127,10 @@ func (paths appPaths) run(ctx context.Context, args []string, version string, in
 		return errors.New(usage)
 	}
 
-	input := flags.Arg(0)
+	input := ""
+	if len(args) > 0 {
+		input = args[0]
+	}
 
 	if print && !terminal {
 		const limit = 1 << 20
@@ -308,7 +219,9 @@ func (paths appPaths) run(ctx context.Context, args []string, version string, in
 	}
 
 	emit := func(event agent.ToolEvent) {
-		if event.Name == "bash" {
+		if event.Compacted != nil {
+			fmt.Fprintln(log, compactionLabel(*event.Compacted))
+		} else if event.Name == "bash" {
 			fmt.Fprintf(log, "$ %q\n", event.Command)
 		} else {
 			fmt.Fprintf(log, "MCP %s\n", event.Name)
@@ -443,10 +356,11 @@ func (cfg configFile) configureAgent(a *agent.Agent) {
 	a.SetServers(cfg.servers)
 	a.SetBashEnv(cfg.Bash)
 	a.SetCachePolicy(cfg.Cache)
-	a.SetContextPolicy(cfg.Context)
+	cfg.configureContext(a)
 }
 
 type configFile struct {
+	noColor bool
 	paths   appPaths
 	Context agent.ContextPolicy `yaml:"context"`
 	UI      struct {
@@ -492,6 +406,10 @@ func (paths appPaths) readConfig(config string) (configFile, error) {
 		return cfg, err
 	}
 
+	return cfg.decode(config, data)
+}
+
+func (cfg configFile) decode(config string, data []byte) (configFile, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 
@@ -577,4 +495,35 @@ func printResume(w io.Writer, s *agent.Session, config string) {
 	}
 
 	fmt.Fprintln(w, "Resume:", command)
+}
+
+func (cfg configFile) configureContext(a *agent.Agent) {
+	policy := cfg.Context
+	model := cfg.Models[a.Session().Alias]
+
+	policy.Window = model.ContextWindow
+	if policy.Window == 0 {
+		policy.Window, _ = referenceWindow(model)
+	}
+
+	a.SetContextPolicy(policy)
+}
+
+func compactionLabel(event agent.Compaction) string {
+	return fmt.Sprintf("Context compacted · ~%s → ~%s · %d items archived", tokenCount(event.Before), tokenCount(event.After), event.Items)
+}
+
+func (paths appPaths) configPath(config string) string {
+	root := paths.config
+	if config == "" {
+		config = filepath.Join(root, "config.yaml")
+		if _, err := os.Stat(config); errors.Is(err, os.ErrNotExist) {
+			legacy := filepath.Join(root, "config.json")
+			if _, err := os.Stat(legacy); err == nil {
+				config = legacy
+			}
+		}
+	}
+
+	return config
 }

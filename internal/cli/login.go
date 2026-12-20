@@ -22,8 +22,10 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -84,6 +86,7 @@ func (cfg configFile) login(ctx context.Context, args []string, in *os.File, out
 	}
 
 	if profile.ChatGPT {
+		profile.OpenURL = terminalBrowser(out)
 		if err := profile.Login(ctx, out); err != nil {
 			return err
 		}
@@ -239,4 +242,33 @@ func (c *chat) credentialsChanged(change credentialsChanged) {
 	}
 
 	c.add("No catalog · tk models " + name + " or /model " + name + "/MODEL_ID")
+}
+
+func terminalBrowser(out io.Writer) func(context.Context, string) {
+	if file, ok := out.(*os.File); ok && term.IsTerminal(file.Fd()) {
+		return openBrowser
+	}
+
+	return nil
+}
+
+// Pass one URL argument, never a shell command. In a Box session xdg-open
+// also forwards the loopback redirect_uri to the browser on the host.
+func openBrowser(ctx context.Context, link string) {
+	opener := os.Getenv("BROWSER")
+	if opener == "0" {
+		return
+	}
+
+	if opener == "" {
+		opener = "xdg-open"
+		if runtime.GOOS == "darwin" {
+			opener = "open"
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	_ = exec.CommandContext(ctx, opener, link).Run()
 }

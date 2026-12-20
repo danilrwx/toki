@@ -119,13 +119,17 @@ func (s Server) connect(ctx context.Context, name string, login sdkauth.OAuthHan
 			return nil, fmt.Errorf("MCP %s: stdio connection failed; check command and environment", name)
 		}
 
+		if login != nil {
+			return nil, errors.New("initialize failed")
+		}
+
 		return nil, fmt.Errorf("MCP %s: connection failed; check endpoint or run tk mcp login %s", name, name)
 	}
 
 	return session, nil
 }
 
-func (s Server) Login(ctx context.Context, name string, out io.Writer) error {
+func (s Server) Login(ctx context.Context, name string, out io.Writer, openURL func(context.Context, string)) error {
 	if !strings.HasPrefix(s.URL, "https://") || len(s.Headers) != 0 {
 		return errors.New("MCP OAuth needs an HTTPS server without static headers")
 	}
@@ -133,14 +137,37 @@ func (s Server) Login(ctx context.Context, name string, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
-	return s.profile(name).MCPLogin(out, func(h sdkauth.OAuthHandler) error {
+	tr := &loginTrace{base: s.transport}
+	if tr.base == nil {
+		tr.base = http.DefaultTransport
+	}
+
+	// Leave the SDK's default discovery transport intact (it checks IPs).
+	profile := s.profile(name)
+
+	profile.OpenURL = openURL
+	if profile.Transport != nil {
+		profile.Transport = tr
+	}
+
+	s.transport = tr
+	err := profile.MCPLogin(out, func(h sdkauth.OAuthHandler) error {
 		cs, err := s.connect(ctx, name, h)
 		if err != nil {
 			return err
 		}
 
-		return cs.Close()
+		defer func() { _ = cs.Close() }()
+		// Some servers accept initialize anonymously and challenge only tools/list.
+		// Do not call a tool or persist a grant until listing actually succeeds.
+		if _, err := cs.ListTools(ctx, nil); err != nil {
+			return errors.New("MCP tools/list failed during sign-in")
+		}
+
+		return nil
 	})
+
+	return tr.describe(err)
 }
 
 func (s Server) Logout(name string) error { return s.profile(name).Logout() }
@@ -152,3 +179,6 @@ func (s Server) profile(name string) auth.Profile {
 
 	return p
 }
+
+// OAuthSaved is a local presence check, not an entitlement check.
+func (s Server) OAuthSaved(name string) bool { return s.profile(name).Saved() }

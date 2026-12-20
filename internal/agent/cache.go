@@ -36,7 +36,12 @@ func (s CacheSample) IdleWarning(now time.Time, after time.Duration) bool {
 	return after > 0 && s.Input >= 4000 && s.Read > 0 && !s.At.IsZero() && now.Sub(s.At) >= after
 }
 
-type CacheAlert struct{ Before, After CacheSample }
+type CacheAlert struct {
+	Before, After CacheSample
+	Request       int
+	Prefix        PrefixReport
+	Refresh       bool
+}
 
 // Use Pi Core's cold-drop threshold, plus any transition from reuse to zero
 // on a substantial prompt. The provider does not report why reuse changed.
@@ -67,7 +72,10 @@ func (a *Agent) observeCache(m completion, u *Usage) {
 	}
 
 	if a.session.Cache.dropFrom(prev) {
-		a.alerts = append(a.alerts, CacheAlert{prev, a.session.Cache})
+		event := CacheAlert{Before: prev, After: a.session.Cache, Request: a.session.Total.Requests + 1, Prefix: m.report, Refresh: m.refresh}
+		a.session.LastAlert = &event
+
+		a.alerts = append(a.alerts, event)
 		if a.session.Cache.Read == 0 {
 			u.Misses++
 		} else {

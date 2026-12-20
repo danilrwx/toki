@@ -31,6 +31,7 @@ import (
 
 func TestMCPLogin(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TOKI_MCP_CALLBACK_PORT", "")
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -84,10 +85,10 @@ func TestMCPLogin(t *testing.T) {
 	}()
 
 	scan := bufio.NewScanner(reader)
-	scan.Scan()
-
-	if !scan.Scan() {
-		t.Fatal(<-done)
+	for range 3 {
+		if !scan.Scan() {
+			t.Fatal(<-done)
+		}
 	}
 
 	link, err := url.Parse(scan.Text())
@@ -125,5 +126,33 @@ func TestMCPLogin(t *testing.T) {
 
 	if key, err := p.MCPToken(ctx); err != nil || key != "" {
 		t.Fatal("logout failed")
+	}
+}
+
+func TestMCPCallbackPort(t *testing.T) {
+	t.Setenv("TOKI_MCP_CALLBACK_PORT", "invalid")
+
+	if err := MCP("loop", "https://fixture.invalid/mcp").MCPLogin(io.Discard, nil); err == nil || !strings.Contains(err.Error(), "TOKI_MCP_CALLBACK_PORT") {
+		t.Fatal("invalid callback port accepted")
+	}
+}
+
+func TestDiscoveryRedirect(t *testing.T) {
+	first := httptest.NewRequest("GET", "https://fixture.invalid/.well-known/oauth-authorization-server", nil)
+
+	target := httptest.NewRequest("GET", "https://fixture.invalid/plugins/loop/metadata", nil)
+	if err := discoveryRedirect(target, []*http.Request{first}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, link := range []string{"http://fixture.invalid/metadata", "https://other.invalid/metadata", "https://fixture.invalid:444/metadata", "https://user@fixture.invalid/metadata"} {
+		if discoveryRedirect(httptest.NewRequest("GET", link, nil), []*http.Request{first}) == nil {
+			t.Fatal("unsafe redirect")
+		}
+	}
+
+	first.Method = "POST"
+	if discoveryRedirect(target, []*http.Request{first}) == nil {
+		t.Fatal("redirected token POST")
 	}
 }

@@ -152,7 +152,7 @@ func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg config
 }
 
 func (c *chat) showHistory() {
-	if !c.agent.Session().HasTurns() {
+	if !c.agent.Session().HasTranscript() {
 		return
 	}
 
@@ -161,9 +161,16 @@ func (c *chat) showHistory() {
 		switch item.Kind {
 		case agent.UserEntry:
 			c.history = append(c.history, agent.Input{Text: item.Text, Images: item.Images})
-			c.thread = append(c.thread, entry{prefix: inputPrompt, text: strings.Map(clean, imageLabel(len(item.Images))+previewPrompt(item.Text))})
+			c.thread = append(c.thread, entry{prefix: inputPrompt, text: strings.Map(clean, attachmentLine(len(item.Images))+previewPrompt(item.Text))})
 		case agent.AnswerEntry:
 			c.thread = append(c.thread, entry{text: strings.Map(clean, item.Text)})
+		case agent.FailureEntry:
+			label := strings.Map(clean, item.Text)
+			if item.RanTool {
+				label += " · commands may already have run"
+			}
+
+			c.thread = append(c.thread, entry{prefix: "!", text: label})
 		case agent.CommandEntry:
 			c.recordCommand("$ " + strconv.Quote(item.Text))
 		}
@@ -239,21 +246,20 @@ func (c *chat) Init() tea.Cmd {
 	return tea.Batch(focus, c.welcome())
 }
 
-// Keep the model line below the editor even during a turn. In tiny
-// terminals drop the spacer lines before hiding useful information.
+// In tiny terminals use the editor hint for activity instead of adding a row.
 func (c *chat) activityRows() int {
 	if c.cancel == nil {
 		return 0
 	}
 
-	return min(2, max(0, c.height-5))
+	return min(1, max(0, c.height-5))
 }
 
 func (c *chat) layout() {
 	lines := c.editor.LineCount() + c.editor.LineInfo().Height - 1
 	c.editor.SetHeight(max(1, min(lines, 6, c.height-4-c.activityRows())))
 
-	h := max(1, c.height-c.editor.Height()-3-c.activityRows()-c.visible()-c.queueHeight())
+	h := max(1, c.height-c.editor.Height()-2-c.hintRows()-c.activityRows()-c.visible()-c.queueHeight())
 	if c.view.Height != h {
 		bottom := c.view.AtBottom()
 
@@ -272,6 +278,14 @@ func (c *chat) layout() {
 	}
 }
 
+func attachmentLine(n int) string {
+	if n == 0 {
+		return ""
+	}
+
+	return strings.TrimSpace(imageLabel(n)) + "\n"
+}
+
 func previewPrompt(text string) string {
 	if utf8.RuneCountInString(text) > 1000 {
 		return fmt.Sprintf("[Long prompt · %d lines]", strings.Count(text, "\n")+1)
@@ -286,7 +300,7 @@ func (c *chat) send(text string) tea.Cmd {
 	c.view.GotoBottom()
 	images := c.images
 	c.images = nil
-	c.message(inputPrompt, imageLabel(len(images))+previewPrompt(text))
+	c.message(inputPrompt, attachmentLine(len(images))+previewPrompt(text))
 
 	return tea.Batch(pulse(), c.runTurn(agent.Input{Text: text, Images: images}))
 }
@@ -386,6 +400,11 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.pos = len(c.history)
 		}
 	case agent.ToolEvent:
+		if m.Compacted != nil {
+			c.add(compactionLabel(*m.Compacted))
+			break
+		}
+
 		c.ranTool = true
 		if m.Name != "bash" {
 			c.message("•", "MCP "+m.Name)
