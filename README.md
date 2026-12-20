@@ -37,7 +37,7 @@ tk
 
 Pick a model with **Ctrl+P**. If your shell can’t find `tk`, add `~/.local/bin` to your `PATH`.
 
-Stable builds [update automatically](docs/guide.md#updates). Run `tk update` to check now or set `TOKI_AUTO_UPDATE=0` to opt out.
+Stable builds [check for updates](docs/guide.md#updates). Only builds with a pinned signing key install updates automatically. Run `tk update` to check now or set `TOKI_AUTO_UPDATE=0` to opt out.
 
 <details>
 <summary>Use an API key, a local model, or a different install method</summary>
@@ -88,7 +88,7 @@ A coding agent might read the same file three times while fixing a bug. You want
 
 Toki leaves the first copy in place and appends new instructions at the end. That keeps the start of the conversation stable, which helps the provider match it against the cache.
 
-An idle chat can make one extra request to keep the cache warm. Toki skips it unless the estimated savings are more than twice the estimated cost. The request still uses tokens and may cost money. Turn off **Cache keepalive** in `/settings` if you’d rather wait for your next message.
+While you’re away, Toki can make periodic requests to keep the cache warm. It stops when the next request would bring the total refresh cost to half the estimated savings or more. These requests use tokens and may cost money. Turn off **Cache keepalive** in `/settings` if you’d rather wait for your next message.
 
 ## Benchmarks
 

@@ -64,6 +64,9 @@ func (c *chat) View() string {
 	}
 
 	var rows []string
+	if c.showMascot() {
+		rows = append(rows, c.mascot())
+	}
 
 	if len(c.visibleThread()) > 0 {
 		v := c.view

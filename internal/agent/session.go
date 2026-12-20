@@ -286,7 +286,7 @@ func (a *Agent) SwitchModel(alias string, model Model) error {
 
 	s.Effort = nil
 	s.ModelID = model.ID
-	a.canRefresh = false
+	a.idle = idleBudget{}
 	a.provider = model.provider()
 	a.model = model.generation()
 	s.Alias = alias
@@ -366,7 +366,7 @@ func (s *Session) List() ([]Summary, error) {
 }
 
 func (a *Agent) SetEffort(effort string) {
-	a.canRefresh = false
+	a.idle = idleBudget{}
 	a.session.Effort = &effort
 	a.model.Reasoning = effort
 }

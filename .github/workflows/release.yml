@@ -38,6 +38,7 @@ jobs:
         env:
           VERSION: ${{ github.ref_name }}
           TARGET: ${{ matrix.os }}/${{ matrix.arch }}
+          TOKI_RELEASE_PUBLIC_KEY: ${{ vars.TOKI_RELEASE_PUBLIC_KEY }}
         run: ./scripts/package.sh "$TARGET" "$VERSION" dist
       - name: Check packaged binary on macOS
         if: matrix.os == 'darwin'
@@ -66,6 +67,29 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Sign release checksums
+        if: vars.TOKI_RELEASE_PUBLIC_KEY != ''
+        working-directory: dist
+        env:
+          VERSION: ${{ github.ref_name }}
+          PUBLIC_KEY: ${{ vars.TOKI_RELEASE_PUBLIC_KEY }}
+          SIGNING_KEY: ${{ secrets.TOKI_RELEASE_SIGNING_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$work/key"
+          unset SIGNING_KEY
+          actual=$(openssl pkey -in "$work/key" -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d '[:space:]')
+          test "$actual" = "$PUBLIC_KEY"
+          for archive in toki_*.tar.gz; do
+            hash=$(sha256sum "$archive" | cut -d' ' -f1)
+            printf '%s\n%s\nsha256:%s\n' "$VERSION" "$archive" "$hash" > "$work/message"
+            openssl pkeyutl -sign -rawin -inkey "$work/key" -in "$work/message" -out "$archive.sig"
+            test "$(wc -c < "$archive.sig")" -eq 64
+          done
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,5 +98,6 @@ jobs:
         run: |
           test "$(find . -maxdepth 1 -name 'toki_*.tar.gz' | wc -l)" -eq 8
           sha256sum toki_*.tar.gz > SHA256SUMS
+          shopt -s nullglob
           gh release create "$VERSION" --verify-tag \
-            --title "$VERSION" --notes-from-tag toki_*.tar.gz SHA256SUMS
+            --title "$VERSION" --notes-from-tag toki_*.tar.gz toki_*.tar.gz.sig SHA256SUMS

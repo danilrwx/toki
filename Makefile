@@ -16,12 +16,18 @@ GO ?= go
 GOLANGCI_LINT ?= golangci-lint
 OUTPUT ?= tk
 VERSION ?= dev
+RELEASE_KEY :=
 
 all: build
 
 build:
-	CGO_ENABLED=0 $(GO) build -mod=readonly -trimpath -ldflags='-s -w -X main.version=$(VERSION)' -o "$(OUTPUT).new" ./cmd/tk
+	CGO_ENABLED=0 $(GO) build -mod=readonly -trimpath -ldflags='-s -w -X main.version=$(VERSION) -X github.com/danilrwx/toki/internal/update.releaseKey=$(RELEASE_KEY)' -o "$(OUTPUT).new" ./cmd/tk
 	mv -f "$(OUTPUT).new" "$(OUTPUT)"
+
+install: build
+	@set -eu; dir="$$HOME/.local/bin"; mkdir -p "$$dir"; \
+	tmp=$$(mktemp "$$dir/.tk.XXXXXXXX"); trap 'rm -f "$$tmp"' EXIT; \
+	install -m 700 "$(OUTPUT)" "$$tmp"; mv -f "$$tmp" "$$dir/tk"
 
 check:
 	$(GO) test -race -mod=readonly ./...
@@ -33,7 +39,7 @@ lint:
 fmt:
 	$(GOLANGCI_LINT) fmt
 
-.PHONY: all build check lint fmt
+.PHONY: all build install check lint fmt
 
 screenshots screenshots-check:
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \

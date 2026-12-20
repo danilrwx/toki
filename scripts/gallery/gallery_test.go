@@ -92,6 +92,7 @@ var (
 	ansi    = regexp.MustCompile("\x1b\\[([0-9;]*)m")
 	elapsed = regexp.MustCompile(`\b\d+s \(↑`)
 	age     = regexp.MustCompile(`\d+s ago`)
+	next    = regexp.MustCompile(`next in \d+m\d+s`)
 	working = regexp.MustCompile(`Working \(\d+s\)`)
 )
 

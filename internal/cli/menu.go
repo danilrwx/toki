@@ -328,6 +328,8 @@ func (c *chat) execute(text string) tea.Cmd {
 	case "/new", "/fork":
 		if err := c.branch(name == "/fork"); err != nil {
 			c.add("! " + err.Error())
+		} else if name == "/new" {
+			return c.welcome()
 		}
 	case "/exit":
 		return tea.Quit

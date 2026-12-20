@@ -15,6 +15,8 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -68,6 +70,23 @@ func TestIdleCacheRefresh(t *testing.T) {
 	for _, want := range []string{"24h requested", "20020 total", "1020 without cache read", "Of which refreshes · 1 requests"} {
 		if !strings.Contains(report, want) {
 			t.Fatal(report)
+		}
+	}
+}
+
+func TestCacheRefreshMessages(t *testing.T) {
+	for _, tc := range []struct {
+		m    refreshResult
+		want string
+	}{
+		{refreshResult{usage: agent.Usage{Input: 5000, Cached: 4500, Complete: true, CacheKnown: true}}, "90.0% hit"},
+		{refreshResult{usage: agent.Usage{Input: 5000, Complete: true, CacheKnown: true}}, "missed"},
+		{refreshResult{err: context.Canceled}, "cancelled"},
+		{refreshResult{err: errors.New("provider HTTP 400")}, "failed · provider HTTP 400"},
+		{refreshResult{}, "incomplete counters"},
+	} {
+		if label := tc.m.label(); !strings.Contains(label, tc.want) {
+			t.Fatal(label)
 		}
 	}
 }

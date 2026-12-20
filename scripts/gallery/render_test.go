@@ -81,6 +81,7 @@ func render(t *testing.T, pane frame) []byte {
 	raw := pane.raw
 	raw = elapsed.ReplaceAllString(raw, "1s (↑")
 	raw = age.ReplaceAllString(raw, "3s ago")
+	raw = next.ReplaceAllString(raw, "next in 3m57s")
 	raw = working.ReplaceAllString(raw, "Working (1s)")
 
 	lines := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")

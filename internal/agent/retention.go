@@ -28,6 +28,7 @@ type CachePolicy struct {
 	Retention string         `yaml:"retention"`
 	Keepalive *bool          `yaml:"keepalive"`
 	After     time.Duration  `yaml:"after"`
+	MaxIdle   time.Duration  `yaml:"max_idle"`
 	WarnAfter *time.Duration `yaml:"warn_after"`
 }
 
@@ -42,6 +43,10 @@ func (p CachePolicy) Validate() error {
 
 	if p.After != 0 && (p.After < time.Minute || p.After >= 24*time.Hour) {
 		return errors.New("cache.after: expected 1m to less than 24h")
+	}
+
+	if p.MaxIdle < 0 || p.MaxIdle > 24*time.Hour {
+		return errors.New("cache.max_idle: expected a duration up to 24h")
 	}
 
 	if p.WarnAfter != nil && *p.WarnAfter < 0 {
@@ -76,27 +81,35 @@ func (p CachePolicy) DefaultDelay() time.Duration {
 
 const refreshOutput = 16
 
-// Estimate a single refresh against ONE future cold request. Assume the last
-// cached portion is reusable and charge for the latest answer and a small tail.
-// Require a 2x margin: the provider does not promise a hit or a next turn.
+// A single future cold request sets the budget for the entire idle period.
+// This state is not persisted: merely opening a chat must not start requests.
+type idleBudget struct {
+	ready   bool
+	first   CacheSample
+	spent   Usage
+	stopped string
+}
+
 func (a *Agent) CachePlan(now time.Time) (bool, string) {
 	p := a.policy
 	if !p.KeepaliveEnabled() {
 		return false, "off"
 	}
 
-	retention := a.Retention()
-	if retention == "" {
+	if a.Retention() == "" {
 		return false, "unsupported provider"
 	}
 
-	after := p.After
-	if after == 0 {
-		after = p.DefaultDelay()
+	if a.idle.stopped != "" {
+		return false, a.idle.stopped
 	}
 
-	if !a.canRefresh || len(a.pendingSkills) > 0 {
+	if !a.idle.ready {
 		return false, "waiting for a new turn"
+	}
+
+	if len(a.pendingSkills) > 0 {
+		return false, "pending skill changes"
 	}
 
 	s := a.session.Cache
@@ -104,31 +117,62 @@ func (a *Agent) CachePlan(now time.Time) (bool, string) {
 		return false, "no substantial cache hit"
 	}
 
-	idle := now.Sub(s.At)
-	if idle > after+time.Minute {
-		return false, "refresh window passed"
+	after := p.After
+	if after == 0 {
+		after = p.DefaultDelay()
 	}
-	// The extra request always increases total tokens, even on a hit.
-	input := s.Input + s.Output + 32
-	fresh := input - s.Read + refreshOutput
-	cost, benefit := float64(fresh), float64(s.Read)
 
-	estimate := fmt.Sprintf("~%d extra total · ~%d without cache read vs %d reusable", input+refreshOutput, fresh, s.Read)
+	limit := p.MaxIdle
+	if limit == 0 {
+		limit = min(24*time.Hour, max(30*time.Minute, after+time.Minute))
+	}
+
+	first := a.idle.first
+	if first.At.IsZero() {
+		first = s
+	}
+
+	deadline := first.At.Add(limit)
+
+	due := s.At.Add(after)
+	if !now.Before(deadline) || !due.Before(deadline) {
+		return false, "idle limit · " + limit.String()
+	}
+
+	// The first refresh includes the last assistant reply. Later ones repeat
+	// exactly the same input; refresh replies never join the transcript.
+	input := s.Input
+
+	spent := a.idle.spent
+	if spent.Requests == 0 {
+		input += s.Output + 32
+	}
+
+	fresh := input - s.Read + refreshOutput
+	reusable := min(first.Read, s.Read)
+	cost, benefit := float64(fresh), float64(reusable)
+	used := float64(spent.Input - spent.Cached + spent.Output)
+	estimate := fmt.Sprintf("~%d total · ~%d without cache read · %d spent / %d budget", input+refreshOutput, fresh, int(used), reusable/2)
 
 	if prices := a.model.Prices; prices != nil && prices.Cached != nil && *prices.Cached >= 0 && prices.Input > 0 && prices.Output > 0 {
 		cachedRate := *prices.Cached
 		cost = (float64(input-s.Read)*prices.Input + float64(s.Read)*cachedRate + refreshOutput*prices.Output) / 1e6
-		benefit = float64(s.Read) * (prices.Input - *prices.Cached) / 1e6
-		estimate += fmt.Sprintf(" · ~$%.6f vs $%.6f potential saving", cost, benefit)
+		benefit = float64(reusable) * (prices.Input - cachedRate) / 1e6
+		used = spent.Cost
+		estimate = fmt.Sprintf("~%d total · ~%d without cache read · ~$%.6f next · $%.6f spent / $%.6f budget", input+refreshOutput, fresh, cost, used, max(0, benefit/2))
 	} else if !a.provider.ChatGPT {
-		return false, "missing API prices · " + estimate
+		return false, "missing API prices"
 	}
 
-	if !(benefit > 2*cost) {
+	if !(benefit > 2*(used+cost)) {
 		return false, "not economical · " + estimate
 	}
 
-	return idle >= after, fmt.Sprintf("once after %s · %s", after, estimate)
+	if now.After(due.Add(time.Minute)) {
+		return false, "refresh window passed"
+	}
+
+	return !now.Before(due), fmt.Sprintf("next in %s · %s", max(0, due.Sub(now)).Round(time.Second), estimate)
 }
 
 // RefreshCache never appends to history, invokes tools or replaces last-turn usage.
@@ -137,22 +181,37 @@ func (a *Agent) RefreshCache(ctx context.Context) (Usage, error) {
 		return Usage{}, errors.New(reason)
 	}
 
-	a.canRefresh = false
+	if a.idle.first.At.IsZero() {
+		a.idle.first = a.session.Cache
+	}
 
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
 	reply, err := a.complete(ctx, a.context("Reply only OK."), cacheRefresh, a.remote.Definitions()...)
-	if !reply.measured && err != nil {
-		return Usage{}, err
+
+	var u Usage
+	if reply.measured || err == nil {
+		u = measure(reply, a.model.Prices)
+		a.usageMu.Lock()
+		a.observeCache(reply, &u)
+		a.session.Total.add(u)
+		a.session.Refreshes.add(u)
+		a.idle.spent.add(u)
+		a.usageMu.Unlock()
+		err = errors.Join(err, a.session.save())
 	}
 
-	u := measure(reply, a.model.Prices)
-	a.usageMu.Lock()
-	a.observeCache(reply, &u)
-	a.session.Total.add(u)
-	a.session.Refreshes.add(u)
-	a.usageMu.Unlock()
+	switch {
+	case errors.Is(err, context.Canceled):
+		a.idle.stopped = "cancelled"
+	case err != nil:
+		a.idle.stopped = "refresh failed"
+	case !u.Complete || !u.CacheKnown:
+		a.idle.stopped = "missing refresh counters"
+	case u.Cached == 0:
+		a.idle.stopped = "refresh missed"
+	}
 
-	return u, errors.Join(err, a.session.save())
+	return u, err
 }

@@ -27,6 +27,7 @@ const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
 	"model": "Model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
+	"welcome": "Welcome screen", "updates": "Automatic updates",
 }
 
 func settingDuration(d time.Duration) string {
@@ -86,6 +87,8 @@ func (c *chat) settingsMenu(query string) {
 		{"keepalive", keepLabel},
 		{"after", delayLabel},
 		{"environment", inherit},
+		{"welcome", onOff(c.cfg.welcomeEnabled())},
+		{"updates", onOff(c.cfg.updatesEnabled())},
 	}
 	name, q, sub := strings.Cut(query, " ")
 	current := ""
@@ -107,7 +110,7 @@ func (c *chat) settingsMenu(query string) {
 
 			items = []choice{{"auto", autoDelay + " idle · based on retention"}}
 			for _, d := range []string{"4m", "10m", "30m", "1h", "23h"} {
-				items = append(items, choice{d, "Idle before one refresh attempt"})
+				items = append(items, choice{d, "Delay between refresh attempts"})
 			}
 		case "environment":
 			current = inherit
@@ -157,6 +160,18 @@ func (c *chat) settings(arg string) tea.Cmd {
 		switch name {
 		case "model", "effort":
 			return c.executePicker("/" + name)
+		case "welcome":
+			c.cfg.UI.Welcome = new(!c.cfg.welcomeEnabled())
+			if *c.cfg.UI.Welcome && !c.cfg.welcomeEnabled() {
+				c.add("Disabled by TOKI_WELCOME=0")
+			}
+		case "updates":
+			c.cfg.Update.Automatic = new(!c.cfg.updatesEnabled())
+			if *c.cfg.Update.Automatic && !c.cfg.updatesEnabled() {
+				c.add("Disabled by TOKI_AUTO_UPDATE=0")
+			}
+
+			cmd = c.autoUpdate()
 		case "mouse":
 			cmd = c.toggleMouse()
 		case "bash":
