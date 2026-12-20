@@ -237,6 +237,11 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 	}
 
 	emit := func(event agent.ToolEvent) {
+		if event.SelectionError != nil {
+			fmt.Fprintln(log, terminal.SelectionWarning(event.SelectionError))
+			return
+		}
+
 		if event.Commentary != "" {
 			fmt.Fprintln(log, strings.Map(terminal.Clean, event.Commentary))
 			return

@@ -6,6 +6,7 @@ package terminal
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/danilrwx/toki/internal/agent"
 )
@@ -43,4 +44,8 @@ func RequestError(err error) error {
 	}
 
 	return fmt.Errorf("%w · %s", err, hint)
+}
+
+func SelectionWarning(err error) string {
+	return "! Chat saved, but could not update the active chat: " + strings.Map(Clean, err.Error())
 }

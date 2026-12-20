@@ -279,7 +279,7 @@ func TestRecoveryBetweenTools(t *testing.T) {
 	}
 
 	s.Messages = append(s.Messages, batch, message{Role: "tool", CallID: "0", Content: "exit 0\nok"})
-	if err := s.checkpoint("1"); err != nil {
+	if err := s.checkpoint("1", nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -980,4 +980,22 @@ func TestActivityRequiresLockAndDurableTurn(t *testing.T) {
 	}
 
 	check(a.session)
+}
+
+type failedSelection struct{ fileStore }
+
+func (failedSelection) activate(*Session, activity) error { return errors.New("selection failed") }
+
+func TestSelectionFailureKeepsCommittedAnswer(t *testing.T) {
+	a := persistedAgent(t, t.TempDir())
+	a.session.store = failedSelection{}
+
+	var events []ToolEvent
+
+	a.emit = func(e ToolEvent) { events = append(events, e) }
+
+	answer, err := a.Turn(t.Context(), "next")
+	if err != nil || answer != "answer" || len(events) != 1 || events[0].SelectionError == nil {
+		t.Fatal(answer, err, events)
+	}
 }
