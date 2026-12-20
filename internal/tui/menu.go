@@ -77,6 +77,7 @@ func (c *chat) visible() int {
 func (c *chat) setInput(text string) { c.editor.SetValue(text); c.suggest() }
 func (c *chat) suggest() {
 	c.menu = nil
+	c.effortAlias, c.effortValue = "", ""
 
 	c.selected = 0
 
@@ -256,6 +257,11 @@ func (c *chat) commandChoices(name, q, prefix string) {
 					return -1
 				}
 			case "/model":
+				if q == "" && prefix == "/model " {
+					if i := slices.Index(c.recentModels, value); i >= 0 {
+						return i - 1000
+					}
+				}
 				// Keep subscription suggestions ahead of separately billed API models.
 				m := c.cfg.Models[value]
 				if m.ChatGPT {

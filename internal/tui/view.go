@@ -109,6 +109,10 @@ func (c *chat) viewScreen() string {
 		return c.statsPanel.view(c.width, c.height)
 	}
 
+	if c.modelPanel() {
+		return c.modelView()
+	}
+
 	if c.settingsPanel() {
 		return c.settingsView()
 	}
@@ -146,15 +150,7 @@ func (c *chat) viewScreen() string {
 		for i, item := range c.menu[start : start+n] {
 			label := strings.Map(terminal.Clean, item.value)
 			if c.modelMenu() {
-				alias := strings.TrimPrefix(item.value, "/model ")
-				label = strings.TrimPrefix(label, "/model ")
-
-				if m, ok := c.cfg.Models[alias]; ok && c.sharesChat(m) {
-					label = shareModelAction + label
-					if u, err := url.Parse(m.URL); err == nil && u.Host != "" {
-						label += " (" + strings.Map(terminal.Clean, u.Host) + ")"
-					}
-				}
+				label = c.modelLabel(item)
 			}
 
 			if strings.HasPrefix(label, settingsPrefix) {
@@ -413,4 +409,18 @@ func (c *chat) hintRows() int {
 	}
 
 	return 0
+}
+
+func (c *chat) modelLabel(item choice) string {
+	alias := strings.TrimPrefix(item.value, "/model ")
+	label := singleLine(alias)
+
+	if m, ok := c.cfg.Models[alias]; ok && c.sharesChat(m) {
+		label = shareModelAction + label
+		if u, err := url.Parse(m.URL); err == nil && u.Host != "" {
+			label += " (" + strings.Map(terminal.Clean, u.Host) + ")"
+		}
+	}
+
+	return label
 }

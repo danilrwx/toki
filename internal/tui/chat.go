@@ -51,28 +51,30 @@ type entry struct {
 const inputPrompt = "┃ "
 
 type inputState struct {
-	panelNotice   string
-	confirmation  [32]byte
-	pastedShell   bool
-	draftDirty    bool
-	picker        string
-	editIndex     int
-	mention       string
-	files         []choice
-	fileDir       string
-	pastes        []string
-	images        []string
-	pasting       bool
-	pasteID       int
-	historyLoaded bool
-	editor        textarea.Model
-	history       []agent.Input
-	pos, selected int
-	draft         *agent.Input
-	historyDraft  agent.Input
-	menu          []choice
+	effortAlias, effortValue string
+	panelNotice              string
+	confirmation             [32]byte
+	pastedShell              bool
+	draftDirty               bool
+	picker                   string
+	editIndex                int
+	mention                  string
+	files                    []choice
+	fileDir                  string
+	pastes                   []string
+	images                   []string
+	pasting                  bool
+	pasteID                  int
+	historyLoaded            bool
+	editor                   textarea.Model
+	history                  []agent.Input
+	pos, selected            int
+	draft                    *agent.Input
+	historyDraft             agent.Input
+	menu                     []choice
 }
 type chat struct {
+	recentModels  []string
 	commandUsage  map[string]commandUse
 	lastActive    time.Time
 	recapShown    bool

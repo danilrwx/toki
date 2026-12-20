@@ -262,3 +262,27 @@ func TestStandardInputSetting(t *testing.T) {
 		t.Fatal(n)
 	}
 }
+
+func TestModelPanelEffort(t *testing.T) {
+	c := testChat(t)
+	c.setInput("/model other")
+	c.key(tea.KeyMsg{Type: tea.KeyRight})
+
+	if !strings.Contains(c.View(), "[low]") || c.agent.Effort() != "" {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if c.agent.Session().Alias != "main" {
+		t.Fatal(c.View())
+	}
+
+	c.setInput("/model other")
+	c.key(tea.KeyMsg{Type: tea.KeyRight})
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.agent.Effort() != "low" || c.agent.Session().Alias != "other" {
+		t.Fatal(c.View())
+	}
+}

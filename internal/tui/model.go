@@ -15,6 +15,8 @@
 package tui
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +24,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/config"
+	"github.com/danilrwx/toki/internal/terminal"
 )
 
 func (c *chat) currentEffort() string {
@@ -33,8 +37,9 @@ func (c *chat) currentEffort() string {
 	return value
 }
 
-func (c *chat) efforts() []string {
-	levels := c.cfg.Models[c.agent.Session().Alias].Efforts
+func (c *chat) efforts() []string { return effortLevels(c.cfg.Models[c.agent.Session().Alias]) }
+func effortLevels(m agent.Model) []string {
+	levels := m.Efforts
 	if levels == nil {
 		levels = []string{"low", "medium", "high"}
 	}
@@ -84,10 +89,19 @@ func (c *chat) selectModel(arg string) tea.Cmd {
 		}
 	}
 
+	effort := ""
+	if c.effortAlias == alias && slices.Contains(effortLevels(model), c.effortValue) {
+		effort = c.effortValue
+	}
+
 	c.restoreDraft()
 
 	if c.cancel != nil {
 		c.nextModel = &p
+		if effort != "" {
+			c.nextEffort = &effort
+		}
+
 		c.add("Next model · " + p.alias)
 
 		return nil
@@ -95,6 +109,16 @@ func (c *chat) selectModel(arg string) tea.Cmd {
 
 	if !c.applyModel(p) {
 		return nil
+	}
+
+	if effort != "" {
+		if effort == "default" {
+			effort = ""
+		}
+
+		if err := c.agent.SetEffort(effort); err != nil {
+			c.add("! " + err.Error())
+		}
 	}
 
 	return c.pollLimits(time.Now(), 5*time.Minute)
@@ -120,6 +144,9 @@ func (c *chat) applyModel(p modelChoice) bool {
 		c.codexLimits = agent.Limits{}
 	}
 
+	c.recentModels = slices.DeleteFunc(c.recentModels, func(id string) bool { return id == p.alias })
+	c.recentModels = append([]string{p.alias}, c.recentModels...)
+	c.recentModels = c.recentModels[:min(5, len(c.recentModels))]
 	c.cfg.ConfigureContext(c.agent)
 	c.add("Model · " + p.alias)
 
@@ -143,4 +170,79 @@ func (c *chat) markDefaultModel() {
 	}
 
 	c.add("Default model · " + name)
+}
+
+func (c *chat) modelPanel() bool {
+	return c.modelMenu() && c.height >= 10 && c.width >= 42 && len(c.images) == 0
+}
+
+func (c *chat) modelLevel(alias string) string {
+	if c.effortAlias == alias && c.effortValue != "" {
+		return c.effortValue
+	}
+
+	if alias == c.agent.Session().Alias {
+		return c.currentEffort()
+	}
+
+	if value := c.cfg.Models[alias].Reasoning; value != "" {
+		return value
+	}
+
+	return "default"
+}
+
+func (c *chat) cycleEffort(step int) {
+	alias := strings.TrimPrefix(c.menu[c.selected].value, "/model ")
+	levels := effortLevels(c.cfg.Models[alias])
+	i := max(0, slices.Index(levels, c.modelLevel(alias)))
+	c.effortAlias, c.effortValue = alias, levels[(i+step+len(levels))%len(levels)]
+}
+
+func (c *chat) modelView() string {
+	_, q, _ := strings.Cut(c.editor.Value(), " ")
+	details := []string{"", "", ""}
+
+	if len(c.menu) > 0 {
+		alias := strings.TrimPrefix(c.menu[c.selected].value, "/model ")
+		m := c.cfg.Models[alias]
+
+		details[0] = singleLine(m.ID)
+		if m.ChatGPT {
+			details[0] += " · Subscription"
+		} else if !m.NoAuth {
+			details[0] += " · API"
+		}
+
+		window := m.ContextWindow
+		if window == 0 {
+			window, _ = config.ReferenceWindow(m)
+		}
+
+		if window > 0 {
+			details[0] += " · Context " + terminal.TokenCount(window)
+		}
+
+		prices := m.Prices
+		if prices == nil {
+			prices = config.ReferencePrices(m)
+		}
+
+		if prices != nil && prices.Input > 0 && prices.Output > 0 {
+			details[1] = fmt.Sprintf("API rates per 1M · $%g input · $%g output", prices.Input, prices.Output)
+		}
+
+		levels := effortLevels(m)
+		if i := slices.Index(levels, c.modelLevel(alias)); i >= 0 {
+			levels[i] = "[" + levels[i] + "]"
+		}
+
+		details[2] = "Reasoning  " + singleLine(strings.Join(levels, "  "))
+	}
+
+	if c.panelNotice != "" {
+		details[1] = c.panelNotice
+	}
+
+	return c.choicePanel("Select model · this chat", q, "↑↓ Select · ←→ Reasoning · Enter Apply · Ctrl+D Default · Esc Cancel", details, func(item choice) string { return c.modelLabel(item) + "  " + item.detail })
 }

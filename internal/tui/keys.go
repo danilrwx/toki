@@ -108,6 +108,17 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		}
 	}
 
+	if c.modelPanel() && len(c.menu) > 0 && (key == "left" || key == "right") {
+		step := 1
+		if key == "left" {
+			step = -1
+		}
+
+		c.cycleEffort(step)
+
+		return nil
+	}
+
 	if key == "alt+pgup" || key == "alt+pgdown" {
 		c.jumpPrompt(key == "alt+pgdown")
 		return nil
