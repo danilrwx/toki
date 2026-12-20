@@ -17,6 +17,7 @@ package tui
 import (
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -80,6 +81,18 @@ func (c *chat) filesMenu(text string) {
 		i += size - 1
 	}
 
+	if start, path, ok := homeMention(text, i); ok {
+		c.mention = text[start:]
+		c.homeFiles(path)
+
+		return
+	}
+
+	if c.fileDir != "" {
+		c.fileDir = ""
+		c.files = nil
+	}
+
 	if !strings.HasPrefix(text[i:], "@") {
 		c.files = nil
 		return
@@ -130,6 +143,81 @@ func (c *chat) filesMenu(text string) {
 	c.menu = filter(c.files, c.mention[1:])
 }
 
+// Directory completion leaves the opening quote in the editor until a file
+// is selected, so spaces in a parent directory don't end the mention.
+func homeMention(text string, start int) (int, string, bool) {
+	if i := strings.LastIndex(text, `@"~/`); i >= 0 && tokenBoundary(text, i) {
+		if path, err := strconv.Unquote(text[i+1:] + `"`); err == nil {
+			return i, path, true
+		}
+	}
+
+	if strings.HasPrefix(text[start:], "@~/") {
+		return start, text[start+1:], true
+	}
+
+	if start >= 2 && text[start-2:start] == "@ " && tokenBoundary(text, start-2) && strings.HasPrefix(text[start:], "~/") {
+		return start - 2, text[start:], true
+	}
+
+	return 0, "", false
+}
+
+func tokenBoundary(text string, i int) bool {
+	r, _ := utf8.DecodeLastRuneInString(text[:i])
+	return i == 0 || unicode.IsSpace(r)
+}
+
+// Read one directory per navigation step, not the entire home tree.
+func (c *chat) homeFiles(path string) {
+	dir, q := filepath.Split(path[2:])
+	if c.cfg.Paths.Home == "" || !filepath.IsLocal("./"+dir) || !utf8.ValidString(dir) || strings.IndexFunc(dir, unicode.IsControl) >= 0 {
+		return
+	}
+
+	root := filepath.Join(c.cfg.Paths.Home, dir)
+	if c.fileDir != root {
+		c.files = nil
+		c.fileDir = ""
+
+		// Keep the trailing slash so a non-directory (including a FIFO) cannot be opened.
+		f, err := os.Open(root + "/")
+		if err != nil {
+			return
+		}
+
+		entries, _ := f.ReadDir(20000)
+		_ = f.Close()
+
+		for _, entry := range entries {
+			name := entry.Name()
+			if !utf8.ValidString(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+				continue
+			}
+
+			if entry.IsDir() {
+				name += "/"
+			} else if !entry.Type().IsRegular() && entry.Type()&fs.ModeSymlink == 0 {
+				continue
+			}
+
+			c.files = append(c.files, choice{value: name})
+		}
+
+		slices.SortFunc(c.files, func(a, b choice) int { return strings.Compare(a.value, b.value) })
+		c.fileDir = root
+	}
+
+	c.menu = filter(c.files, q)
+	for i := range c.menu {
+		c.menu[i].value = "~/" + dir + c.menu[i].value
+	}
+}
+
+func quoteMention(path string) bool {
+	return strings.IndexFunc(path, unicode.IsSpace) >= 0 || strings.ContainsAny(path, `"\`)
+}
+
 func (c *chat) completeFile() {
 	path := c.menu[c.selected].value
 	if strings.HasPrefix(c.mention, "@@") {
@@ -144,7 +232,25 @@ func (c *chat) completeFile() {
 		return
 	}
 
-	if strings.ContainsAny(path, " \"\\") {
+	if c.fileDir != "" && strings.HasPrefix(path, "~/") {
+		if !strings.HasSuffix(path, "/") {
+			if info, err := os.Stat(filepath.Join(c.cfg.Paths.Home, path[2:])); err == nil && info.IsDir() {
+				path += "/"
+			}
+		}
+
+		if strings.HasSuffix(path, "/") {
+			if quoteMention(path) {
+				path = strings.TrimSuffix(strconv.Quote(path), `"`)
+			}
+
+			c.setInput(strings.TrimSuffix(c.editor.Value(), c.mention) + "@" + path)
+
+			return
+		}
+	}
+
+	if quoteMention(path) {
 		path = strconv.Quote(path)
 	}
 

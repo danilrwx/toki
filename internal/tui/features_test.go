@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -721,5 +722,52 @@ func TestReasoningCommandAlias(t *testing.T) {
 
 	if got := c.menu[c.selected].value; got != "/reasoning low" {
 		t.Fatal("picker did not select the current effort:", got)
+	}
+}
+
+func TestHomeMention(t *testing.T) {
+	home := t.TempDir()
+	t.Chdir(t.TempDir())
+
+	dir := filepath.Join(home, "my docs")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "тест.md"), []byte("not attached"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile("local.go", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, prefix := range []string{"@~/", "@ ~/"} {
+		c := testChat(t)
+		c.cfg.Paths.Home = home
+		c.setInput("Read @local")
+		c.setInput("Read " + prefix + "my")
+
+		if len(c.menu) != 1 || c.menu[0].value != "~/my docs/" {
+			t.Fatal(c.menu)
+		}
+
+		c.key(tea.KeyMsg{Type: tea.KeyTab})
+
+		if len(c.menu) != 1 || c.menu[0].value != "~/my docs/тест.md" {
+			t.Fatal(c.editor.Value(), c.menu)
+		}
+
+		c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+		if c.editor.Value() != `Read @"~/my docs/тест.md" ` || c.cancel != nil {
+			t.Fatal(c.editor.Value())
+		}
+
+		c.setInput("Read @local")
+
+		if len(c.menu) != 1 || c.menu[0].value != "local.go" {
+			t.Fatal(c.menu)
+		}
 	}
 }
