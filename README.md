@@ -4,7 +4,7 @@ SPDX-License-Identifier: Apache-2.0
 -->
 
 <h1 align="center">Toki</h1>
-<p align="center"><img src="docs/mascot.svg" width="72" alt="Toki the ibis"></p>
+<p align="center"><img src="docs/mascot.svg" width="152" alt="Toki the ibis"></p>
 
 <p align="center"><strong>A coding agent that respects your tokens.</strong></p>
 <p align="center">Run <code>tk</code> in your repo. Give it a failing test, a bug report, or a screenshot.<br>Use your ChatGPT subscription, an API key, or a local model.</p>
