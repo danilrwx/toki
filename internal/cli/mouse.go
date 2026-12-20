@@ -18,7 +18,6 @@ import (
 	"io"
 	"strings"
 
-	"github.com/atotto/clipboard"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -73,7 +72,8 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 
 	write := c.copyText
 	if write == nil {
-		write = clipboard.WriteAll
+		ctx := c.ctx
+		write = func(text string) error { return writeClipboard(ctx, text) }
 	}
 
 	return func() tea.Msg {
@@ -130,7 +130,10 @@ func (s *selection) render() (string, string) {
 }
 
 func (c *chat) mouse(m tea.MouseMsg) tea.Cmd {
-	if c.view.MouseWheelEnabled && m.Button == tea.MouseButtonLeft {
+	// Legacy X10 releases do not identify a button. Only accept one if
+	// Toki already owns a selection started with the left button.
+	legacyRelease := c.drag != nil && m.Action == tea.MouseActionRelease && m.Button == tea.MouseButtonNone
+	if c.view.MouseWheelEnabled && (m.Button == tea.MouseButtonLeft || legacyRelease) {
 		return c.selectText(m)
 	}
 

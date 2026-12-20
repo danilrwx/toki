@@ -27,6 +27,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -113,6 +114,12 @@ func readClipboard(parent context.Context) clipboardResult {
 		{"powershell.exe", "Get-Clipboard"},
 	}
 
+	if x11Clipboard() {
+		images[0], images[1] = images[1], images[0]
+		images[2], images[3] = images[3], images[2]
+		texts[0], texts[1], texts[2] = texts[1], texts[2], texts[0]
+	}
+
 	if runtime.GOOS == "darwin" {
 		const script = `ObjC.import('AppKit');
  const p = $.NSPasteboard.generalPasteboard;
@@ -156,16 +163,57 @@ func readClipboard(parent context.Context) clipboardResult {
 	return clipboardResult{err: errors.New("no text or screenshot available")}
 }
 
-func clipboardBytes(ctx context.Context, args []string) ([]byte, error) {
+func clipboardCommand(ctx context.Context, args []string) *exec.Cmd {
+	cmdEnv := []string{}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 
 	for _, k := range []string{"PATH", "HOME", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY", "TMPDIR"} {
 		if v, ok := os.LookupEnv(k); ok {
-			cmd.Env = append(cmd.Env, k+"="+v)
+			cmdEnv = append(cmdEnv, k+"="+v)
 		}
 	}
+
+	cmd.Env = cmdEnv
+
+	return cmd
+}
+
+func x11Clipboard() bool { return os.Getenv("DISPLAY") != "" && os.Getenv("WAYLAND_DISPLAY") == "" }
+
+// Probe wl-copy even without WAYLAND_DISPLAY: Box may provide a wrapper.
+func writeClipboard(parent context.Context, text string) error {
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+	defer cancel()
+
+	writers := [][]string{{"wl-copy", "--type", "text/plain;charset=utf-8"}, {"xclip", "-selection", "clipboard", "-in"}, {"xsel", "--clipboard", "--input"}, {"termux-clipboard-set"}, {"clip.exe"}}
+	if x11Clipboard() {
+		writers[0], writers[1], writers[2] = writers[1], writers[2], writers[0]
+	}
+
+	if runtime.GOOS == "darwin" {
+		writers = [][]string{{"pbcopy"}}
+	}
+
+	for _, args := range writers {
+		cmd := clipboardCommand(ctx, args)
+
+		cmd.Stdin = strings.NewReader(text)
+		if err := cmd.Run(); err == nil {
+			return nil
+		}
+
+		if ctx.Err() != nil {
+			break
+		}
+	}
+
+	return errors.New("no working clipboard writer")
+}
+
+func clipboardBytes(ctx context.Context, args []string) ([]byte, error) {
+	cmd := clipboardCommand(ctx, args)
 
 	out, err := cmd.StdoutPipe()
 	if err != nil {

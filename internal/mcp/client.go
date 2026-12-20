@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/danilrwx/toki/internal/auth"
+	"github.com/danilrwx/toki/internal/proxyenv"
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -69,7 +70,7 @@ func (s Server) connect(ctx context.Context, name string, login sdkauth.OAuthHan
 	if s.Command != "" {
 		cmd := exec.Command(s.Command, s.Args...)
 
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LANG=C.UTF-8"}
+		cmd.Env = proxyenv.Append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LANG=C.UTF-8"})
 		for k, v := range s.Env {
 			value, err := expand(v)
 			if err != nil {

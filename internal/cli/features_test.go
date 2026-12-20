@@ -15,6 +15,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -371,5 +372,55 @@ func TestClickKeepsFrame(t *testing.T) {
 		if c.View() != before {
 			t.Fatalf("frame changed on %v", action)
 		}
+	}
+}
+
+func TestCopyOnMouseRelease(t *testing.T) {
+	for _, button := range []tea.MouseButton{tea.MouseButtonLeft, tea.MouseButtonNone} {
+		c := testChat(t)
+		c.view.MouseWheelEnabled = true
+
+		var copied string
+
+		c.copyText = func(text string) error { copied = text; return nil }
+
+		_, cmd := c.Update(tea.MouseMsg{Button: tea.MouseButtonNone, Action: tea.MouseActionRelease, X: 3})
+		if cmd != nil || c.drag != nil {
+			t.Fatal("release without press selected text")
+		}
+
+		c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+		c.drag.screen = "abc\ndef"
+
+		_, cmd = c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionMotion, X: 1, Y: 1})
+		if cmd != nil || copied != "" {
+			t.Fatal("copied before release")
+		}
+
+		_, cmd = c.Update(tea.MouseMsg{Button: button, Action: tea.MouseActionRelease, X: 1, Y: 1})
+		if cmd == nil || c.drag != nil {
+			t.Fatal(button, "selection did not finish")
+		}
+
+		if msg := cmd(); msg != nil || copied != "abc\nde" {
+			t.Fatalf("button %v: got %q (%v)", button, copied, msg)
+		}
+	}
+}
+
+func TestCopyFallsBackToOSC52(t *testing.T) {
+	c := testChat(t)
+	c.view.MouseWheelEnabled = true
+
+	var terminal bytes.Buffer
+
+	c.terminal = &terminal
+	c.copyText = func(string) error { return os.ErrNotExist }
+	c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	c.drag.screen = "abc"
+
+	_, cmd := c.Update(tea.MouseMsg{Button: tea.MouseButtonNone, Action: tea.MouseActionRelease, X: 2})
+	if cmd == nil || cmd() != nil || terminal.String() != ansi.SetSystemClipboard("abc") {
+		t.Fatal("missing clipboard fallback")
 	}
 }

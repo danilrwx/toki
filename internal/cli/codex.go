@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/proxyenv"
 )
 
 func (paths appPaths) codexLimits(parent context.Context) (agent.Limits, error) {
@@ -49,9 +50,11 @@ func (paths appPaths) codexLimits(parent context.Context) (agent.Limits, error) 
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.Dir = home
-	cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}
+	cmd.Env = proxyenv.Append([]string{"HOME=" + home, "PATH=" + os.Getenv("PATH")})
 
-	for _, name := range []string{"CODEX_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE"} {
+	for _, name := range []string{
+		"CODEX_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "SSL_CERT_FILE",
+	} {
 		if v, ok := os.LookupEnv(name); ok {
 			cmd.Env = append(cmd.Env, name+"="+v)
 		}

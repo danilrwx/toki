@@ -25,6 +25,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -41,6 +42,7 @@ func TestClipboardImage(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "not-for-clipboard")
 	t.Setenv("DISPLAY", "")
 	t.Setenv("WAYLAND_DISPLAY", "")
+	t.Setenv("DISPLAY", "")
 
 	var data bytes.Buffer
 	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 3, 2))); err != nil {
@@ -361,4 +363,90 @@ func TestPendingImageRecovery(t *testing.T) {
 	if strings.Join(c.images, ",") != "first,second,draft" || c.editor.Value() != "one\ntwo" {
 		t.Fatal("pending attachments not restored")
 	}
+}
+
+func TestWriteClipboardBridge(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("WAYLAND_DISPLAY", "")
+	t.Setenv("FIXTURE_SECRET", "private")
+
+	for _, name := range []string{"wl-copy", "pbcopy"} {
+		script := `#!/bin/sh
+[ -z "$FIXTURE_SECRET" ] || exit 1
+/bin/cat > "$HOME/clipboard"
+`
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const text = "one\nдва"
+	if err := writeClipboard(t.Context(), text); err != nil {
+		t.Fatal(err)
+	}
+
+	if data, err := os.ReadFile(filepath.Join(dir, "clipboard")); err != nil || string(data) != text {
+		t.Fatal("bridge did not receive selection", err)
+	}
+}
+
+func TestXorgClipboard(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS uses its native pasteboard")
+	}
+
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("DISPLAY", ":42")
+	t.Setenv("XAUTHORITY", dir+"/xauth")
+	t.Setenv("WAYLAND_DISPLAY", "")
+
+	scripts := map[string]string{
+		"wl-copy":  "#!/bin/sh\nexit 0\n", // Would swallow the selection if tried first.
+		"wl-paste": "#!/bin/sh\ncase \"$*\" in *image/*) exit 1 ;; esac\nprintf wrong\n",
+		"xclip": `#!/bin/sh
+[ "$DISPLAY" = :42 ] && [ "$XAUTHORITY" = "$HOME/xauth" ] || exit 1
+case "$*" in
+ *image/*) exit 1 ;;
+ *-in*) /bin/cat > "$HOME/clipboard" ;;
+ *-out*) /bin/cat "$HOME/clipboard" ;;
+ *) exit 1 ;;
+esac
+`,
+		"xsel": `#!/bin/sh
+[ "$DISPLAY" = :42 ] && [ "$XAUTHORITY" = "$HOME/xauth" ] || exit 1
+case "$*" in
+ *--input*) /bin/cat > "$HOME/clipboard" ;;
+ *--output*) /bin/cat "$HOME/clipboard" ;;
+ *) exit 1 ;;
+esac
+`,
+	}
+	for name, script := range scripts {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	check := func(text string) {
+		t.Helper()
+
+		if err := writeClipboard(t.Context(), text); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := readClipboard(t.Context()); got.err != nil || got.text != text {
+			t.Fatal("wrong Xorg clipboard text", got.err)
+		}
+	}
+	check("Xorg xclip")
+
+	if err := os.Remove(filepath.Join(dir, "xclip")); err != nil {
+		t.Fatal(err)
+	}
+
+	check("Xorg xsel")
 }

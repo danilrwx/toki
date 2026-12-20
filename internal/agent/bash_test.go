@@ -76,3 +76,25 @@ func TestBashEnvIsolation(t *testing.T) {
 		t.Fatal("wrong Bash environment", err)
 	}
 }
+
+func TestBashProxyEnv(t *testing.T) {
+	parent := []string{"http_proxy=http://proxy.invalid:3128", "HTTPS_PROXY=http://proxy.invalid:3128/", "all_proxy=socks5://127.0.0.1:8123", "no_proxy=localhost,127.0.0.1", "https_proxy=http://user:fixture@proxy.invalid:3128", "HTTP_PROXY=http://proxy.invalid?token=fixture", "OPENAI_API_KEY=fixture"}
+	for _, tc := range []struct {
+		policy BashEnv
+		want   []string
+	}{
+		{BashEnv{}, parent[:6]},
+		{BashEnv{Inherit: "none"}, parent[:6]},
+		{BashEnv{Deny: []string{"*_proxy", "*_PROXY"}}, nil},
+		{BashEnv{Inherit: "none", Deny: []string{"http_proxy", "all_proxy", "HTTPS_PROXY", "HTTP_PROXY"}}, parent[3:5]},
+	} {
+		want := append([]string{"LANG=C.UTF-8"}, tc.want...)
+		if tc.policy.Inherit == "none" {
+			want = tc.want
+		}
+
+		if got := tc.policy.build(parent, ""); !slices.Equal(got, want) {
+			t.Fatal("wrong proxy inheritance")
+		}
+	}
+}
