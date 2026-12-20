@@ -68,6 +68,7 @@ func (u *Usage) add(v Usage) {
 
 // Stats is a small read-only snapshot, independent of the journal representation.
 type Stats struct {
+	LastAlert                       *CacheAlert
 	Request, Turn, Total, Refreshes Usage
 	Cache                           CacheSample
 	LastHit                         time.Time
@@ -80,7 +81,17 @@ func (a *Agent) Stats() Stats {
 
 	s := a.session
 
-	return Stats{Request: a.lastRequest, Turn: a.usage, Total: s.Total, Refreshes: s.Refreshes, Cache: s.Cache, LastHit: s.LastHit, Prefix: a.report}
+	return Stats{LastAlert: s.LastAlert, Request: a.lastRequest, Turn: a.usage, Total: s.Total, Refreshes: s.Refreshes, Cache: s.Cache, LastHit: s.LastHit, Prefix: a.report}
 }
 
 func (a *Agent) Effort() string { return a.model.Reasoning }
+
+// SumUsage preserves unknown usage and pricing when any member lacks counters.
+func SumUsage(values []Usage) Usage {
+	var total Usage
+	for _, v := range values {
+		total.add(v)
+	}
+
+	return total
+}

@@ -83,6 +83,7 @@ const (
 
 // A rejected completion may still carry billable counters, never executable calls.
 type completion struct {
+	refresh bool
 	message
 	cached           *int
 	promptTokens     int // Local usage metadata, never sent back to the provider.
@@ -166,7 +167,9 @@ func (a *Agent) complete(ctx context.Context, history []message, mode requestMod
 	req := modelRequest{model: a.model, history: history, mode: mode, tools: defs, retention: a.Retention(), cacheKey: a.session.cacheKey, prefix: a.prefix}
 
 	reply, err := a.backend.Complete(ctx, req)
-	if reply.report.Known {
+
+	reply.refresh = mode == cacheRefresh
+	if reply.report.Known && (reply.reported() || err == nil) {
 		a.usageMu.Lock()
 		a.prefix = reply.prefix
 		a.report = reply.report
@@ -281,10 +284,9 @@ func (h *httpModel) Complete(ctx context.Context, input modelRequest) (out compl
 	}
 
 	body := input.body(m)
-	if mode != cacheRefresh {
-		prefix, report := trace(input.prefix, body, history)
-		defer func() { out.prefix = prefix; out.report = report }()
-	}
+
+	prefix, report := trace(input.prefix, body, history)
+	defer func() { out.prefix = prefix; out.report = report }()
 
 	data, err := json.Marshal(body)
 	if err != nil {
@@ -327,10 +329,15 @@ func (h *httpModel) Complete(ctx context.Context, input modelRequest) (out compl
 }
 
 func rejectedHTTP(res *http.Response, body map[string]any) (completion, error) {
+	result, err := httpFailure(res, body)
+	return result, diagnosticError{err}
+}
+
+func httpFailure(res *http.Response, body map[string]any) (completion, error) {
 	// Read only a bounded error envelope. Never return the body or execute calls.
 	var (
 		failure struct {
-			Error struct{ Param, Message string }
+			Error providerFailure
 			Usage struct {
 				Input      *int `json:"input_tokens"`
 				Output     *int `json:"output_tokens"`
@@ -367,6 +374,14 @@ func rejectedHTTP(res *http.Response, body map[string]any) (completion, error) {
 
 				return result, fmt.Errorf("provider HTTP 400 (%s): set cache.keepalive to false", field)
 			}
+		}
+
+		if err := failure.Error.diagnostic(); err != nil {
+			if errors.Is(err, errContextFull) && res.StatusCode != 400 && res.StatusCode != 413 && res.StatusCode != 422 {
+				return result, fmt.Errorf("provider HTTP %d", res.StatusCode)
+			}
+
+			return result, fmt.Errorf("provider HTTP %d · %w", res.StatusCode, err)
 		}
 	}
 

@@ -17,6 +17,7 @@ package agent
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -134,6 +135,32 @@ func TestResponses(t *testing.T) {
 	for _, raw := range []string{`data: {"type":"response.failed"}`, `data: {"type":"response.function_call_arguments.done"}`, `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"function_call"}]}}`} {
 		if _, err := new(Limits).parseResponses(strings.NewReader(raw), false); err == nil {
 			t.Fatal("incomplete or unexpected call")
+		}
+	}
+}
+
+func TestResponseDiagnostics(t *testing.T) {
+	for _, tc := range []struct{ wire, want string }{
+		{`{"type":"error","code":"context_length_exceeded","message":"private-fixture"}`, "context_length_exceeded"},
+		{`{"type":"error","error":{"code":"rate_limit_exceeded","message":"private-fixture"}}`, "rate_limit_exceeded"},
+		{`{"type":"response.failed","response":{"error":{"code":"invalid_encrypted_content"}}}`, "invalid_encrypted_content"},
+		{`{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}`, "max_output_tokens"},
+		{`{"type":"error","code":"private-fixture"}`, "no recognized error code"},
+	} {
+		_, err := new(Limits).parseResponses(strings.NewReader("data: "+tc.wire), true)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private-fixture") {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestOverflowHTTP(t *testing.T) {
+	for _, status := range []int{400, 429, 500} {
+		body := `{"error":{"code":"context_length_exceeded","message":"private-fixture"},"usage":{"prompt_tokens":42,"completion_tokens":0}}`
+
+		reply, err := rejectedHTTP(&http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil)
+		if !reply.measured || reply.promptTokens != 42 || strings.Contains(err.Error(), "private-fixture") || errors.Is(err, errContextFull) != (status == 400) {
+			t.Fatal(status, err)
 		}
 	}
 }

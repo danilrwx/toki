@@ -202,13 +202,42 @@ func (a *Agent) record(reply completion) {
 
 // Retain only digests of the previous wire prefix, never request bodies.
 type prefixState struct {
+	names                                    []string
 	model, tools, instructions, key, history [32]byte
 	size                                     int
 }
 
 func digest(v any) [32]byte { data, _ := json.Marshal(v); return sha256.Sum256(data) }
 
-type PrefixReport struct{ Known, First, Model, Tools, Instructions, Key, AppendOnly bool }
+type PrefixReport struct {
+	Known, First, Model, Tools, Instructions, Key, AppendOnly bool
+	Added, Removed                                            []string `json:",omitempty"`
+}
+
+// Only names of advertised functions enter diagnostics, not their schemas or arguments.
+func toolNames(defs any) []string {
+	items, _ := defs.([]any)
+
+	var names []string
+
+	for _, item := range items {
+		if _, ok := item.(json.RawMessage); ok {
+			names = append(names, "bash")
+			continue
+		}
+
+		fn, _ := item.(map[string]any)
+		if nested, ok := fn["function"].(map[string]any); ok {
+			fn = nested
+		}
+
+		if name, ok := fn["name"].(string); ok {
+			names = append(names, name)
+		}
+	}
+
+	return names
+}
 
 func trace(prev prefixState, body map[string]any, history []message) (prefixState, PrefixReport) {
 	field := "messages"
@@ -234,7 +263,28 @@ func trace(prev prefixState, body map[string]any, history []message) (prefixStat
 
 	next := prefixState{model: digest([]any{body["model"], body["reasoning"], body["reasoning_effort"]}), tools: digest(body["tools"]), instructions: digest(instructions), key: digest(body["prompt_cache_key"]), history: sha256.Sum256(data), size: len(data)}
 
-	return next, PrefixReport{Known: true, First: prev.size == 0, Model: prev.model == next.model, Tools: prev.tools == next.tools, Instructions: prev.instructions == next.instructions, Key: prev.key == next.key, AppendOnly: len(data) >= prev.size && sha256.Sum256(data[:prev.size]) == prev.history}
+	next.names = toolNames(body["tools"])
+
+	report := PrefixReport{
+		Known: true, First: prev.size == 0, Model: prev.model == next.model, Tools: prev.tools == next.tools,
+		Instructions: prev.instructions == next.instructions, Key: prev.key == next.key,
+		AppendOnly: len(data) >= prev.size && sha256.Sum256(data[:prev.size]) == prev.history,
+	}
+	if !report.First && !report.Tools {
+		for _, name := range next.names {
+			if !slices.Contains(prev.names, name) {
+				report.Added = append(report.Added, name)
+			}
+		}
+
+		for _, name := range prev.names {
+			if !slices.Contains(next.names, name) {
+				report.Removed = append(report.Removed, name)
+			}
+		}
+	}
+
+	return next, report
 }
 
 // ContextStats measures projected history, not tokenizer output. Image URLs
@@ -249,7 +299,7 @@ type ContextStats struct {
 
 // ContextStats is only requested by the idle UI. Never expose message text.
 func (a *Agent) ContextStats() ContextStats {
-	stats := ContextStats{Budget: a.contextPolicy.Budget, Paused: a.session.ContextPaused}
+	stats := ContextStats{Budget: int(a.contextPolicy.Budget), Paused: a.session.ContextPaused}
 
 	archived := make(map[int]bool)
 	for _, e := range a.session.Archived {

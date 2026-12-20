@@ -74,7 +74,7 @@ func (c *chat) continueWork(ok bool) tea.Cmd {
 	c.queue = c.queue[1:]
 	c.history = append(c.history, next)
 	c.pos = len(c.history)
-	c.message(inputPrompt, imageLabel(len(next.Images))+previewPrompt(next.Text))
+	c.message(inputPrompt, attachmentLine(len(next.Images))+previewPrompt(next.Text))
 
 	return c.runTurn(next)
 }
@@ -106,7 +106,7 @@ func (c *chat) queueHeight() int {
 
 func (c *chat) showDelivered() {
 	for n := c.steer.Len(); len(c.pending) > n; {
-		c.message(inputPrompt, imageLabel(len(c.pending[0].Images))+previewPrompt(c.pending[0].Text))
+		c.message(inputPrompt, attachmentLine(len(c.pending[0].Images))+previewPrompt(c.pending[0].Text))
 		c.pending[0] = agent.Input{}
 		c.pending = c.pending[1:]
 	}

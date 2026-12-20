@@ -133,6 +133,15 @@ func (c *chat) modelMenu() bool {
 func (c *chat) menuStart(n int) int { return min(max(0, c.selected-n/2), len(c.menu)-n) }
 
 func (c *chat) View() string {
+	screen := c.viewScreen()
+	if c.cfg.noColor {
+		return ansi.Strip(screen)
+	}
+
+	return screen
+}
+
+func (c *chat) viewScreen() string {
 	if c.drag != nil {
 		screen, _ := c.drag.render()
 		return screen
@@ -220,50 +229,22 @@ func (c *chat) View() string {
 		}
 	}
 
-	spacer := ""
-
-	if c.cancel != nil {
-		working := "• Working (" + time.Since(c.started).Truncate(time.Second).String() + ")" + tokenStats(c.live.Request)
-
-		switch c.operation {
-		case refreshingCache:
-			working = "• Cache refresh · Esc cancel"
-		case generatingBrief:
-			working = "• Handoff · Esc cancel"
-		}
-
-		label := dim.Render(ansi.Truncate(working, c.width, "…"))
-		switch c.activityRows() {
-		case 0:
-			spacer = label
-		case 1:
-			rows = append(rows, label)
-		default:
-			rows = append(rows, label, "")
-		}
-	} else if c.modelMenu() && len(c.menu) > 0 {
-		spacer = dim.Render(ansi.Truncate("↑↓ select · Enter or click to switch · Esc cancel", c.width, "…"))
-	} else if strings.HasPrefix(c.editor.Value(), settingsPrefix) {
-		spacer = dim.Render(ansi.Truncate("Settings · ↑↓ select · Enter apply · Esc back · no YAML writes", c.width, "…"))
-	} else if c.picker != "" {
-		spacer = dim.Render(ansi.Truncate(c.picker+" · ↑↓ select · Enter edit · Esc cancel", c.width, "…"))
-	} else if c.editIndex != 0 {
-		spacer = dim.Render(ansi.Truncate("Edit · Enter branches here · Esc cancel", c.width, "…"))
-	} else if strings.HasPrefix(c.editor.Value(), "/queue ") {
-		spacer = dim.Render(ansi.Truncate("Queue · send after active turn", c.width, "…"))
-	} else if strings.HasPrefix(c.editor.Value(), "/handoff ") {
-		spacer = dim.Render(ansi.Truncate("Goal · Enter generates a draft (1 request)", c.width, "…"))
-	} else if (strings.HasPrefix(c.editor.Value(), "/") || c.mention != "") && len(c.menu) == 0 {
-		spacer = dim.Render("No matches")
+	if c.activityRows() > 0 {
+		rows = append(rows, c.activityLabel())
 	}
 
-	if c.pasting {
-		spacer = dim.Render("Pasting…")
-	} else if len(c.images) > 0 {
-		spacer = dim.Render(ansi.Truncate(imageLabel(len(c.images))+"· Esc removes last", c.width, "…"))
+	hint := c.editorHint()
+	if len(c.images) > 0 && hint != "" {
+		rows = append(rows, hint)
+		hint = ""
 	}
 
-	rows = append(rows, c.editor.View(), spacer, dim.Render(ansi.Truncate(c.status(), c.width, "…")))
+	rows = append(rows, c.editor.View())
+	if hint != "" {
+		rows = append(rows, hint)
+	}
+
+	rows = append(rows, dim.Render(ansi.Truncate(c.status(), c.width, "…")))
 
 	screen := strings.Join(rows, "\n")
 
@@ -326,4 +307,57 @@ func usageFooter(stats agent.Stats) string {
 	}
 
 	return label + tokenSummary(u)
+}
+
+func (c *chat) activityLabel() string {
+	working := "• Working (" + time.Since(c.started).Truncate(time.Second).String() + ")" + tokenStats(c.live.Request)
+
+	switch c.operation {
+	case refreshingCache:
+		working = "• Cache refresh · Esc cancel"
+	case generatingBrief:
+		working = "• Handoff · Esc cancel"
+	}
+
+	return dim.Render(ansi.Truncate(working, c.width, "…"))
+}
+
+func (c *chat) editorHint() string {
+	spacer := ""
+
+	if c.cancel != nil {
+		if c.activityRows() == 0 {
+			return c.activityLabel()
+		}
+	} else if c.modelMenu() && len(c.menu) > 0 {
+		spacer = dim.Render(ansi.Truncate("↑↓ select · Enter or click to switch · Esc cancel", c.width, "…"))
+	} else if strings.HasPrefix(c.editor.Value(), settingsPrefix) {
+		spacer = dim.Render(ansi.Truncate("Settings · ↑↓ select · Enter apply · Esc back · no YAML writes", c.width, "…"))
+	} else if c.picker != "" {
+		spacer = dim.Render(ansi.Truncate(c.picker+" · ↑↓ select · Enter edit · Esc cancel", c.width, "…"))
+	} else if c.editIndex != 0 {
+		spacer = dim.Render(ansi.Truncate("Edit · Enter branches here · Esc cancel", c.width, "…"))
+	} else if strings.HasPrefix(c.editor.Value(), "/queue ") {
+		spacer = dim.Render(ansi.Truncate("Queue · send after active turn", c.width, "…"))
+	} else if strings.HasPrefix(c.editor.Value(), "/handoff ") {
+		spacer = dim.Render(ansi.Truncate("Goal · Enter generates a draft (1 request)", c.width, "…"))
+	} else if (strings.HasPrefix(c.editor.Value(), "/") || c.mention != "") && len(c.menu) == 0 {
+		spacer = dim.Render("No matches")
+	}
+
+	if c.pasting {
+		spacer = dim.Render("Pasting…")
+	} else if len(c.images) > 0 {
+		spacer = dim.Render(ansi.Truncate("  "+strings.TrimSpace(imageLabel(len(c.images))), c.width, "…"))
+	}
+
+	return spacer
+}
+
+func (c *chat) hintRows() int {
+	if c.editorHint() != "" {
+		return 1
+	}
+
+	return 0
 }

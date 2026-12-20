@@ -16,7 +16,9 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,7 +137,7 @@ func TestMinimalPrompt(t *testing.T) {
 	c := testChat(t)
 
 	rows := strings.Split(ansi.Strip(c.View()), "\n")
-	if got := strings.TrimSpace(rows[0]); got != "┃" || strings.TrimSpace(rows[2]) != "model-primary · default · ctx —" {
+	if got := strings.TrimSpace(rows[0]); got != "┃" || strings.TrimSpace(rows[1]) != "model-primary · default · ctx —" {
 		t.Fatalf("idle screen: %q", got)
 	}
 }
@@ -677,5 +679,87 @@ func TestUsageFooterFirstRequestAndLegacy(t *testing.T) {
 	c.live.Turn = agent.Usage{Requests: 1, Input: 2000, Cached: 1500, Output: 15, Complete: true, CacheKnown: true}
 	if !strings.Contains(ansi.Strip(c.View()), "Σ ↑500/2K ↓15") {
 		t.Fatal(c.View())
+	}
+}
+
+func TestFooterUsesLastRowWithAndWithoutImage(t *testing.T) {
+	c := testChat(t)
+	c.message("", strings.Repeat("older\n", 60))
+	c.setInput("caption")
+	c.Update(clipboardResult{image: "fixture"})
+
+	rows := strings.Split(ansi.Strip(c.View()), "\n")
+	if len(rows) != c.height || strings.TrimSpace(rows[c.height-3]) != "[Image]" || !strings.Contains(rows[c.height-2], "┃ caption") || !strings.Contains(rows[c.height-1], "ctx") {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
+	rows = strings.Split(ansi.Strip(c.View()), "\n")
+	if !strings.Contains(rows[c.height-1], "ctx") || !strings.Contains(rows[c.height-2], "┃ caption") || strings.Contains(c.View(), "[Image]") {
+		t.Fatal(c.View())
+	}
+
+	_ = c.send("next")
+	defer c.finish()
+
+	c.Update(clipboardResult{image: "fixture"})
+
+	for _, height := range []int{20, 9, 6, 5} {
+		c.Update(tea.WindowSizeMsg{Width: 70, Height: height})
+
+		if got := lipgloss.Height(c.View()); got != height {
+			t.Fatal(height, got, c.View())
+		}
+	}
+}
+
+func TestRestoredTurnFailure(t *testing.T) {
+	c := testChat(t)
+	if err := json.Unmarshal([]byte(`{"messages":[{"role":"system"},{"role":"user","content":"task"},{"role":"assistant","content":"[Turn interrupted. Check prior actions before continuing.]"}],"local_failures":[{"after":3,"text":"OpenAI Responses: server_error","ran_tool":true,"interrupted":true}]}`), c.agent.Session()); err != nil {
+		t.Fatal(err)
+	}
+
+	c.showHistory()
+
+	view := ansi.Strip(c.View())
+	if !strings.Contains(view, "! OpenAI Responses: server_error · commands may already have run") || strings.Contains(view, "Turn interrupted") {
+		t.Fatal(view)
+	}
+}
+
+func TestWorkingHasNoBlankRowBeforeInput(t *testing.T) {
+	c := testChat(t)
+	c.message("", strings.Repeat("older\n", 70))
+
+	_ = c.send("work")
+	defer c.finish()
+
+	c.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+
+	for _, image := range []bool{false, true} {
+		if image {
+			c.Update(clipboardResult{image: "fixture"})
+			c.setInput("caption")
+		}
+
+		rows := strings.Split(ansi.Strip(c.View()), "\n")
+
+		n := slices.IndexFunc(rows, func(row string) bool { return strings.HasPrefix(row, "• Working") })
+		if len(rows) != c.height || n < 0 || !strings.Contains(rows[n-1], "Ctrl+End") {
+			t.Fatal(c.View())
+		}
+
+		if image {
+			if strings.TrimSpace(rows[n+1]) != "[Image]" {
+				t.Fatal(c.View())
+			}
+
+			n++
+		}
+
+		if !strings.HasPrefix(rows[n+1], "┃") {
+			t.Fatal(c.View())
+		}
 	}
 }

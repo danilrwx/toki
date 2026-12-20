@@ -84,7 +84,7 @@ A coding agent might read the same file three times while fixing a bug. You want
 - Toki shortens repetitive command output and saves the original locally. If the details matter, the agent can read them back.
 - If the same command succeeds again and its large output matches byte for byte, Toki sends a short note in place of the second copy.
 
-For long chats, `/context compact` replaces older results with local references and sets earlier screenshots aside. `/context restore` brings them back. Both work locally. You can also [set a context budget](docs/guide.md#context-checkpoints).
+For long chats, `/context compact` replaces older results with local references and sets earlier screenshots aside. `/context restore` brings them back. Both work locally. Toki [manages the context budget automatically](docs/guide.md#context-checkpoints) unless you turn it off.
 
 **What the provider can reuse**
 
@@ -118,7 +118,7 @@ Toki used **41% fewer estimated tokens than Pi** and **70% fewer than Codex CLI*
 
 ---
 
-[Keyboard shortcuts](docs/guide.md#terminal) · [Sessions](docs/guide.md#sessions) · [Skills](docs/guide.md#skills) · [Plugins and MCP](docs/guide.md#plugins-and-mcp) · [Benchmarks](docs/benchmarks.md) · [Development](docs/guide.md#development)
+[Shell completion](docs/guide.md#shell-completion) · [Keyboard shortcuts](docs/guide.md#terminal) · [Sessions](docs/guide.md#sessions) · [Skills](docs/guide.md#skills) · [Plugins and MCP](docs/guide.md#plugins-and-mcp) · [Benchmarks](docs/benchmarks.md) · [Development](docs/guide.md#development)
 
 ## License
 

@@ -102,7 +102,7 @@ func (p Profile) authorize(ctx context.Context, l net.Listener, out io.Writer, i
 	cfg := oauth2.Config{ClientID: "dynamic_agent_client", RedirectURL: redirectURI, Endpoint: oauth2.Endpoint{AuthURL: authorizeURL}, Scopes: []string{"openid", "profile", "email", "offline_access", "resource.invoke", directScope}}
 	link := cfg.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("resource", OpenAI), oauth2.SetAuthURLParam("agent_name_hint", "Toki"), oauth2.SetAuthURLParam("ext_agent_host_id", id), oauth2.SetAuthURLParam("nonce", oauth2.GenerateVerifier()))
 
-	q, err := callback(ctx, l, out, link, state)
+	q, err := p.callback(ctx, l, out, link, state)
 	if err != nil {
 		return credential{}, err
 	}
@@ -114,7 +114,7 @@ func (p Profile) authorize(ctx context.Context, l net.Listener, out io.Writer, i
 	return p.exchange(ctx, endpoint, url.Values{"grant_type": {"authorization_code"}, "client_id": {q.Get("client_id")}, "code": {q.Get("code")}, "code_verifier": {verifier}, "redirect_uri": {redirectURI}})
 }
 
-func callback(ctx context.Context, l net.Listener, out io.Writer, link, state string) (url.Values, error) {
+func (p Profile) callback(ctx context.Context, l net.Listener, out io.Writer, link, state string) (url.Values, error) {
 	result := make(chan url.Values, 1)
 
 	srv := http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -138,6 +138,13 @@ func callback(ctx context.Context, l net.Listener, out io.Writer, link, state st
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(l) }()
+
+	if p.OpenURL != nil {
+		browserCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+
+		go p.OpenURL(browserCtx, link)
+	}
 
 	if _, err := fmt.Fprintf(out, "Open this URL in your browser within 5 minutes:\n%s\n", link); err != nil {
 		return nil, err

@@ -41,6 +41,7 @@ type credential struct {
 // Bind keys to both the named profile and its exact API prefix. Never send a
 // saved key to a new host after a configuration change.
 type Profile struct {
+	OpenURL         func(context.Context, string)
 	now             func() time.Time
 	Dir             string
 	Transport       http.RoundTripper

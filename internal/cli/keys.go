@@ -337,7 +337,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		c.setInput("")
 		c.pastes = nil
 
-		label := imageLabel(len(c.images))
+		label := attachmentLine(len(c.images))
 
 		cmd := c.send(value)
 		if display != value {

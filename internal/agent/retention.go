@@ -228,6 +228,11 @@ func (a *Agent) RefreshCache(ctx context.Context) (Usage, error) {
 		a.session.Refreshes.add(u)
 		a.idle.spent.add(u)
 		a.usageMu.Unlock()
+	}
+
+	a.session.noteFailure("Cache refresh · ", err)
+
+	if u.Requests > 0 || err != nil && !errors.Is(err, context.Canceled) {
 		err = errors.Join(err, a.session.save())
 	}
 

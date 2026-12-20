@@ -166,7 +166,7 @@ func TestBudgetProtectsWarmPrefix(t *testing.T) {
 
 	a := checkpointChat(t)
 	for _, budget := range []int{0, 11000, 9500} {
-		a.SetContextPolicy(ContextPolicy{Budget: budget})
+		a.SetContextPolicy(ContextPolicy{Budget: Budget(budget)})
 
 		if saved, err := a.Compact(false); err != nil || saved != 0 {
 			t.Fatal(budget, saved, err)
@@ -259,5 +259,103 @@ func TestCompactionCost(t *testing.T) {
 	a.session.Cache = CacheSample{Input: 5000, Read: 4000}
 	if a.worthCompacting(1000) || !a.worthCompacting(1001) {
 		t.Fatal("expected rate-adjusted break-even point")
+	}
+}
+
+func TestAutoPressure(t *testing.T) {
+	p := ContextPolicy{Window: 10000}
+	for used, want := range map[int]pressure{6999: skip, 7000: economic, 8499: economic, 8500: force, 9499: force, 9500: emergency} {
+		if got := p.pressure(used); got != want {
+			t.Fatalf("%d: %v", used, got)
+		}
+	}
+
+	p.Budget = DisabledBudget
+	if p.pressure(50000) != skip {
+		t.Fatal("off ignored")
+	}
+}
+
+func TestOverflowRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name, code string
+		retry      bool
+	}{
+		{"success", "context_length_exceeded", true}, {"twice", "context_length_exceeded", true}, {"paused", "context_length_exceeded", false}, {"off", "context_length_exceeded", false}, {"quota", "insufficient_quota", false}, {"other", "server_error", false}, {"empty", "context_length_exceeded", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := checkpointChat(t)
+
+			switch tc.name {
+			case "off":
+				a.SetContextPolicy(ContextPolicy{Budget: DisabledBudget})
+			case "paused":
+				a.session.ContextPaused = true
+			case "empty":
+				a = persistedAgent(t, t.TempDir())
+			}
+
+			calls, commands, events := 0, 0, 0
+			a.emit = func(event ToolEvent) {
+				if event.Compacted != nil {
+					events++
+				}
+			}
+			a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) {
+				commands++
+				return shellOutput{Text: "already ran"}, nil
+			})
+			a.backend = modelFunc(func(_ context.Context, r modelRequest) (completion, error) {
+				calls++
+				if calls == 1 {
+					return completion{message: message{Role: "assistant", Calls: []call{invocationFor("once", "bash", `{"command":"run"}`)}}, promptTokens: 9000, measured: true}, nil
+				}
+
+				if calls > 2 {
+					if calls > 3 || !strings.Contains(r.history[5].Content, "$TOKI_OUTPUT/") || !strings.Contains(r.history[len(r.history)-1].Content, "already ran") {
+						t.Fatal("incorrect retry")
+					}
+
+					if tc.name == "success" {
+						return completion{message: message{Role: "assistant", Content: "ok"}, measured: true, promptTokens: 5000}, nil
+					}
+				}
+
+				return new(Limits).parseResponses(strings.NewReader(`data: {"type":"error","code":"`+tc.code+`","usage":{"input_tokens":300,"output_tokens":10}}`), true)
+			})
+
+			_, err := a.Turn(t.Context(), "task")
+			if (err == nil) != (tc.name == "success") || commands != 1 || (calls == 3) != tc.retry || (events == 1) != tc.retry || a.Usage().Requests != calls || a.Usage().Output < 10 {
+				t.Fatal(err, calls, commands, events, a.Usage())
+			}
+		})
+	}
+}
+
+func TestAutoInsideTurn(t *testing.T) {
+	a := persistedAgent(t, t.TempDir())
+	a.SetContextPolicy(ContextPolicy{Window: 20000})
+
+	steps := 0
+	a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) {
+		return shellOutput{Text: strings.Repeat("q", 4096)}, nil
+	})
+
+	a.backend = modelFunc(func(_ context.Context, r modelRequest) (completion, error) {
+		steps++
+		if steps == 3 {
+			if !strings.Contains(r.history[len(r.history)-3].Content, "$TOKI_OUTPUT/") || len(r.history[len(r.history)-1].Content) < 4096 {
+				t.Fatal("did not compact between tools or lost latest output")
+			}
+
+			return completion{message: message{Role: "assistant", Content: "ok"}}, nil
+		}
+
+		id := string(rune('a' + steps))
+
+		return completion{message: message{Role: "assistant", Calls: []call{invocationFor(id, "bash", `{"command":"`+id+`"}`)}}, measured: true, promptTokens: 18000}, nil
+	})
+	if _, err := a.Turn(t.Context(), "go"); err != nil || steps != 3 {
+		t.Fatal(err)
 	}
 }

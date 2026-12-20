@@ -53,6 +53,36 @@ git diff | tk -p 'Review this diff'     # stdin is data, not a second prompt
 
 In print mode, stdout contains the answer; commands and diagnostics go to stderr. Input from a pipe is limited to 1 MiB of UTF-8. **Print mode still runs Bash and saves a session.**
 
+## Shell completion
+
+For the current Bash session:
+
+```bash
+source <(tk completion bash)
+```
+
+To load it automatically, add that line to `~/.bashrc`. If you already use `bash-completion`, you can instead install a local copy:
+
+```bash
+mkdir -p ~/.local/share/bash-completion/completions
+tk completion bash > ~/.local/share/bash-completion/completions/tk
+```
+
+Try `tk --mo<Tab>`, `tk --model openai/gpt-6<Tab>`, `tk --session <Tab>`, `tk --skill <Tab>` or `tk mcp login <Tab>`. Tab reads built-in names, local config and cached catalogs; a suggestion is not proof of access. It never refreshes a catalog, starts an MCP server, creates a config or sends a prompt. Session suggestions are IDs only, scoped to the current directory. Bash completes paths for `--config` and local `install` sources.
+
+For Zsh (with `compinit` loaded): `source <(tk completion zsh)`. For Fish: `tk completion fish | source`.
+
+## Local command-line tools
+
+`tk` opens the chat; `tk "prompt"` opens it with a first message. Use `tk -p` for scripts and pipes. If a prompt is also a command name, `tk -- login` opens the chat with that prompt and `tk -p login` prints the model answer; `tk login` alone starts authorization. `tk COMMAND --help` takes you to the relevant syntax.
+
+
+- `tk doctor` checks paths, dependencies and authorization presence without reaching any provider. `tk whoami` reports local credential sources, not verified account identities.
+- `tk config show` prints a fixed allowlist of effective settings, not the raw YAML. `tk config validate` checks the config and MCP manifests. `tk config edit` opens the file with `VISUAL` or `EDITOR`. Use `tk config --config FILE validate` for a custom file.
+- `tk sessions list` and `tk usage` scope their results to the current directory. Use `tk sessions --json list` or `tk sessions list --json` for JSON output. `tk sessions --json export ID` emits JSONL; without the flag export is Markdown. Exports include conversation text, commands and local diagnostics, but not image payloads or tool results. Review before sharing.
+- `tk sessions remove ID` removes an unlocked chat and its artifacts. `tk sessions prune --older-than 720h` previews old chats; pass `--apply` to delete them. Age refers to the last selection, not the conversation's token usage or an individual request time.
+- `tk --no-color` or `NO_COLOR=1` turns off TUI styling. See the [man page](man/tk.1), available in release archives.
+
 ## Login
 
 Type `/login` in chat, choose a [built-in or configured provider](providers.md#built-in-connections) and press Enter. Use `/logout` to remove its **local** credential. Neither command sends a prompt. Never type a key or a callback URL into the chat editor.
@@ -110,6 +140,8 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 In `@` and `@@` menus, Ctrl+P selects the previous match and Ctrl+N the next. Tab or Enter inserts the selection. `@` inserts a path, not file contents. The picker scans up to 20,000 files, skipping `.git`, `node_modules`, `.venv`, `target` and `vendor`. Large pastes over 1,000 characters appear as a short marker. The full paste is sent and saved on submission: this saves screen space, not tokens.
 
 ## Sessions
+
+On resume, the transcript shows saved turn errors and warnings about commands that may have run. These local diagnostics are not sent to the model. Toki stores recognized error codes or a generic failure category, not raw server errors.
 
 Sessions belong to the exact working directory, not the Git root. Subdirectories have separate histories; symlinks to the same directory share one. `tk -r` and `tk -c` resume the last saved chat opened here, including a chat selected with `/resume` or `--session` even if you sent nothing. An empty new chat does not replace it. If the `latest` pointer is lost, Toki recovers the last explicit selection from local markers, not background cache writes. On interactive exit, Toki prints a command to reopen the **exact** saved session, including a custom `--config` if used. Run it from the same directory.
 
@@ -182,17 +214,19 @@ Use `/context` to inspect the working set. A checkpoint changes what the **next*
 
 - `/context compact` archives eligible results and images now. Changing a prefix can cause a cache miss.
 - `/context restore` reverses checkpoint changes and pauses automatic compaction for this chat. Normal output filtering and exact-repeat folding still apply.
-- `/context auto` resumes the configured policy. The budget must be positive for automatic operation.
+- `/context auto` resumes the configured policy. Select `auto` or a positive budget to enable it.
 
-The default is manual. Use **Context budget** in `/settings` for this process or add this to `config.yaml` for a persistent soft budget:
+**Automatic checkpoints are on by default.** Choose **Context budget** in `/settings` or set it in YAML:
 
 ```yaml
 context:
-  budget: 128000  # tokens; 0 disables automatic checkpoints
-  keep_turns: 2   # protect the most recent user messages and everything after them
+  budget: auto  # auto, off (also 0), or a positive token count
+  keep_turns: 2
 ```
 
-Before the next user turn, Toki checks the size of the saved conversation. Below 80% of the budget it does nothing. From 80% to the budget, it requires cache counters and compares estimated savings with losing the cached prefix. It uses configured input and cached prices when available, otherwise uncached tokens. At the budget it prioritizes fitting the next request. No summarization request is made. The estimate excludes your upcoming prompt and cannot guarantee a fit: instructions, user and assistant text, reasoning, tool-call pairs and recent exchanges stay in place.
+Before each normal model request, including tool round trips, Toki estimates the next input. In `auto` mode it compares the estimate to the model window displayed by `/context`. From 70% it weighs estimated savings against losing the previous cached prefix. At 85% it prioritizes fitting the request. At 95% it can also archive older successful tool results inside the protected turns, preserving the latest tool batch and recent images. A fixed budget keeps its 80% cost check and 100% threshold, with the same emergency rule near a known model limit.
+
+If the provider explicitly rejects the input as too long, Toki can try one more model request per turn after a successful emergency checkpoint, within the turn request limit. This works even for unknown windows. The retry does not execute previous commands again. There is no automatic retry for a generic error, a timeout, an authentication error, a quota failure, or if there is nothing to shrink. `/context restore` pauses automatic changes; `budget: off` disables them, including overflow recovery. A soft budget cannot guarantee a fit. The full journal remains on disk.
 
 Older successful Bash and MCP results of at least 2 KiB can be replaced with a path under `$TOKI_OUTPUT`. For simple `cat relative/path` reads, Toki compares regular files under the project root and marks outdated results from 256 bytes. It never evaluates command text to check freshness. Failed commands, partial Bash output and ` # raw` reads stay visible. A checkpoint omits older image payloads, not the accompanying text. Originals remain in session storage. This saves context, **not disk space**.
 
@@ -294,7 +328,19 @@ Personal entries **replace** a plugin entry of the same name. `disabled: true` s
 
 For HTTPS servers with OAuth discovery and dynamic client registration, omit static headers and run `/mcp login NAME` or `tk mcp login NAME`. Open the URL in a browser that can reach the loopback callback. Choose permissions on the provider's consent screen. Grants and refresh tokens are private to Toki, scoped to the server name and URL. `/mcp logout NAME` removes the local grant, not the upstream authorization. Model `/login` is separate.
 
-**What the model sees:** with no enabled servers, only Bash. With MCP, `tool_search` adds server names and short descriptions, not URLs, headers or a full schema catalog. Searching a server loads up to five matching tool schemas at a time (20 per chat). The server starts only on demand. Calls appear as `MCP mcp__SERVER__TOOL`; results go to the model and saved session. Connections close at the end of the turn. Discovered schemas stay available in the running chat. Use `/mcp tools NAME` to inspect a server without a model request.
+`tk mcp login NAME` checks initialization **and** `tools/list` before saving the grant. It never invokes a tool. `tk mcp list` and `/mcp` mark a local grant as `OAuth saved`; this is not a live check. Verify access with `tk mcp tools NAME`.
+
+Interactive sign-in passes the URL to `$BROWSER` (a single executable), `xdg-open` or macOS `open`. `BROWSER=0` disables this. With Box, enable `open: true` and `open_ports: true` on the trusted target. Box can open the URL on your laptop and forward the OAuth callback automatically. Toki follows up to four same-origin HTTPS redirects on OAuth discovery GETs only.
+
+If automatic forwarding is unavailable and Toki runs on a VM, the callback must reach **the VM's loopback interface**. Toki prints the port before the authorization URL. For a fixed port, start the tunnel on the laptop and leave it open during login:
+
+```sh
+ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:18765:127.0.0.1:18765 HOST
+```
+
+Then run `TOKI_MCP_CALLBACK_PORT=18765 tk mcp login loop` on the VM. The default is a random local port. Do not share the sign-in or callback URL.
+
+**What the model sees:** Bash alone without MCP. With MCP, `tool_search` and `tool_call` stay in the tool list throughout the chat. Search returns descriptions and input schemas in the conversation (up to five per search, 20 distinct tools per chat). Toki validates each call against the discovered schema before running any tool in its batch. Servers start on demand; connections close after the turn. Use `/mcp tools NAME` to inspect a server without a model request. `/cache` keeps the last miss or drop and the prefix changes observed at that time, even after later hits. A change does not prove why the provider missed.
 
 ## Skills
 

@@ -106,7 +106,12 @@ func (c *chat) suggest() {
 	case "/mcp":
 		for id, s := range c.cfg.servers {
 			if strings.HasPrefix(s.URL, "https://") && len(s.Headers) == 0 {
-				choices = append(choices, choice{"login " + id, s.Source}, choice{"logout " + id, s.Source})
+				label := s.Source
+				if s.OAuthSaved(id) {
+					label += " · OAuth saved"
+				}
+
+				choices = append(choices, choice{"login " + id, label}, choice{"logout " + id, label})
 			}
 
 			choices = append(choices, choice{"tools " + id, s.Source})

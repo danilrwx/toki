@@ -89,3 +89,17 @@ func TestCacheRefreshMessages(t *testing.T) {
 		}
 	}
 }
+
+func TestCacheAlertDiagnosis(t *testing.T) {
+	p := agent.PrefixReport{Known: true, Model: true, Tools: true, Key: true, Instructions: true, AppendOnly: true}
+	if got := prefixChanges(p); got != "Local prefix stable · cause unknown" {
+		t.Fatal(got)
+	}
+
+	p.Tools = false
+
+	p.Added = []string{"tool_call"}
+	if got := prefixChanges(p); got != "Changed: tools +tool_call" {
+		t.Fatal(got)
+	}
+}

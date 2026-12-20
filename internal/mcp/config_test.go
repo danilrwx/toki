@@ -62,7 +62,7 @@ func TestStdio(t *testing.T) {
 		}
 
 		s := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1"}, nil)
-		s.AddTool(&sdk.Tool{Name: "ping", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		s.AddTool(&sdk.Tool{Name: "ping", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"n": map[string]any{"type": "integer"}}, "additionalProperties": false}}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "pong"}}}, nil
 		})
 
@@ -84,15 +84,29 @@ func TestStdio(t *testing.T) {
 	hub := New(Servers{"test": {Command: bin, Args: []string{"-test.run=^TestStdio$"}, Env: map[string]string{"TOKI_MCP_FIXTURE": "1", "CHOSEN": "${SELECTED}"}}})
 	defer hub.Close()
 
-	if _, err := hub.Call(t.Context(), "mcp__test__ping", "{}"); err == nil {
+	run := func(name, args string) (Result, error) {
+		prepared, err := hub.Prepare(name, args)
+		if err != nil {
+			return Result{}, err
+		}
+
+		return prepared.Run(t.Context())
+	}
+	if _, err := run("tool_call", `{"name":"mcp__test__ping","arguments":{}}`); err == nil {
 		t.Fatal("called undiscovered tool")
 	}
 
-	if _, err := hub.Call(t.Context(), "tool_search", `{"server":"test"}`); err != nil {
+	if _, err := run("tool_search", `{"server":"test"}`); err != nil {
 		t.Fatal(err)
 	}
 
-	if got, err := hub.Call(t.Context(), "mcp__test__ping", "{}"); err != nil || got.Text != "pong" {
+	for _, raw := range []string{`{"name":"mcp__test__ping","arguments":{"n":"bad"}}`, `{"name":"mcp__test__ping","arguments":null}`, `{"name":"mcp__test__ping","arguments":{"other":false}}`, `{"name":"mcp__test__ping","arguments":{}}{}`} {
+		if _, err := hub.Prepare("tool_call", raw); err == nil {
+			t.Fatal("accepted invalid tool arguments")
+		}
+	}
+
+	if got, err := run("tool_call", `{"name":"mcp__test__ping","arguments":{}}`); err != nil || got.Text != "pong" {
 		t.Fatal(got, err)
 	}
 }
