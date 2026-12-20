@@ -20,10 +20,12 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Journal records include local metadata. Protocol adapters select only wire fields.
 type message struct {
+	At            time.Time         `json:"local_at,omitzero"`
 	RequestUsage  []Usage           `json:"local_request_usage,omitempty"`
 	LocalBash     bool              `json:"local_bash,omitempty"`
 	fileDiff      bool              // Only on the derived request history.
@@ -51,6 +53,15 @@ type call struct {
 }
 
 func (s *Session) MessageCount() int { return len(s.Messages) }
+
+// PromptTime is zero for entries recorded before local timestamps.
+func (s *Session) PromptTime(index int) time.Time {
+	if index < 0 || index >= len(s.Messages) || s.Messages[index].Role != "user" {
+		return time.Time{}
+	}
+
+	return s.Messages[index].At
+}
 
 // Inputs and transcript entries expose no mutable journal or wire data.
 func (s *Session) Input(index int) (Input, bool) {

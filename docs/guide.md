@@ -117,7 +117,7 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Search project files / saved conversations | `@` / `@@` at the end of the draft |
 | Recall a prompt / search prompt history | ↑/↓ on empty input / Ctrl+R |
 | Edit the draft externally while idle | Ctrl+G, using `$VISUAL` or `$EDITOR` |
-| Edit an earlier request in a new branch | Double Esc or Tab on empty input → ↑/↓ → Enter → edit → Enter |
+| Edit an earlier request in a new branch | Double Esc (within 600 ms) or Tab on empty input → ↑/↓ → Enter → edit → Enter |
 | Inspect MCP servers, tools and OAuth logins | `/mcp` |
 | Sign in / forget a local login | `/login` / `/logout` |
 | Open quick settings | `/settings` |
@@ -236,6 +236,8 @@ tk -c -p 'Which tests are left?'  # latest session, one more turn
 | `/btw QUESTION` | Ask one tool-free question about the current conversation. The question and answer stay on screen until the chat closes. They do not enter future model requests. The session total includes the request. |
 | `/reload` | Read configuration, skills, project instructions and MCP definitions again. Changed instructions apply to future turns, not past messages. If the active alias now points to another model or connection, Toki keeps the previous configuration. |
 | `/rename TITLE` | Change the title shown in `/resume` without changing the session ID or sending a model request. |
+
+The rewind picker shows local prompt times and relative ages for today, dates for older prompts, and no time for legacy entries.
 
 `/session` shows the full ID, model and message count. In `/resume`, Tab switches between recent sessions and a nested tree. The picker supports fuzzy search and marks branches with `↳ #parent`. Editing an earlier request branches just before that message. Neither branching nor resuming restores project files, changes the working tree or replays old commands.
 

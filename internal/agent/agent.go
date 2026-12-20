@@ -231,7 +231,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 	}
 
 	for _, input := range inputs {
-		s.Messages = append(s.Messages, message{Role: "user", Content: input.Text, Images: input.Images})
+		s.Messages = append(s.Messages, message{Role: "user", At: started, Content: input.Text, Images: input.Images})
 	}
 
 	var correction string
@@ -250,7 +250,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 		for _, update := range takeSteering() {
 			correction = ""
 
-			s.Messages = append(s.Messages, message{Role: "user", Content: update.Text, Images: update.Images})
+			s.Messages = append(s.Messages, message{Role: "user", At: a.clock(), Content: update.Text, Images: update.Images})
 		}
 
 		// Reserve the last request for an answer, not an unexecutable batch.
@@ -316,7 +316,9 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 
 			stats := a.Stats()
 
-			reply.Reply = &ReplyStats{Elapsed: a.clock().Sub(started), Request: stats.Request, Turn: stats.Turn}
+			reply.At = a.clock()
+
+			reply.Reply = &ReplyStats{Elapsed: reply.At.Sub(started), Request: stats.Request, Turn: stats.Turn}
 			if len(a.requestUsage) > 1 {
 				reply.RequestUsage = a.requestUsage
 			}
@@ -375,7 +377,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 				}
 
 				for _, update := range updates {
-					s.Messages = append(s.Messages, message{Role: "user", Content: update.Text, Images: update.Images})
+					s.Messages = append(s.Messages, message{Role: "user", At: a.clock(), Content: update.Text, Images: update.Images})
 				}
 
 				break

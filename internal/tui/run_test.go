@@ -139,3 +139,12 @@ func TestContextCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestPromptTimeLabel(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 30, 0, 0, time.FixedZone("local", 7200))
+	for at, want := range map[time.Time]string{{}: "", now: "12:30 · now · ", now.Add(-2 * time.Minute).UTC(): "12:28 · 2m ago · ", now.Add(-3 * time.Hour): "09:30 · 3h0m ago · ", now.Add(-24 * time.Hour): "31 Dec 2025 12:30 · "} {
+		if got := promptTimeLabel(at, now); got != want {
+			t.Errorf("got %q want %q", got, want)
+		}
+	}
+}

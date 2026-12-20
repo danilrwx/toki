@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -40,7 +41,32 @@ func (c *chat) pick(mode string) {
 	}
 }
 
+func promptTimeLabel(at, now time.Time) string {
+	if at.IsZero() {
+		return ""
+	}
+
+	at = at.In(now.Location())
+	if at.Year() != now.Year() {
+		return at.Format("02 Jan 2006 15:04") + " · "
+	}
+
+	if at.YearDay() != now.YearDay() {
+		return at.Format("02 Jan 15:04") + " · "
+	}
+
+	age := max(0, now.Sub(at).Truncate(time.Minute))
+
+	label := "now"
+	if age >= time.Minute {
+		label = strings.TrimSuffix(age.String(), "0s") + " ago"
+	}
+
+	return at.Format("15:04") + " · " + label + " · "
+}
+
 func (c *chat) promptMenu(query string) {
+	now := time.Now()
 	add := func(i int, text string) {
 		label := strings.Join(strings.Fields(strings.Map(terminal.Clean, text)), " ")
 		if rank(label, query) >= 0 {
@@ -66,7 +92,7 @@ func (c *chat) promptMenu(query string) {
 	} else {
 		for i := c.agent.Session().MessageCount() - 1; i >= 1; i-- {
 			if m, ok := c.agent.Session().Input(i); ok {
-				add(i, imageLabel(len(m.Images))+m.Text)
+				add(i, promptTimeLabel(c.agent.Session().PromptTime(i), now)+imageLabel(len(m.Images))+m.Text)
 			}
 		}
 	}

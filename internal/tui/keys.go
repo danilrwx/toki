@@ -221,7 +221,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 
 		if key == "esc" && value == "" && c.draft == nil && !c.pasting {
 			now := time.Now()
-			if now.Sub(previousEscape) < 450*time.Millisecond {
+			if now.Sub(previousEscape) < 600*time.Millisecond {
 				c.pick("edit")
 			} else {
 				c.lastEscape = now

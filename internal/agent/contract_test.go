@@ -646,6 +646,10 @@ func TestReplyStatsSurviveResumeAndStayLocal(t *testing.T) {
 	}
 	defer resumed.Close()
 
+	if at := resumed.PromptTime(resumed.MessageCount() - 2); at.IsZero() || !at.Equal(a.session.PromptTime(a.session.MessageCount()-2)) {
+		t.Fatal("lost prompt timestamp")
+	}
+
 	if got, ok := resumed.LastReplyStats(); !ok || got != before {
 		t.Fatal("reply statistics changed", got)
 	}
@@ -664,7 +668,7 @@ func TestReplyStatsSurviveResumeAndStayLocal(t *testing.T) {
 
 	for _, body := range []map[string]any{a.model.chatBody(resumed.projection()), a.model.responsesBody(resumed.projection())} {
 		raw, err := json.Marshal(body)
-		if err != nil || bytes.Contains(raw, []byte("local_reply_stats")) {
+		if err != nil || bytes.Contains(raw, []byte("local_reply_stats")) || bytes.Contains(raw, []byte("local_at")) {
 			t.Fatal("stats crossed wire", err)
 		}
 	}
