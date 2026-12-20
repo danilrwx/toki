@@ -109,8 +109,8 @@ We gave Toki, Pi and Codex CLI the same 131 shell commands across 16 tasks, from
 
 <a href="docs/benchmarks.md#results">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
-    <img src="docs/benchmark.svg" width="900" alt="Estimated total tokens and tokens excluding simulated cache reads: Toki 696,534 / 106,326; Pi 1,183,645 / 145,437; Codex CLI 2,299,353 / 266,073.">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-pixel-dark.svg">
+    <img src="docs/benchmark-pixel-light.svg" width="900" alt="Estimated total tokens and tokens excluding simulated cache reads: Toki 696,534 / 106,326; Pi 1,183,645 / 145,437; Codex CLI 2,299,353 / 266,073.">
   </picture>
 </a>
 
