@@ -20,6 +20,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"image/gif"
 	"image/png"
 	"math"
 	"os"
@@ -90,51 +91,35 @@ func (c cover) round(x, y, w, h, r float32, ink color.Color) {
 	})
 }
 
-func (c cover) ibis() {
-	// The ibis is a single silhouette with a warm beak and a shaded wing.
-	c.path(gold, func(p *vector.Rasterizer) {
-		p.MoveTo(951, 205)
-		p.CubeTo(1025, 204, 1105, 235, 1140, 313)
-		p.CubeTo(1083, 268, 1025, 250, 961, 238)
-		p.ClosePath()
-	})
-	c.path(gold, func(p *vector.Rasterizer) {
-		p.MoveTo(847, 446)
-		p.LineTo(837, 501)
-		p.LineTo(866, 501)
-		p.LineTo(866, 509)
-		p.LineTo(826, 509)
-		p.LineTo(837, 443)
-		p.ClosePath()
-		p.MoveTo(881, 446)
-		p.LineTo(900, 521)
-		p.LineTo(926, 521)
-		p.LineTo(926, 529)
-		p.LineTo(893, 529)
-		p.LineTo(873, 448)
-		p.ClosePath()
-	})
-	c.path(cream, func(p *vector.Rasterizer) {
-		p.MoveTo(725, 420)
-		p.CubeTo(752, 381, 806, 354, 850, 355)
-		p.CubeTo(903, 356, 914, 330, 907, 298)
-		p.CubeTo(903, 274, 874, 255, 867, 231)
-		p.CubeTo(856, 195, 882, 159, 922, 165)
-		p.CubeTo(955, 171, 976, 191, 982, 220)
-		p.CubeTo(962, 238, 927, 230, 920, 244)
-		p.CubeTo(913, 257, 944, 276, 959, 301)
-		p.CubeTo(1001, 372, 958, 447, 883, 461)
-		p.CubeTo(833, 473, 763, 452, 725, 420)
-		p.ClosePath()
-	})
-	c.path(color.RGBA{191, 165, 136, 255}, func(p *vector.Rasterizer) {
-		p.MoveTo(755, 420)
-		p.CubeTo(815, 359, 897, 378, 942, 358)
-		p.CubeTo(933, 415, 877, 454, 811, 446)
-		p.CubeTo(789, 443, 770, 433, 755, 420)
-		p.ClosePath()
-	})
-	c.round(943, 198, 10, 10, 5, background)
+// Use the original illustration from the README, excluding the GIF's
+// wordmark and one-pixel frame. Feather the edges into the cover background.
+func (c cover) ibis(t *testing.T) {
+	t.Helper()
+	file, err := os.Open("../../docs/toki-readme.gif")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	frame, err := gif.Decode(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame.Bounds().Size() != image.Pt(1080, 416) {
+		t.Fatal("README GIF dimensions changed; check the illustration crop")
+	}
+	crop := image.Rect(422, 4, 1076, 411)
+	const width = 748
+	height := width * crop.Dy() / crop.Dx()
+	art := image.NewRGBA(image.Rect(0, 0, width, height))
+	scale.CatmullRom.Scale(art, art.Bounds(), frame, crop, draw.Src, nil)
+	mask := image.NewAlpha(art.Bounds())
+	for y := range height {
+		for x := range width {
+			opacity := min(1.0, float64(x)/106, float64(width-x-1)/60, float64(y)/32, float64(height-y-1)/25)
+			mask.SetAlpha(x, y, color.Alpha{A: uint8(255 * opacity)})
+		}
+	}
+	draw.DrawMask(c.img, art.Bounds().Add(image.Pt(532, (640-height)/2)), art, image.Point{}, mask, image.Point{}, draw.Over)
 }
 
 func socialCover(t *testing.T, variant string) *image.RGBA {
@@ -157,7 +142,7 @@ func socialCover(t *testing.T, variant string) *image.RGBA {
 	c.text(t, 67, 618, 20, 680, "", muted, "github.com/danilrwx/toki")
 	c.text(t, 1004, 618, 20, 1214, "", muted, "APACHE 2.0")
 	if variant == "ibis" {
-		c.ibis()
+		c.ibis(t)
 		return c.img
 	}
 	f, err := os.Open("../../docs/screenshots/terminal-chat.png")
