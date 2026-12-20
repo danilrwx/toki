@@ -74,12 +74,25 @@ func (c *transcript) reflow() {
 	c.buttons = make(map[int]terminal.Button)
 	row := 0
 
-	for i := range thread {
+	clearedBlocks := 0
+
+	for i := 0; i < len(thread); i++ {
+		if i < c.cleared {
+			clearedBlocks = len(blocks) + 1
+		}
+
 		item := &thread[i]
 		item.row = row
 
-		if item.mcp {
-			block := mcpBlock(item.calls, c.view.Width, c.expanded)
+		if len(item.calls) > 0 {
+			end := i + 1
+			for end < len(thread) && end != c.cleared && len(thread[end].calls) > 0 {
+				end++
+			}
+
+			block := toolBlock(thread[i:end], c.view.Width, c.expanded)
+			i = end - 1
+
 			blocks = append(blocks, block)
 			row += strings.Count(block, "\n") + 2
 
@@ -87,16 +100,6 @@ func (c *transcript) reflow() {
 		}
 
 		prefix, text := item.prefix, item.text
-		if len(item.calls) > 0 {
-			prefix = "•"
-
-			text = fmt.Sprintf("Tool ×%d", len(item.calls))
-			if c.expanded {
-				text += "\n" + strings.Join(item.calls, "\n")
-			} else {
-				text = ansi.Truncate(terminal.ExpandTabs(text+terminal.BashSummary(item.calls)), max(1, c.view.Width-2), "…")
-			}
-		}
 
 		indent := "  "
 
@@ -158,8 +161,8 @@ func (c *transcript) reflow() {
 	c.padding = 0
 	if c.cleared > 0 && !c.expanded {
 		tail := 0
-		for i := c.cleared; i < len(blocks) && tail < c.view.Height; i++ {
-			if i > c.cleared {
+		for i := clearedBlocks; i < len(blocks) && tail < c.view.Height; i++ {
+			if i > clearedBlocks {
 				tail++
 			}
 
@@ -185,7 +188,7 @@ func (c *transcript) recordCommand(line string) {
 
 func (c *transcript) recordTool(line string, mcp bool) {
 	n := len(c.thread)
-	if n == c.cleared || c.thread[n-1].calls == nil || c.thread[n-1].mcp != mcp {
+	if mcp || n == c.cleared || c.thread[n-1].calls == nil || c.thread[n-1].mcp {
 		c.thread = append(c.thread, entry{mcp: mcp})
 	}
 
@@ -194,25 +197,48 @@ func (c *transcript) recordTool(line string, mcp bool) {
 }
 
 // Keep the full names for search and expansion. Only collapse adjacent calls.
-func mcpBlock(calls []string, width int, expanded bool) string {
+func toolBlock(entries []entry, width int, expanded bool) string {
 	var lines []string
 
-	for len(calls) > 0 {
-		name := calls[0]
-		calls = calls[1:]
+	row := entries[0].row
+	for len(entries) > 0 {
+		item := &entries[0]
+		item.row = row
+		entries = entries[1:]
 
+		if !item.mcp {
+			text := fmt.Sprintf("Bash  ×%d", len(item.calls))
+			if expanded {
+				text += "\n" + strings.Join(item.calls, "\n")
+				text = ansi.Hardwrap(terminal.ExpandTabs(text), max(1, width-2), true)
+			} else {
+				text = ansi.Truncate(terminal.ExpandTabs(text+terminal.BashSummary(item.calls)), max(1, width-2), "…")
+			}
+
+			row += 1 + strings.Count(text, "\n")
+			lines = append(lines, terminal.Dim.Render("• "+strings.ReplaceAll(text, "\n", "\n  ")))
+
+			continue
+		}
+
+		name := item.calls[0]
 		if expanded {
 			line := ansi.Hardwrap(name, max(1, width-2), true)
+			row += 1 + strings.Count(line, "\n")
 			lines = append(lines, terminal.Dim.Render("• "+strings.ReplaceAll(line, "\n", "\n  ")))
 
 			continue
 		}
 
 		count := 1
-		for len(calls) > 0 && calls[0] == name {
+
+		for len(entries) > 0 && entries[0].mcp && entries[0].calls[0] == name {
+			entries[0].row = row
 			count++
-			calls = calls[1:]
+			entries = entries[1:]
 		}
+
+		row++
 
 		server, tool := "MCP", name
 		if rest, ok := strings.CutPrefix(name, "mcp__"); ok {

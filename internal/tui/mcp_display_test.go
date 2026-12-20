@@ -60,7 +60,7 @@ func TestMCPBoundaries(t *testing.T) {
 	c.Update(read)
 
 	got := ansi.Strip(c.content)
-	if strings.Count(got, "Loop  read_post") != 5 || strings.Contains(got, "×2") || !strings.Contains(got, "Wiki  read_post") || !strings.Contains(got, "Tool ×1") {
+	if strings.Count(got, "Loop  read_post") != 5 || strings.Contains(got, "×2") || !strings.Contains(got, "Wiki  read_post") || !strings.Contains(got, "Bash  ×1") {
 		t.Fatal(got)
 	}
 
@@ -88,6 +88,71 @@ func TestMCPResize(t *testing.T) {
 	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
 
 	if got := ansi.Strip(c.content); got != "• Loop  search_posts ×12" {
+		t.Fatal(got)
+	}
+}
+
+func TestMCPSearchEachCall(t *testing.T) {
+	c := testChat(t)
+	for _, server := range []string{"loop", "wiki", "loop"} {
+		c.Update(agent.ToolEvent{Name: "mcp__" + server + "__read_post"})
+	}
+
+	c.setInput("/search read_post")
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if len(c.menu) != 3 {
+		t.Fatalf("want 3 matches, got %v", c.menu)
+	}
+}
+
+func TestMCPSearchWrappedName(t *testing.T) {
+	c := testChat(t)
+	c.Update(tea.WindowSizeMsg{Width: 20, Height: 12})
+
+	for range 12 {
+		c.Update(agent.ToolEvent{Name: "mcp__loop__read"})
+	}
+
+	c.Update(agent.ToolEvent{Name: "mcp__wiki__search_posts"})
+	c.setInput("/search mcp__wiki__search_posts")
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.picker != "" || !strings.Contains(ansi.Strip(c.view.View()), "mcp__wiki__") {
+		t.Fatal(c.View())
+	}
+}
+
+func TestMixedToolList(t *testing.T) {
+	c := testChat(t)
+	call := func(name string, n int) {
+		for range n {
+			c.Update(agent.ToolEvent{Name: name, Command: "pwd"})
+		}
+	}
+
+	call("bash", 2)
+	call("tool_search", 3)
+	call("bash", 1)
+	call("mcp__loop__search_posts", 4)
+	call("bash", 1)
+	call("mcp__loop__search_posts", 6)
+
+	const want = `• Bash  ×2
+• MCP   tool_search ×3
+• Bash  ×1
+• Loop  search_posts ×4
+• Bash  ×1
+• Loop  search_posts ×6`
+	if got := ansi.Strip(c.content); got != want {
+		t.Fatal(got)
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
+	c.Update(agent.ToolEvent{Name: "bash", Command: "cat main.go"})
+
+	if got := ansi.Strip(c.view.View()); !strings.HasPrefix(got, "• Bash  ×1 · cat main.go") || strings.Contains(got, "Loop") {
 		t.Fatal(got)
 	}
 }
