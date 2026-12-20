@@ -158,7 +158,7 @@ func TestOverflowHTTP(t *testing.T) {
 	for _, status := range []int{400, 429, 500} {
 		body := `{"error":{"code":"context_length_exceeded","message":"private-fixture"},"usage":{"prompt_tokens":42,"completion_tokens":0}}`
 
-		reply, err := rejectedHTTP(&http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil)
+		reply, err := rejectedHTTP(&http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil, false)
 		if !reply.measured || reply.promptTokens != 42 || strings.Contains(err.Error(), "private-fixture") || errors.Is(err, errContextFull) != (status == 400) {
 			t.Fatal(status, err)
 		}

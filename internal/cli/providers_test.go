@@ -438,17 +438,21 @@ func TestPresetOverrides(t *testing.T) {
 	}
 }
 
-func TestModelPickerNewProvider(t *testing.T) {
+func TestModelPickerSharesHistoryOnlyAfterApproval(t *testing.T) {
 	home := t.TempDir()
 	t.Chdir(home)
 	t.Setenv("HOME", home)
 
+	received := 0
+
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/second" {
 			data, _ := io.ReadAll(r.Body)
-			if bytes.Contains(data, []byte("private first prompt")) {
-				t.Error("history leaked across providers")
+			if !bytes.Contains(data, []byte("first prompt")) {
+				t.Error("approved history missing")
 			}
+
+			received++
 		}
 
 		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}],"usage":{"prompt_tokens":138,"completion_tokens":1}}`)
@@ -460,24 +464,45 @@ func TestModelPickerNewProvider(t *testing.T) {
 		c.cfg.Models[name] = agent.Model{Provider: name, URL: server.URL + "/" + name, ID: "same-id", NoAuth: true}
 	}
 
-	for _, name := range []string{"first", "second"} {
-		c.setInput("/model " + name)
-		c.key(tea.KeyMsg{Type: tea.KeyEnter})
+	c.setInput("/model first")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
 
-		if c.agent.Session().HasTurns() || !strings.Contains(c.status(), name+"/same-id") {
-			t.Fatal(c.status())
-		}
-
-		if _, err := c.agent.Turn(t.Context(), "private "+name+" prompt"); err != nil {
-			t.Fatal(err)
-		}
-
-		if !strings.Contains(c.status(), "139 tok") {
-			t.Fatal(c.status())
-		}
+	if c.agent.Session().Alias != "first" {
+		t.Fatal(c.status())
 	}
 
-	c.agent.Session().Close()
+	if _, err := c.agent.Turn(t.Context(), "first prompt"); err != nil {
+		t.Fatal(err)
+	}
+
+	c.setInput("/model second")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.confirmModel == nil || c.agent.Session().Alias != "first" || received != 0 {
+		t.Fatal("switched without approval")
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if c.confirmModel != nil || c.agent.Session().Alias != "first" {
+		t.Fatal("cancelled approval switched")
+	}
+
+	c.setInput("/model second")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+	c.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+
+	if c.agent.Session().Alias != "second" || !c.agent.Session().HasTurns() || received != 0 {
+		t.Fatal(c.status())
+	}
+
+	if _, err := c.agent.Turn(t.Context(), "second prompt"); err != nil {
+		t.Fatal(err)
+	}
+
+	if received != 1 || !strings.Contains(c.status(), "139 tok") {
+		t.Fatal(c.status())
+	}
 }
 
 func TestCatalogContextLimits(t *testing.T) {
@@ -615,5 +640,45 @@ func TestReferenceAndOpenRouterRates(t *testing.T) {
 		if referencePrices(m) != nil {
 			t.Fatal("wrong gateway rate")
 		}
+	}
+}
+
+func TestNativeAnthropicCatalog(t *testing.T) {
+	t.Setenv("NATIVE_FIXTURE_KEY", "test-key")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", home)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" || r.Header.Get("x-api-key") != "test-key" || r.Header.Get("anthropic-version") != agent.AnthropicVersion || r.Header.Get("Authorization") != "" {
+			t.Error("invalid catalog headers")
+		}
+
+		_, _ = io.WriteString(w, `{"data":[{"id":"fixture-model"}]}`)
+	}))
+	defer srv.Close()
+
+	cfg := configFile{Providers: map[string]provider{"native-fixture": {API: anthropicAPI, BaseURL: srv.URL + "/v1", KeyEnv: "NATIVE_FIXTURE_KEY", Discovery: true, Models: map[string]agent.Model{"fixture-model": {MaxOutputTokens: 8192}}}}}
+	if err := cfg.prepare(); err != nil {
+		t.Fatal(err)
+	}
+
+	p := cfg.Providers["native-fixture"]
+
+	catalog, err := p.listModels(t.Context(), "native-fixture", true, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg.addCatalog("native-fixture", catalog)
+
+	model, _, err := cfg.selectModel("native-fixture/fixture-model")
+	if err != nil || p.Auth != "x-api-key" || !model.Anthropic || model.AnthropicBearer || model.Responses || model.MaxOutputTokens != 8192 || model.URL != srv.URL+"/v1/messages" {
+		t.Fatal(model, err)
+	}
+
+	p.Auth = "bearer"
+	if m := p.model("native-fixture", "fixture-model"); !m.AnthropicBearer {
+		t.Fatal("gateway bearer mode lost")
 	}
 }

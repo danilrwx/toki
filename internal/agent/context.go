@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -32,7 +33,7 @@ func (a *Agent) SetServers(servers mcp.Servers) {
 
 func (a *Agent) config() Model {
 	p := a.provider
-	return Model{URL: p.URL, KeyEnv: p.KeyEnv, Provider: p.Provider, NoAuth: p.NoAuth, ChatGPT: p.ChatGPT, Responses: p.Responses, ID: a.model.ID, Reasoning: a.model.Reasoning, Prices: a.model.Prices}
+	return Model{URL: p.URL, KeyEnv: p.KeyEnv, Provider: p.Provider, NoAuth: p.NoAuth, ChatGPT: p.ChatGPT, Responses: p.Responses, Anthropic: p.Anthropic, AnthropicBearer: p.AnthropicBearer, MaxOutputTokens: a.model.MaxOutputTokens, ID: a.model.ID, Reasoning: a.model.Reasoning, Prices: a.model.Prices}
 }
 
 // A skill activated mid-chat is a new instruction, not a rewrite of the system prefix.
@@ -48,6 +49,60 @@ func (a *Agent) AddSkill(text string) {
 	}
 
 	a.pendingSkills = append(a.pendingSkills, text)
+}
+
+func (a *Agent) replayOrigin() string {
+	return fmt.Sprintf("%x", digest([]any{a.provider, a.model.ID}))
+}
+
+func (a *Agent) portableHistory(history []message) []message {
+	origin := a.replayOrigin()
+	copied := false
+
+	var remap map[string]string
+
+	for i, m := range history {
+		if m.Role == "assistant" {
+			remap = nil
+
+			foreign := m.ReplayOrigin != "" && m.ReplayOrigin != origin || m.ReplayOrigin == "" && a.session.PortableReplay
+			if !foreign || len(m.Items) == 0 && len(m.Calls) == 0 {
+				continue
+			}
+
+			m.Items = nil
+			if len(m.Calls) > 0 {
+				// Call IDs need only be unique in the projected conversation. Foreign
+				// APIs may reuse IDs or use syntax that the target does not accept.
+				m.Calls = slices.Clone(m.Calls)
+
+				remap = make(map[string]string, len(m.Calls))
+				for j := range m.Calls {
+					id := fmt.Sprintf("call_toki_%d_%d", i, j)
+					remap[m.Calls[j].ID] = id
+					m.Calls[j].ID = id
+				}
+			}
+		} else if m.Role == "tool" {
+			id := remap[m.CallID]
+			if id == "" {
+				continue
+			}
+
+			m.CallID = id
+		} else {
+			continue
+		}
+
+		if !copied {
+			history = slices.Clone(history)
+			copied = true
+		}
+
+		history[i] = m
+	}
+
+	return history
 }
 
 // Keep provider-only corrections and extraction prompts out of the transcript.

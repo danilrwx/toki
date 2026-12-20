@@ -24,6 +24,8 @@ import (
 )
 
 type transcript struct {
+	content  string
+	buttons  map[int]replyButton
 	cleared  int
 	padding  int
 	view     viewport.Model
@@ -74,6 +76,9 @@ func (c *transcript) reflow() {
 	thread := c.thread
 
 	blocks := make([]string, 0, len(thread))
+	c.buttons = make(map[int]replyButton)
+	row := 0
+
 	for i := range thread {
 		item := &thread[i]
 
@@ -81,11 +86,11 @@ func (c *transcript) reflow() {
 		if len(item.calls) > 0 {
 			prefix = "•"
 
-			text = fmt.Sprintf("Bash ×%d", len(item.calls))
+			text = fmt.Sprintf("Tool ×%d", len(item.calls))
 			if c.expanded {
 				text += "\n" + strings.Join(item.calls, "\n")
 			} else {
-				text = ansi.Truncate(text+bashSummary(item.calls), max(1, c.view.Width-2), "…")
+				text = ansi.Truncate(expandDisplayTabs(text+bashSummary(item.calls)), max(1, c.view.Width-2), "…")
 			}
 		}
 
@@ -94,11 +99,15 @@ func (c *transcript) reflow() {
 		switch prefix {
 		case "":
 			if item.columns != c.view.Width {
-				item.rendered = markdown(text, c.view.Width-2)
+				item.rendered, item.buttons = layoutReply(text, max(1, c.view.Width-2))
 				item.columns = c.view.Width
 			}
 
 			text = item.rendered
+			for _, button := range item.buttons {
+				button.row += row
+				c.buttons[button.row] = button
+			}
 		case inputPrompt:
 			indent = inputPrompt
 		case "!":
@@ -107,7 +116,9 @@ func (c *transcript) reflow() {
 			indent = dim.Render(prefix) + " "
 		}
 
-		text = ansi.Hardwrap(text, max(1, c.view.Width-2), true)
+		if prefix != "" {
+			text = ansi.Hardwrap(expandDisplayTabs(text), max(1, c.view.Width-2), true)
+		}
 
 		continuation := "  "
 		if prefix == inputPrompt {
@@ -120,10 +131,13 @@ func (c *transcript) reflow() {
 		}
 
 		blocks = append(blocks, indent+text)
+		row += strings.Count(text, "\n") + 2
 	}
 
 	follow := c.view.AtBottom()
 	content := strings.Join(blocks, "\n\n")
+
+	c.content = content
 
 	c.padding = 0
 	if c.cleared > 0 && !c.expanded {

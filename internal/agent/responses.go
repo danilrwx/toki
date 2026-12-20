@@ -44,7 +44,13 @@ func (m generation) responsesBody(history []message) map[string]any {
 				input = append(input, item)
 			}
 		default:
-			input = append(input, map[string]string{"role": msg.Role, "content": msg.Content})
+			if msg.Content != "" || len(msg.Calls) == 0 {
+				input = append(input, map[string]string{"role": msg.Role, "content": msg.Content})
+			}
+
+			for _, call := range msg.Calls {
+				input = append(input, map[string]string{"type": "function_call", "call_id": call.ID, "name": call.Function.Name, "arguments": call.Function.Arguments})
+			}
 		}
 	}
 

@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -84,7 +85,7 @@ func TestChatMenu(t *testing.T) {
 		t.Fatal(c.editor.Value())
 	}
 
-	for _, cmd := range []string{"/model remote", "/unknown", "/skills", "/help", "/session", "/clear"} {
+	for _, cmd := range []string{"/unknown", "/skills", "/help", "/session", "/clear"} {
 		c.setInput(cmd)
 		press(tea.KeyEnter)
 
@@ -152,7 +153,7 @@ func TestBashDisplay(t *testing.T) {
 		t.Helper()
 
 		v := c.View()
-		if !strings.Contains(v, "Bash ×2") || strings.Contains(v, `$ "ls"`) != expanded || strings.Contains(v, `$ "pwd"`) != expanded {
+		if !strings.Contains(v, "Tool ×2") || strings.Contains(v, `$ "ls"`) != expanded || strings.Contains(v, `$ "pwd"`) != expanded {
 			t.Fatal(v)
 		}
 	}
@@ -165,7 +166,7 @@ func TestBashDisplay(t *testing.T) {
 	c.execute("/bash")
 	check(false)
 
-	if !strings.Contains(c.View(), "Bash ×1") {
+	if !strings.Contains(c.View(), "Tool ×1") {
 		t.Fatal(c.View())
 	}
 }
@@ -178,7 +179,7 @@ func TestChatRoles(t *testing.T) {
 	c.add("! error")
 
 	view := ansi.Strip(c.View())
-	for _, want := range []string{"┃ проверь", "• Bash ×1", "  ответ", "  ещё", "! error"} {
+	for _, want := range []string{"┃ проверь", "• Tool ×1", "  ответ", "  ещё", "! error"} {
 		if !strings.Contains(view, want) {
 			t.Fatal(view)
 		}
@@ -290,7 +291,7 @@ func TestClearScreen(t *testing.T) {
 
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 
-	if v := c.View(); strings.Contains(v, "previous") || !strings.Contains(v, "Bash ×1") {
+	if v := c.View(); strings.Contains(v, "previous") || !strings.Contains(v, "Tool ×1") {
 		t.Fatal(v)
 	}
 }
@@ -577,7 +578,7 @@ func TestSubscriptionFooter(t *testing.T) {
 	c.codexLimits.Weekly = agent.Quota{Remaining: 92, Seen: now}
 
 	c.width = 100
-	if got := c.status(); !strings.HasSuffix(got, "Codex · 7d 92% left") || strings.Contains(got, "5h") || ansi.StringWidth(got) != c.width {
+	if got := c.status(); !strings.HasSuffix(got, "7d 92% left") || strings.Contains(got, "5h") || ansi.StringWidth(got) != c.width {
 		t.Fatal(got)
 	}
 
@@ -815,5 +816,148 @@ func TestRestoreReplyStats(t *testing.T) {
 
 	if got := ansi.Strip(c.View()); !strings.Contains(got, "4s (↑119/5.2K ↓120) · ~$0.002500") || strings.Count(got, "↓120") != 1 {
 		t.Fatal(got)
+	}
+}
+
+func TestSwitchProviderBeforeQueuedPrompt(t *testing.T) {
+	c := testChat(t)
+	_ = c.send("work")
+	c.enqueue("next prompt")
+	c.key(tea.KeyMsg{Type: tea.KeyCtrlP})
+	c.setInput("/model remote")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.confirmModel == nil || c.agent.Session().Alias != "main" {
+		t.Fatal("wrong model or no consent")
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+
+	if c.confirmModel != nil || c.nextModel == nil || c.agent.Session().Alias != "main" {
+		t.Fatal("switched during active turn")
+	}
+
+	c.finish()
+
+	next := c.continueWork(true)
+	defer c.finish()
+
+	if next == nil || c.agent.Session().Alias != "remote" || c.nextModel != nil || len(c.queue) != 0 {
+		t.Fatal("queued turn did not select the new provider")
+	}
+}
+
+func TestModelPickerPersistsDefaultWithoutSwitching(t *testing.T) {
+	c := testChat(t)
+	path := filepath.Join(t.TempDir(), "config.yaml")
+
+	original := []byte("# Keep this comment\ndefault: main\nmodels:\n  main: {id: model-primary, url: 'https://example.test'}\n  other: {id: model-secondary, url: 'https://example.test'}\n")
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c.cfg.path = path
+	c.setInput("/models other")
+
+	if len(c.menu) != 1 {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlD})
+
+	if c.cfg.Default != "other" || c.agent.Session().Alias != "main" || !strings.Contains(c.View(), "★ default") {
+		t.Fatal(c.View())
+	}
+
+	if got, err := os.ReadFile(path); err != nil || string(got) != string(original) {
+		t.Fatal("rewrote config", err)
+	}
+
+	cfg, err := readConfig(path)
+	if err != nil || cfg.Default != "other" {
+		t.Fatal("preference did not survive reloading config", err)
+	}
+
+	if err := os.Remove(path + defaultModelSuffix); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err = readConfig(path)
+	if err != nil || cfg.Default != "main" {
+		t.Fatal("did not fall back to YAML", err)
+	}
+}
+
+func TestClipLastAnswerFromHistory(t *testing.T) {
+	c := testChat(t)
+	if err := json.Unmarshal([]byte(`{"messages":[{"role":"system"},{"role":"user","content":"first"},{"role":"assistant","content":"**Markdown**\n\n`+"```go"+`\nx := 1\n`+"```"+`"},{"role":"user","content":"second"},{"role":"assistant","content":"[Turn interrupted. Check prior actions before continuing.]"}]}`), c.agent.Session()); err != nil {
+		t.Fatal(err)
+	}
+
+	const want = "**Markdown**\n\n```go\nx := 1\n```"
+
+	c.showHistory()
+
+	copied := ""
+	c.copyText = func(text string) error { copied = text; return nil }
+	c.setInput("/clip")
+
+	cmd := c.key(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("no copy command")
+	}
+
+	c.Update(cmd())
+
+	if copied != want || !strings.Contains(c.View(), "Copied to clipboard") || c.cancel != nil {
+		t.Fatal("copied something other than the last answer")
+	}
+}
+
+func TestClipWithoutAnswer(t *testing.T) {
+	c := testChat(t)
+
+	c.copyText = func(string) error { t.Fatal("touched clipboard"); return nil }
+	if cmd := c.execute("/clip"); cmd != nil || !strings.Contains(c.View(), "No answer to copy") {
+		t.Fatal(c.View())
+	}
+}
+
+func TestCopyCommandAndKeymap(t *testing.T) {
+	c := testChat(t)
+
+	const reply = "**Answer**\n\n```sh\necho ok\n```"
+
+	c.lastAnswer = reply
+
+	var copied string
+
+	c.copyText = func(text string) error { copied = text; return nil }
+	c.setInput("/copy")
+
+	_, cmd := c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("missing clipboard command")
+	}
+
+	c.Update(cmd())
+
+	if copied != reply {
+		t.Fatal(copied)
+	}
+
+	copied = ""
+
+	c.setInput("draft")
+
+	_, cmd = c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}, Alt: true})
+	if cmd == nil {
+		t.Fatal("missing Alt+C")
+	}
+
+	c.Update(cmd())
+
+	if copied != reply || c.editor.Value() != "draft" {
+		t.Fatal(copied, c.editor.Value())
 	}
 }

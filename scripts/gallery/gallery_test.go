@@ -232,9 +232,12 @@ providers:
 		return
 	}
 
+	resize(74, 25)
+	wait("now passes")
+
 	const draft = "Add a test for limit = 0. Keep the public API unchanged."
 	keys("C-o", draft)
-	frames["chat"] = wait("sed -i", "Fix the off-by-one", "┃ "+draft, "~$0.008503")
+	frames["chat"] = wait("sed -i", "Fix the off-by-one", "┃ "+draft, "~$0.008503", "[ Copy ]")
 
 	keys("Escape")
 	wait("┃  ")

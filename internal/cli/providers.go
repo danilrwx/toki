@@ -30,6 +30,7 @@ import (
 const (
 	responsesAPI = "openai-responses"
 	chatAPI      = "openai-chat-completions"
+	anthropicAPI = "anthropic-messages"
 )
 
 type provider struct {
@@ -69,7 +70,7 @@ func (p *provider) validate() error {
 		p.API = chatAPI
 	}
 
-	if p.API != chatAPI && p.API != responsesAPI {
+	if p.API != chatAPI && p.API != responsesAPI && p.API != anthropicAPI {
 		return fmt.Errorf("unsupported api: %q", p.API)
 	}
 
@@ -81,7 +82,11 @@ func (p *provider) validate() error {
 	}
 
 	if p.Auth == "" {
-		p.Auth = "bearer"
+		if p.API == anthropicAPI {
+			p.Auth = "x-api-key"
+		} else {
+			p.Auth = "bearer"
+		}
 	}
 
 	switch p.Auth {
@@ -93,6 +98,10 @@ func (p *provider) validate() error {
 		if p.KeyEnv != "" || u.Hostname() != "127.0.0.1" {
 			return fmt.Errorf("auth: none requires 127.0.0.1 and no key_env")
 		}
+	case "x-api-key":
+		if p.API != anthropicAPI || !envName.MatchString(p.KeyEnv) {
+			return fmt.Errorf("x-api-key requires anthropic-messages and key_env")
+		}
 	case "bearer":
 		if !envName.MatchString(p.KeyEnv) {
 			return fmt.Errorf("expected key_env for bearer authentication")
@@ -102,6 +111,10 @@ func (p *provider) validate() error {
 	}
 
 	for id, m := range p.Models {
+		if m.MaxOutputTokens < 0 {
+			return fmt.Errorf("negative max_output_tokens for %q", id)
+		}
+
 		if m.ContextWindow < 0 {
 			return fmt.Errorf("negative context_window for %q", id)
 		}
@@ -131,9 +144,14 @@ func (p provider) model(name, id string) agent.Model {
 	m.Provider = name
 
 	m.URL = p.BaseURL + "/chat/completions"
-	if p.API == responsesAPI {
+	switch p.API {
+	case responsesAPI:
 		m.Responses = true
 		m.URL = p.BaseURL + "/responses"
+	case anthropicAPI:
+		m.Anthropic = true
+		m.AnthropicBearer = p.Auth == "bearer"
+		m.URL = p.BaseURL + "/messages"
 	}
 
 	m.ChatGPT = p.Auth == "chatgpt"

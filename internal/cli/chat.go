@@ -44,6 +44,7 @@ var (
 )
 
 type entry struct {
+	buttons  []replyButton
 	rendered string
 	columns  int
 	prefix   string
@@ -71,6 +72,9 @@ type inputState struct {
 	menu          []choice
 }
 type chat struct {
+	lastAnswer              string
+	confirmModel, nextModel *modelChoice
+	resumeQueue             bool
 	terminalActions
 	runState
 	lastLimits     time.Time
@@ -150,6 +154,7 @@ func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg config
 }
 
 func (c *chat) showHistory() {
+	c.lastAnswer = c.agent.Session().LastAnswer()
 	if !c.agent.Session().HasTranscript() {
 		return
 	}
@@ -165,6 +170,8 @@ func (c *chat) showHistory() {
 			if item.Reply != nil {
 				c.thread = append(c.thread, entry{prefix: "stats", text: replyStatsLabel(*item.Reply)})
 			}
+		case agent.ModelEntry:
+			c.thread = append(c.thread, entry{prefix: "·", text: "Model · " + strings.Map(clean, item.Text)})
 		case agent.FailureEntry:
 			label := strings.Map(clean, item.Text)
 			if item.RanTool {
@@ -384,6 +391,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if m.err != nil {
 			c.add("! " + m.err.Error() + suffix)
 		} else {
+			c.lastAnswer = m.answer
 			c.message("", m.answer)
 
 			label := answerStats(m.elapsed, c.agent.Stats())
@@ -450,6 +458,12 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		} else {
 			cmd = c.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(m.text), Paste: true})
+		}
+	case clipboardCopied:
+		if m.viaTerminal {
+			c.add("Sent to terminal clipboard")
+		} else {
+			c.add("Copied to clipboard")
 		}
 	case pasteError:
 		c.add("! Clipboard: " + m.err.Error())

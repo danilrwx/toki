@@ -17,6 +17,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -334,9 +335,9 @@ func TestResumeScrolling(t *testing.T) {
 }
 
 func TestDragSelection(t *testing.T) {
-	s := selection{"xx\x1b[32mтест\x1b[0m  \nabc", tea.MouseMsg{X: 1, Y: 1}, tea.MouseMsg{X: 2}}
+	s := selection{screen: "xx\x1b[32mтест\x1b[0m  \nabc", start: tea.MouseMsg{X: 1, Y: 1}, end: tea.MouseMsg{X: 2}}
 
-	screen, text := s.render()
+	screen, text := s.highlight(), s.text()
 	if text != "тест\nab" || ansi.Strip(screen) != ansi.Strip(s.screen) {
 		t.Fatalf("%q %q", screen, text)
 	}
@@ -423,4 +424,185 @@ func TestCopyFallsBackToOSC52(t *testing.T) {
 	if cmd == nil || cmd() != nil || terminal.String() != ansi.SetSystemClipboard("abc") {
 		t.Fatal("missing clipboard fallback")
 	}
+}
+
+func TestReplyButtonsAfterScrollAndResize(t *testing.T) {
+	c := testChat(t)
+	c.view.MouseWheelEnabled = true
+
+	var copied string
+
+	c.copyText = func(text string) error { copied = text; return nil }
+	c.message("", strings.Repeat("older paragraph\n\n", 25)+"```go\nfirst()\n```\n\n```go\n\tsecond() // "+strings.Repeat("wide", 20)+"\n```")
+	c.Update(tea.WindowSizeMsg{Width: 46, Height: 16})
+
+	click := func(x, y int) tea.Cmd {
+		t.Helper()
+		c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: x, Y: y})
+		_, cmd := c.Update(tea.MouseMsg{Button: tea.MouseButtonNone, Action: tea.MouseActionRelease, X: x, Y: y})
+
+		return cmd
+	}
+
+	var second replyButton
+
+	for _, b := range c.buttons {
+		if strings.Contains(b.text, "second()") {
+			second = b
+		}
+	}
+
+	if second.text == "" {
+		t.Fatal("missing code button")
+	}
+
+	c.view.SetYOffset(second.row - min(1, second.row))
+	row := second.row - c.view.YOffset
+
+	rows := strings.Split(ansi.Strip(c.View()), "\n")
+	if row < 0 || row >= c.visibleRows() || !strings.Contains(rows[row], "[ Copy ]") {
+		t.Fatal(c.View())
+	}
+
+	if cmd := click(second.start+2, row); cmd == nil {
+		t.Fatal("missed button")
+	} else {
+		c.Update(cmd())
+	}
+
+	if copied != "\tsecond() // "+strings.Repeat("wide", 20)+"\n" {
+		t.Fatalf("copied rendered code: %q", copied)
+	}
+}
+
+func TestRightDragQuotesWithoutCopying(t *testing.T) {
+	for _, button := range []tea.MouseButton{tea.MouseButtonRight, tea.MouseButtonNone} {
+		c := testChat(t)
+		c.view.MouseWheelEnabled = true
+		c.message("", "alpha\n\nbeta")
+		c.setInput("draft")
+		c.copyText = func(string) error { t.Fatal("right drag touched clipboard"); return nil }
+		mouse := func(action tea.MouseAction, b tea.MouseButton, x, y int) tea.Cmd {
+			_, cmd := c.Update(tea.MouseMsg{Button: b, Action: action, X: x, Y: y})
+			return cmd
+		}
+		mouse(tea.MouseActionPress, tea.MouseButtonRight, 2, 0)
+
+		if cmd := mouse(tea.MouseActionRelease, button, 2, 0); cmd != nil || c.editor.Value() != "draft" {
+			t.Fatal("right click changed draft")
+		}
+
+		mouse(tea.MouseActionPress, tea.MouseButtonRight, 2, 0)
+		mouse(tea.MouseActionMotion, tea.MouseButtonRight, 5, 2)
+
+		if c.editor.Value() != "draft" {
+			t.Fatal("quoted before release")
+		}
+
+		if cmd := mouse(tea.MouseActionRelease, button, 5, 2); cmd != nil || c.cancel != nil || c.drag != nil {
+			t.Fatal("quote started a command or left selection active")
+		}
+
+		if got := c.editor.Value(); got != "draft\n\n> alpha\n> \n>   beta\n\n" {
+			t.Fatalf("unexpected quote: %q", got)
+		}
+	}
+}
+
+func TestDragAcrossScrollback(t *testing.T) {
+	for _, button := range []tea.MouseButton{tea.MouseButtonLeft, tea.MouseButtonRight} {
+		c := testChat(t)
+		c.view.MouseWheelEnabled = true
+
+		content := make([]string, 40)
+		for i := range content {
+			content[i] = fmt.Sprintf("line%02d", i)
+		}
+
+		c.message("stats", strings.Join(content, "\n"))
+
+		var copied string
+
+		c.copyText = func(text string) error { copied = text; return nil }
+		mouse := func(action tea.MouseAction, b tea.MouseButton, x, y int) tea.Cmd {
+			_, cmd := c.Update(tea.MouseMsg{Button: b, Action: action, X: x, Y: y})
+			return cmd
+		}
+
+		c.view.GotoBottom()
+		mouse(tea.MouseActionPress, button, 7, c.visibleRows()-1)
+		mouse(tea.MouseActionMotion, button, 2, 0)
+
+		for range 20 {
+			mouse(tea.MouseActionPress, tea.MouseButtonWheelUp, 2, 0)
+		}
+
+		if c.drag == nil || c.view.YOffset != 0 || !strings.Contains(c.View(), "\x1b[7mline00") || copied != "" {
+			t.Fatal("wheel lost selection or copied early", c.View())
+		}
+
+		mouse(tea.MouseActionPress, tea.MouseButtonWheelDown, 2, 0)
+
+		if c.drag == nil || c.view.YOffset == 0 {
+			t.Fatal("could not scroll back during selection")
+		}
+
+		mouse(tea.MouseActionPress, tea.MouseButtonWheelUp, 2, 0)
+		c.message("stats", "new output")
+
+		cmd := mouse(tea.MouseActionRelease, tea.MouseButtonNone, 2, 0)
+
+		if c.drag != nil {
+			t.Fatal("selection left active")
+		}
+
+		want := strings.Join(content, "\n  ")
+		if button == tea.MouseButtonLeft {
+			if cmd == nil {
+				t.Fatal("release did not copy")
+			}
+
+			c.Update(cmd())
+
+			if copied != want {
+				t.Fatalf("copied %q", copied)
+			}
+		} else if cmd != nil || copied != "" || c.editor.Value() != "> "+strings.ReplaceAll(want, "\n", "\n> ")+"\n\n" {
+			t.Fatal("did not quote across scrollback", c.editor.Value())
+		}
+	}
+}
+
+func TestScrollFrameHasNoTerminalTabs(t *testing.T) {
+	c := testChat(t)
+	c.view.MouseWheelEnabled = true
+	c.Update(tea.WindowSizeMsg{Width: 46, Height: 16})
+	c.message("", "```go\n"+strings.Repeat("\treturn somethingWideAndWrapped()\n", 30)+"```")
+	c.setInput("draft")
+	c.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress})
+
+	check := func() {
+		t.Helper()
+
+		screen := ansi.Strip(c.View())
+
+		rows := strings.Split(screen, "\n")
+		if len(rows) != c.height || strings.ContainsRune(screen, '\t') {
+			t.Fatal("unstable terminal rows", len(rows))
+		}
+
+		for _, row := range rows {
+			if ansi.StringWidth(row) > c.width {
+				t.Fatal("line wider than terminal")
+			}
+		}
+
+		if !strings.HasPrefix(rows[len(rows)-2], "┃ draft") {
+			t.Fatal("prompt moved", screen)
+		}
+	}
+	check()
+	c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 2, Y: 2})
+	c.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress, X: 2, Y: 1})
+	check()
 }

@@ -61,6 +61,10 @@ func (c *chat) contextLabel() string {
 }
 
 func (c *chat) status() string {
+	if c.nextModel != nil {
+		return ansi.Truncate(c.agent.Session().Alias+" → "+c.nextModel.alias, c.width, "…")
+	}
+
 	if c.agent.Session().Alias == "" {
 		return "Select a model · Ctrl+P · /login"
 	}
@@ -135,7 +139,7 @@ func (c *chat) status() string {
 }
 
 func (c *chat) modelMenu() bool {
-	return c.picker == "" && c.editIndex == 0 && strings.HasPrefix(c.editor.Value(), "/model ")
+	return c.picker == "" && c.editIndex == 0 && (strings.HasPrefix(c.editor.Value(), "/model ") || strings.HasPrefix(c.editor.Value(), "/models "))
 }
 
 func (c *chat) menuStart(n int) int { return min(max(0, c.selected-n/2), len(c.menu)-n) }
@@ -151,8 +155,7 @@ func (c *chat) View() string {
 
 func (c *chat) viewScreen() string {
 	if c.drag != nil {
-		screen, _ := c.drag.render()
-		return screen
+		return c.drag.highlight()
 	}
 
 	if c.width < 12 || c.height < 5 {
@@ -353,6 +356,10 @@ func (c *chat) activityLabel() string {
 }
 
 func (c *chat) editorHint() string {
+	if c.confirmModel != nil {
+		return dim.Render(ansi.Truncate("Y share → "+c.confirmModel.alias+" · Esc cancel", c.width, "…"))
+	}
+
 	spacer := ""
 
 	if c.cancel != nil {
@@ -360,7 +367,7 @@ func (c *chat) editorHint() string {
 			return c.activityLabel()
 		}
 	} else if c.modelMenu() && len(c.menu) > 0 {
-		spacer = dim.Render(ansi.Truncate("↑↓ select · Enter or click to switch · Esc cancel", c.width, "…"))
+		spacer = dim.Render(ansi.Truncate("↑↓ select · Enter switch · Ctrl+D default · Esc cancel", c.width, "…"))
 	} else if strings.HasPrefix(c.editor.Value(), settingsPrefix) {
 		spacer = dim.Render(ansi.Truncate("Settings · ↑↓ select · Enter apply · Esc back · no YAML writes", c.width, "…"))
 	} else if c.picker != "" {

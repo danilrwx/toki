@@ -29,35 +29,39 @@ import (
 
 // Session owns the transcript and its durable accounting.
 type Session struct {
-	Failures      []Failure         `json:"local_failures,omitempty"`
-	LastAlert     *CacheAlert       `json:"last_cache_alert,omitempty"`
-	LastTurn      Usage             `json:"last_turn,omitzero"`
-	Archived      []checkpointEntry `json:"context_checkpoint,omitempty"`
-	ContextPaused bool              `json:"context_paused,omitempty"`
-	Estimated     bool              `json:"context_estimated,omitempty"`
-	paths         projectPaths
-	store         sessionStore
-	Title         string `json:"title,omitempty"`
-	Offset        int64  `json:"journal_bytes,omitempty"`
-	Running       bool   `json:"running,omitempty"`
-	Active        string `json:"active_call,omitempty"`
-	stored        int
-	cacheKey      string
-	Refreshes     Usage       `json:"cache_refresh,omitzero"`
-	LastHit       time.Time   `json:"last_hit,omitzero"`
-	Parent        string      `json:"parent,omitempty"`
-	Cache         CacheSample `json:"last_cache,omitzero"`
-	Total         Usage       `json:"usage"`
-	Effort        *string     `json:"effort,omitempty"`
-	ContextTokens int         `json:"context_tokens,omitempty"`
-	PromptTokens  int         `json:"prompt_tokens,omitempty"`
-	ModelID       string      `json:"model_id,omitempty"`
-	Alias         string      `json:"alias"`
-	Endpoint      string      `json:"endpoint_hash"`
-	Messages      []message   `json:"messages,omitempty"`
-	root          string      // Fixed to the canonical working directory at OpenSession.
-	dir           string
-	lock          *os.File
+	ModelChanges        []ModelChange     `json:"local_model_changes,omitempty"`
+	Binding             string            `json:"endpoint_binding,omitempty"`
+	ApprovedConnections []string          `json:"approved_connections,omitempty"`
+	PortableReplay      bool              `json:"portable_replay,omitempty"`
+	Failures            []Failure         `json:"local_failures,omitempty"`
+	LastAlert           *CacheAlert       `json:"last_cache_alert,omitempty"`
+	LastTurn            Usage             `json:"last_turn,omitzero"`
+	Archived            []checkpointEntry `json:"context_checkpoint,omitempty"`
+	ContextPaused       bool              `json:"context_paused,omitempty"`
+	Estimated           bool              `json:"context_estimated,omitempty"`
+	paths               projectPaths
+	store               sessionStore
+	Title               string `json:"title,omitempty"`
+	Offset              int64  `json:"journal_bytes,omitempty"`
+	Running             bool   `json:"running,omitempty"`
+	Active              string `json:"active_call,omitempty"`
+	stored              int
+	cacheKey            string
+	Refreshes           Usage       `json:"cache_refresh,omitzero"`
+	LastHit             time.Time   `json:"last_hit,omitzero"`
+	Parent              string      `json:"parent,omitempty"`
+	Cache               CacheSample `json:"last_cache,omitzero"`
+	Total               Usage       `json:"usage"`
+	Effort              *string     `json:"effort,omitempty"`
+	ContextTokens       int         `json:"context_tokens,omitempty"`
+	PromptTokens        int         `json:"prompt_tokens,omitempty"`
+	ModelID             string      `json:"model_id,omitempty"`
+	Alias               string      `json:"alias"`
+	Endpoint            string      `json:"endpoint_hash"`
+	Messages            []message   `json:"messages,omitempty"`
+	root                string      // Fixed to the canonical working directory at OpenSession.
+	dir                 string
+	lock                *os.File
 }
 
 type projectPaths struct{ cwd, home string }
@@ -224,23 +228,9 @@ func (s *Session) Close() {
 func (s *Session) Start(model Model, alias string, emit Emit, instructions string) (*Agent, error) {
 	a := newAgent(model, emit, instructions, s.paths)
 
-	scope := model.URL
-	if model.Provider != "" {
-		protocol := "openai-chat-completions"
-		if model.Responses {
-			protocol = "openai-responses"
-		}
-
-		if model.ChatGPT {
-			protocol += "/chatgpt"
-		}
-
-		scope = strings.Join([]string{model.Provider, protocol, model.KeyEnv, model.URL}, "\x00")
-	}
-
-	endpoint := fmt.Sprintf("%x", sha256.Sum256([]byte(scope)))
+	endpoint := endpointID(model)
 	if len(s.Messages) > 0 {
-		if s.Endpoint != endpoint {
+		if s.Endpoint != endpoint || s.Binding != "" && s.Binding != connectionID(model) {
 			return nil, errors.New("refusing to send saved history to a different endpoint")
 		}
 
@@ -275,6 +265,10 @@ func (s *Session) Start(model Model, alias string, emit Emit, instructions strin
 	}
 
 	if s.ModelID != model.ID {
+		if s.ModelID != "" {
+			s.PortableReplay = true
+		}
+
 		s.ContextTokens = s.contextSize()
 		s.PromptTokens = 0
 		s.Cache = CacheSample{}
@@ -286,6 +280,7 @@ func (s *Session) Start(model Model, alias string, emit Emit, instructions strin
 
 	s.ModelID = model.ID
 	s.Alias, s.Endpoint = alias, endpoint
+	s.Binding = connectionID(model)
 	// Keep routing stable across tool calls and resume, without exposing local paths.
 	s.cacheKey = fmt.Sprintf("%x", sha256.Sum256([]byte(endpoint+"/"+s.ID())))
 
@@ -329,6 +324,7 @@ const (
 	AnswerEntry
 	CommandEntry
 	FailureEntry
+	ModelEntry
 )
 
 type Entry struct {
@@ -342,10 +338,17 @@ type Entry struct {
 // Failure is local display metadata anchored after a journal entry. Neither
 // the diagnostic nor the execution warning is part of the model projection.
 type Failure struct {
+	Order       int    `json:"order,omitempty"`
 	After       int    `json:"after"`
 	Text        string `json:"text"`
 	RanTool     bool   `json:"ran_tool,omitempty"`
 	Interrupted bool   `json:"interrupted,omitempty"`
+}
+
+type ModelChange struct {
+	Order int    `json:"order,omitempty"`
+	After int    `json:"after"`
+	Alias string `json:"alias"`
 }
 
 func (s *Session) HasTranscript() bool { return s.HasTurns() || len(s.Failures) > 0 }
@@ -369,23 +372,85 @@ func (m message) entry() (Entry, bool) {
 	}
 }
 
+// Merge display events sharing the same journal position in recorded order.
+// Entries from old versions have Order == 0 and retain their legacy ordering.
 func (s *Session) Transcript(yield func(Entry) bool) {
-	pending := s.Failures
+	pending, changes := s.Failures, s.ModelChanges
 	for index, m := range s.Messages {
-		interrupted := len(pending) > 0 && pending[0].After == index+1 && pending[0].Interrupted
-		if entry, ok := m.entry(); ok && !interrupted && !yield(entry) {
+		after := index + 1
+		interrupted := false
+
+		for _, f := range pending {
+			if f.After > after {
+				break
+			}
+
+			if f.After == after && f.Interrupted {
+				interrupted = true
+				break
+			}
+		}
+
+		if e, ok := m.entry(); ok && !interrupted && !yield(e) {
 			return
 		}
 
-		for len(pending) > 0 && pending[0].After <= index+1 {
-			f := pending[0]
-			pending = pending[1:]
+		for {
+			hasFailure := len(pending) > 0 && pending[0].After <= after
 
-			if !yield(Entry{Kind: FailureEntry, Text: f.Text, RanTool: f.RanTool}) {
-				return
+			hasChange := len(changes) > 0 && changes[0].After <= after
+			if !hasFailure && !hasChange {
+				break
+			}
+
+			if hasFailure && (!hasChange || pending[0].After < changes[0].After || pending[0].After == changes[0].After && pending[0].Order <= changes[0].Order) {
+				f := pending[0]
+				pending = pending[1:]
+
+				if !yield(Entry{Kind: FailureEntry, Text: f.Text, RanTool: f.RanTool}) {
+					return
+				}
+			} else {
+				change := changes[0]
+				changes = changes[1:]
+
+				if !yield(Entry{Kind: ModelEntry, Text: change.Alias}) {
+					return
+				}
 			}
 		}
 	}
+}
+
+func (s *Session) eventOrder() int {
+	n := 0
+	if len(s.Failures) > 0 {
+		n = s.Failures[len(s.Failures)-1].Order
+	}
+
+	if len(s.ModelChanges) > 0 {
+		n = max(n, s.ModelChanges[len(s.ModelChanges)-1].Order)
+	}
+
+	return n + 1
+}
+
+func (s *Session) appendFailure(f Failure) {
+	f.After = len(s.Messages)
+	f.Order = s.eventOrder()
+	s.Failures = append(s.Failures, f)
+}
+
+// LastAnswer omits synthetic interruption markers and tool-only messages.
+func (s *Session) LastAnswer() string {
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		m := s.Messages[i]
+		if m.Role == "assistant" && strings.TrimSpace(m.Content) != "" && m.Content != interruptedReply {
+			return m.Content
+		}
+	}
+
+	return ""
 }
 
 func (s *Session) noteFailure(scope string, err error) {
@@ -393,7 +458,7 @@ func (s *Session) noteFailure(scope string, err error) {
 		return
 	}
 
-	s.Failures = append(s.Failures, Failure{After: len(s.Messages), Text: scope + safeFailure(err)})
+	s.appendFailure(Failure{Text: scope + safeFailure(err)})
 }
 
 func (s *Session) LastReplyStats() (ReplyStats, bool) {
@@ -431,22 +496,66 @@ func writePrivate(dir, name string, data []byte) error {
 	return os.Rename(f.Name(), filepath.Join(dir, name))
 }
 
+func endpointID(model Model) string {
+	scope := model.URL
+	if model.Provider != "" {
+		protocol := "openai-chat-completions"
+		if model.Responses {
+			protocol = "openai-responses"
+		} else if model.Anthropic {
+			protocol = "anthropic-messages"
+		}
+
+		if model.ChatGPT {
+			protocol += "/chatgpt"
+		}
+
+		scope = strings.Join([]string{model.Provider, protocol, model.KeyEnv, model.URL}, "\x00")
+	}
+
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(scope)))
+}
+
+// Include the authentication mode and exact URL in the approval, even when
+// compatibility requires retaining an older on-disk endpoint hash.
+func connectionID(m Model) string { return fmt.Sprintf("%x", digest(m.provider())) }
+
+func (a *Agent) ConnectionApproved(m Model) bool {
+	return a.SameConnection(m) || slices.Contains(a.session.ApprovedConnections, connectionID(m))
+}
+
+func (a *Agent) NeedsConnectionApproval(m Model) bool {
+	return !a.ConnectionApproved(m) && (a.session.HasTurns() || len(a.pendingSkills) > 0 || len(a.session.Messages) > 0 && a.session.Messages[0].Content != prompt)
+}
+
 // SameConnection includes the protocol and credential source, not just the URL.
 func (a *Agent) SameConnection(model Model) bool { return model.provider() == a.provider }
 
-// SwitchModel retains history but never transfers it to another endpoint.
+// SwitchModel retains history and refuses an unapproved connection.
 func (a *Agent) SwitchModel(alias string, model Model) error {
-	if !a.SameConnection(model) {
-		return errors.New("start a new chat to change endpoints")
+	return a.switchModel(alias, model, false)
+}
+
+// ApproveConnection is used only after the user explicitly accepts sharing history.
+func (a *Agent) ApproveConnection(alias string, model Model) error {
+	return a.switchModel(alias, model, true)
+}
+
+func (a *Agent) switchModel(alias string, model Model, approved bool) error {
+	changed := !a.SameConnection(model)
+	if a.NeedsConnectionApproval(model) && !approved {
+		return errors.New("confirm before sending history to another connection")
 	}
 
 	s := a.session
-	if s.Alias == alias && s.ModelID == model.ID {
+	if !changed && s.Alias == alias && s.ModelID == model.ID {
 		return nil
 	}
 
 	next := *s
-	if a.model.ID != model.ID {
+	if changed || a.model.ID != model.ID {
+		next.PortableReplay = true
+		next.Estimated = true
 		next.ContextTokens = s.contextSize()
 		next.PromptTokens = 0
 		next.Cache = CacheSample{}
@@ -455,7 +564,30 @@ func (a *Agent) SwitchModel(alias string, model Model) error {
 
 	next.Effort = nil
 	next.ModelID = model.ID
+
 	next.Alias = alias
+	if s.HasTranscript() {
+		next.ModelChanges = append(slices.Clone(s.ModelChanges), ModelChange{After: len(s.Messages), Alias: alias, Order: s.eventOrder()})
+	}
+
+	if changed {
+		next.Endpoint = endpointID(model)
+		next.Binding = connectionID(model)
+		next.cacheKey = fmt.Sprintf("%x", sha256.Sum256([]byte(next.Endpoint+"/"+next.ID())))
+		next.ApprovedConnections = slices.Clone(s.ApprovedConnections)
+
+		if a.provider.URL != "" {
+			old := connectionID(a.config())
+			if !slices.Contains(next.ApprovedConnections, old) {
+				next.ApprovedConnections = append(next.ApprovedConnections, old)
+			}
+		}
+
+		id := connectionID(model)
+		if !slices.Contains(next.ApprovedConnections, id) {
+			next.ApprovedConnections = append(next.ApprovedConnections, id)
+		}
+	}
 	// An existing session must remember the choice even if the user exits
 	// before sending another prompt. Never publish an empty chat or edit draft.
 	if s.stored > 0 || s.Saved() {
@@ -466,7 +598,13 @@ func (a *Agent) SwitchModel(alias string, model Model) error {
 
 	*s = next
 	a.idle = idleBudget{}
+
 	a.model = model.generation()
+	if changed {
+		a.provider = model.provider()
+		a.backend = newHTTPModel(a.provider, s.paths.home)
+		a.ClearLimits()
+	}
 
 	return nil
 }
@@ -520,18 +658,14 @@ func (s *Session) List() ([]Summary, error) {
 			continue
 		}
 
-		path := filepath.Join(root, dir.Name(), "session.json")
+		path := filepath.Join(root, dir.Name())
 
-		info, err := os.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() {
+		updated, err := sessionUpdated(path)
+		if err != nil {
 			continue
 		}
 
-		if selected, err := os.Lstat(filepath.Join(filepath.Dir(path), "selected")); err == nil && selected.Mode().IsRegular() {
-			info = selected
-		}
-
-		saved := Session{dir: filepath.Dir(path)}
+		saved := Session{dir: path}
 		if saved.loadMeta() != nil || saved.Alias == "" {
 			continue
 		}
@@ -541,7 +675,7 @@ func (s *Session) List() ([]Summary, error) {
 		}
 
 		if saved.Title != "" {
-			list = append(list, Summary{ID: dir.Name(), Title: saved.Title, Parent: saved.Parent, Alias: saved.Alias, Updated: info.ModTime(), Current: dir.Name() == s.ID(), dir: saved.dir})
+			list = append(list, Summary{ID: dir.Name(), Title: saved.Title, Parent: saved.Parent, Alias: saved.Alias, Updated: updated, Current: dir.Name() == s.ID(), dir: saved.dir})
 		}
 	}
 
@@ -674,30 +808,72 @@ func (summary Summary) Usage() (Usage, error) {
 // RemoveSaved removes only an unlocked session in this project. Detach it
 // before removing its contents so no new process can open it midway through.
 func (s *Session) RemoveSaved(id string) error {
+	_, err := s.removeSaved(id, time.Time{})
+	return err
+}
+
+// PruneSaved rechecks selection time under the same lock used for deletion.
+func (s *Session) PruneSaved(id string, cutoff time.Time) (bool, error) {
+	if cutoff.IsZero() {
+		return false, errors.New("prune needs a cutoff")
+	}
+
+	return s.removeSaved(id, cutoff)
+}
+
+func sessionUpdated(dir string) (time.Time, error) {
+	info, err := os.Lstat(filepath.Join(dir, "session.json"))
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	if !info.Mode().IsRegular() {
+		return time.Time{}, errors.New("invalid session metadata")
+	}
+
+	if selected, err := os.Lstat(filepath.Join(dir, "selected")); err == nil && selected.Mode().IsRegular() {
+		info = selected
+	}
+
+	return info.ModTime(), nil
+}
+
+func (s *Session) removeSaved(id string, cutoff time.Time) (bool, error) {
 	if s.root == "" || !validID(id) {
-		return errors.New("invalid session ID")
+		return false, errors.New("invalid session ID")
 	}
 
 	dir := filepath.Join(s.root, id)
 	if !savedDirectory(dir) {
-		return errors.New("saved session not found in this directory")
+		return false, errors.New("saved session not found in this directory")
 	}
 
 	victim := Session{dir: dir}
 	if err := victim.acquire(); err != nil {
-		return err
+		return false, err
 	}
 	defer victim.Close()
 
+	if !cutoff.IsZero() {
+		updated, err := sessionUpdated(dir)
+		if err != nil {
+			return false, err
+		}
+
+		if !updated.Before(cutoff) {
+			return false, nil
+		}
+	}
+
 	trash, err := os.MkdirTemp(s.root, ".removed-")
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	if err := os.Rename(dir, filepath.Join(trash, "session")); err != nil {
 		_ = os.Remove(trash)
-		return err
+		return false, err
 	}
 
-	return os.RemoveAll(trash)
+	return true, os.RemoveAll(trash)
 }

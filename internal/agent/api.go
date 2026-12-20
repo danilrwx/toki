@@ -34,41 +34,46 @@ import (
 // Model is the flat YAML configuration. The runtime keeps endpoint and
 // generation settings separate from the session and tool connections.
 type Model struct {
-	Responses      bool           `yaml:"-"`
-	ChatGPT        bool           `yaml:"-"`
-	Provider       string         `yaml:"-"`
-	NoAuth         bool           `yaml:"-"`
-	CacheWarnAfter *time.Duration `yaml:"cache_warn_after"`
-	Efforts        []string       `yaml:"efforts"`
-	Prices         *Prices        `yaml:"prices"`
-	ContextWindow  int            `yaml:"context_window"`
-	Reasoning      string         `yaml:"reasoning_effort"`
-	ID             string         `yaml:"id"`
-	URL            string         `yaml:"url"`
-	KeyEnv         string         `yaml:"key_env"`
+	Anthropic       bool           `yaml:"-"`
+	AnthropicBearer bool           `yaml:"-"`
+	MaxOutputTokens int            `yaml:"max_output_tokens"`
+	Responses       bool           `yaml:"-"`
+	ChatGPT         bool           `yaml:"-"`
+	Provider        string         `yaml:"-"`
+	NoAuth          bool           `yaml:"-"`
+	CacheWarnAfter  *time.Duration `yaml:"cache_warn_after"`
+	Efforts         []string       `yaml:"efforts"`
+	Prices          *Prices        `yaml:"prices"`
+	ContextWindow   int            `yaml:"context_window"`
+	Reasoning       string         `yaml:"reasoning_effort"`
+	ID              string         `yaml:"id"`
+	URL             string         `yaml:"url"`
+	KeyEnv          string         `yaml:"key_env"`
 }
 
 // Prices are optional USD per million tokens, including the cached input rate.
 type Prices struct {
-	Reference bool     `yaml:"-" json:"-"`
-	Above     int      `yaml:"-" json:"-"`
-	Long      *Prices  `yaml:"-" json:"-"`
-	Input     float64  `yaml:"input"`
-	Output    float64  `yaml:"output"`
-	Cached    *float64 `yaml:"cached"`
+	Reference  bool     `yaml:"-" json:"-"`
+	Above      int      `yaml:"-" json:"-"`
+	Long       *Prices  `yaml:"-" json:"-"`
+	Input      float64  `yaml:"input"`
+	Output     float64  `yaml:"output"`
+	Cached     *float64 `yaml:"cached"`
+	CacheWrite *float64 `yaml:"cache_write,omitempty"`
 }
 
 type message struct {
-	Reply   *ReplyStats       `json:"local_reply_stats,omitempty"`
-	MCPOK   bool              `json:"mcp_ok,omitempty"`
-	BashOK  bool              `json:"bash_ok,omitempty"`
-	Images  []string          `json:"images,omitempty"`
-	Items   []json.RawMessage `json:"response_items,omitempty"`
-	Command string            `json:"-"`
-	Role    string            `json:"role"`
-	Content string            `json:"content"`
-	Calls   []call            `json:"tool_calls,omitempty"`
-	CallID  string            `json:"tool_call_id,omitempty"`
+	ReplayOrigin string            `json:"replay_origin,omitempty"`
+	Reply        *ReplyStats       `json:"local_reply_stats,omitempty"`
+	MCPOK        bool              `json:"mcp_ok,omitempty"`
+	BashOK       bool              `json:"bash_ok,omitempty"`
+	Images       []string          `json:"images,omitempty"`
+	Items        []json.RawMessage `json:"response_items,omitempty"`
+	Command      string            `json:"-"`
+	Role         string            `json:"role"`
+	Content      string            `json:"content"`
+	Calls        []call            `json:"tool_calls,omitempty"`
+	CallID       string            `json:"tool_call_id,omitempty"`
 }
 
 type call struct {
@@ -87,7 +92,8 @@ const (
 
 // A rejected completion may still carry billable counters, never executable calls.
 type completion struct {
-	refresh bool
+	cacheWrite int
+	refresh    bool
 	message
 	cached           *int
 	promptTokens     int // Local usage metadata, never sent back to the provider.
@@ -134,6 +140,8 @@ func newHTTPModel(m provider, home string) *httpModel {
 	base := strings.TrimSuffix(m.URL, "/chat/completions")
 	if m.Responses {
 		base = strings.TrimSuffix(m.URL, "/responses")
+	} else if m.Anthropic {
+		base = strings.TrimSuffix(m.URL, "/messages")
 	}
 
 	return &httpModel{
@@ -144,20 +152,23 @@ func newHTTPModel(m provider, home string) *httpModel {
 }
 
 type provider struct {
-	URL, Provider, KeyEnv      string
-	Responses, ChatGPT, NoAuth bool
+	URL, Provider, KeyEnv                                  string
+	Responses, ChatGPT, NoAuth, Anthropic, AnthropicBearer bool
 }
 
 func (m Model) provider() provider {
-	return provider{m.URL, m.Provider, m.KeyEnv, m.Responses, m.ChatGPT, m.NoAuth}
+	return provider{m.URL, m.Provider, m.KeyEnv, m.Responses, m.ChatGPT, m.NoAuth, m.Anthropic, m.AnthropicBearer}
 }
 
 type generation struct {
-	ID, Reasoning string
-	Prices        *Prices
+	ID, Reasoning   string
+	Prices          *Prices
+	MaxOutputTokens int
 }
 
-func (m Model) generation() generation { return generation{m.ID, m.Reasoning, m.Prices} }
+func (m Model) generation() generation {
+	return generation{m.ID, m.Reasoning, m.Prices, m.MaxOutputTokens}
+}
 
 type requestMode uint8
 
@@ -168,7 +179,7 @@ const (
 )
 
 func (a *Agent) complete(ctx context.Context, history []message, mode requestMode, defs []mcp.Definition) (completion, error) {
-	req := modelRequest{model: a.model, history: history, mode: mode, tools: defs, retention: a.Retention(), cacheKey: a.session.cacheKey, prefix: a.prefix}
+	req := modelRequest{model: a.model, history: a.portableHistory(history), mode: mode, tools: defs, retention: a.Retention(), cacheKey: a.session.cacheKey, prefix: a.prefix}
 
 	reply, err := a.backend.Complete(ctx, req)
 
@@ -195,7 +206,7 @@ func (h *httpModel) token(ctx context.Context) (string, error) {
 		return "", errors.New("expected HTTPS endpoint or loopback HTTP")
 	}
 
-	if m.ChatGPT && (!m.Responses || m.URL != auth.OpenAI+"/responses") {
+	if m.ChatGPT && (m.Anthropic || !m.Responses || m.URL != auth.OpenAI+"/responses") {
 		return "", errors.New("invalid ChatGPT endpoint")
 	}
 
@@ -227,6 +238,10 @@ func (h *httpModel) token(ctx context.Context) (string, error) {
 }
 
 func (input modelRequest) body(m provider) map[string]any {
+	if m.Anthropic {
+		return input.anthropicBody()
+	}
+
 	history, mode := input.history, input.mode
 
 	var body map[string]any
@@ -309,8 +324,16 @@ func (h *httpModel) Complete(ctx context.Context, input modelRequest) (out compl
 		req.Header.Set("X-Client-Request-Id", input.cacheKey)
 	}
 
+	if m.Anthropic {
+		req.Header.Set("Anthropic-Version", AnthropicVersion)
+	}
+
 	if !m.NoAuth {
-		req.Header.Set("Authorization", "Bearer "+key)
+		if m.Anthropic && !m.AnthropicBearer {
+			req.Header.Set("X-API-Key", key)
+		} else {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
 	}
 
 	res, err := h.client.Do(req)
@@ -326,18 +349,18 @@ func (h *httpModel) Complete(ctx context.Context, input modelRequest) (out compl
 	}
 
 	if res.StatusCode != http.StatusOK {
-		return rejectedHTTP(res, body)
+		return rejectedHTTP(res, body, m.Anthropic)
 	}
 
-	return decodeHTTP(res.Body, m.Responses, mode == withTools, &limits)
+	return decodeHTTP(res.Body, m, mode == withTools, &limits)
 }
 
-func rejectedHTTP(res *http.Response, body map[string]any) (completion, error) {
-	result, err := httpFailure(res, body)
+func rejectedHTTP(res *http.Response, body map[string]any, anthropic bool) (completion, error) {
+	result, err := httpFailure(res, body, anthropic)
 	return result, diagnosticError{err}
 }
 
-func httpFailure(res *http.Response, body map[string]any) (completion, error) {
+func httpFailure(res *http.Response, body map[string]any, anthropic bool) (completion, error) {
 	// Read only a bounded error envelope. Never return the body or execute calls.
 	var (
 		failure struct {
@@ -380,6 +403,10 @@ func httpFailure(res *http.Response, body map[string]any) (completion, error) {
 			}
 		}
 
+		if anthropic && res.StatusCode == 400 && failure.Error.Type == "invalid_request_error" && anthropicContextError(failure.Error.Message) {
+			return result, fmt.Errorf("provider HTTP 400 · %w", errContextFull)
+		}
+
 		if err := failure.Error.diagnostic(); err != nil {
 			if errors.Is(err, errContextFull) && res.StatusCode != 400 && res.StatusCode != 413 && res.StatusCode != 422 {
 				return result, fmt.Errorf("provider HTTP %d", res.StatusCode)
@@ -392,11 +419,11 @@ func httpFailure(res *http.Response, body map[string]any) (completion, error) {
 	return result, fmt.Errorf("provider HTTP %d", res.StatusCode)
 }
 
-func decodeHTTP(body io.Reader, responses, allowTools bool, limits *Limits) (completion, error) {
+func decodeHTTP(body io.Reader, p provider, allowTools bool, limits *Limits) (completion, error) {
 	const limit = 8 << 20
 
 	bodyReader := &io.LimitedReader{R: body, N: limit + 1}
-	if responses {
+	if p.Responses {
 		msg, err := limits.parseResponses(bodyReader, allowTools)
 		if bodyReader.N == 0 {
 			return completion{}, errors.New("provider response exceeds 8 MiB")
@@ -412,6 +439,10 @@ func decodeHTTP(body io.Reader, responses, allowTools bool, limits *Limits) (com
 
 	if len(raw) > limit {
 		return completion{}, errors.New("provider response exceeds 8 MiB")
+	}
+
+	if p.Anthropic {
+		return parseAnthropic(raw, allowTools)
 	}
 
 	return parseChat(raw, allowTools)

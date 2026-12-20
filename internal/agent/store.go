@@ -157,6 +157,8 @@ func (s *Session) load() error {
 	return nil
 }
 
+const interruptedReply = "[Turn interrupted. Check prior actions before continuing.]"
+
 // Never replay a tool. An intent without a result has an unknown outcome;
 // subsequent calls in the same batch were never started.
 func (s *Session) interrupt() {
@@ -180,7 +182,7 @@ func (s *Session) interrupt() {
 		}
 	}
 
-	s.Messages = append(s.Messages, message{Role: "assistant", Content: "[Turn interrupted. Check prior actions before continuing.]"})
+	s.Messages = append(s.Messages, message{Role: "assistant", Content: interruptedReply})
 	s.Running = false
 	s.Active = ""
 }
