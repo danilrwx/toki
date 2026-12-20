@@ -7,22 +7,22 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/terminal"
 )
 
 type contextPanel struct {
-	tab           int
-	report, cache string
-	turns         []string
-	expanded      bool
+	tab      int
+	report   contextOverview
+	cache    string
+	turns    []string
+	expanded bool
 }
 
 func (c *chat) openContext(arg string) {
-	d := &contextPanel{tab: map[string]int{"usage": 1, "cache": 2, "turns": 3}[arg], report: c.contextReport(), cache: c.cacheReport()}
+	d := &contextPanel{tab: map[string]int{"usage": 1, "cache": 2, "turns": 3}[arg], report: c.contextOverview(), cache: c.cacheReport()}
 
-	c.statsPanel = &statsPanel{card: c.statusSnapshot(), contextPanel: d}
+	c.statsPanel = &statsPanel{period: -1, card: c.statusSnapshot(), contextPanel: d}
 	if d.tab == 3 {
 		c.loadTurns()
 	}
@@ -65,7 +65,7 @@ func (c *chat) contextKey(key string) {
 
 func (c *chat) loadTurns() {
 	d := c.statsPanel.contextPanel
-	d.turns = []string{"Completed replies · newest first · ↑ fresh/input ↓ output"}
+	d.turns = []string{terminal.Accent.Render("Completed replies") + terminal.Dim.Render(" · newest first · ↑ fresh/input ↓ output")}
 
 	line := func(prefix string, u agent.Usage) string {
 		if !u.Complete {
@@ -86,35 +86,4 @@ func (c *chat) loadTurns() {
 			}
 		}
 	}
-}
-
-func (p statsPanel) contextView(width, height int) string {
-	d := p.contextPanel
-	w := max(1, width)
-	tabs := []string{"Context", "Usage", "Cache", "Turns"}
-	tabs[d.tab] = "[" + tabs[d.tab] + "]"
-
-	title := strings.Join(tabs, "   ")
-	if len(title) > w {
-		title = tabs[d.tab]
-	}
-
-	text := d.report
-	hint := "← → tabs · ↑↓ scroll · Esc back"
-
-	switch d.tab {
-	case 1:
-		text = p.card.render(w, "Last turn", p.card.turn)
-	case 2:
-		text = d.cache
-	case 3:
-		text = strings.Join(d.turns, "\n")
-		hint = "Enter requests · " + hint
-	}
-
-	rows := strings.Split(ansi.Hardwrap(text, w, true), "\n")
-	n := min(len(rows), max(0, height-2))
-	start := min(p.offset, len(rows)-n)
-
-	return terminal.Accent.Render(ansi.Truncate(title, w, "")) + "\n" + strings.Join(rows[start:start+n], "\n") + "\n" + terminal.Dim.Render(ansi.Truncate(hint, w, "…"))
 }

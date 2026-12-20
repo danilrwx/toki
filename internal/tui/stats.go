@@ -177,17 +177,25 @@ func (c *chat) statsKey(key tea.KeyMsg) tea.Cmd {
 }
 
 func (p statsPanel) tabs(width int) string {
+	if d := p.contextPanel; d != nil {
+		return panelTabs(width, []string{"Context", "Usage", "Cache", "Turns"}, d.tab)
+	}
+
 	tabs := []string{"Session", "Today", "7 days", "30 days", "All time", "Savings"}
 	if width < 69 {
 		tabs = []string{"Chat", "1d", "7d", "30d", "All", "Savings"}
 	}
 
+	return panelTabs(width, tabs, p.period+1)
+}
+
+func panelTabs(width int, tabs []string, selected int) string {
 	if width < 51 {
-		return terminal.Accent.Render("‹ " + tabs[p.period+1] + " ›")
+		return terminal.Accent.Render("‹ " + tabs[selected] + " ›")
 	}
 
 	for i, label := range tabs {
-		if i == p.period+1 {
+		if i == selected {
 			tabs[i] = terminal.Marker.Render("[ " + label + " ]")
 		} else {
 			tabs[i] = terminal.Dim.Render("  " + label + "  ")
@@ -204,10 +212,6 @@ func (p statsPanel) view(width, height int) string {
 
 	if p.recap != "" {
 		return p.recapView(width, height)
-	}
-
-	if p.contextPanel != nil {
-		return p.contextView(width, height)
 	}
 
 	w := max(1, width)
@@ -263,13 +267,27 @@ func (p statsPanel) view(width, height int) string {
 		}
 	}
 
-	if p.activityTab() {
+	if d := p.contextPanel; p.activityTab() || d != nil && d.tab != 1 {
 		inner := w
 		if framed {
 			inner -= 4
 		}
 
-		lines := p.activityRows(inner, activity)
+		var lines []string
+		if d == nil {
+			lines = p.activityRows(inner, activity)
+		} else {
+			switch d.tab {
+			case 0:
+				lines = d.report.rows(inner)
+			case 2:
+				lines = strings.Split(d.cache, "\n")
+			case 3:
+				lines = d.turns
+				hint = "Enter requests · " + hint
+			}
+		}
+
 		rows = nil
 
 		for _, line := range lines {

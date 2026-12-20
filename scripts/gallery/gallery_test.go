@@ -92,7 +92,7 @@ var (
 	ansi    = regexp.MustCompile("\x1b\\[([0-9;]*)m")
 	elapsed = regexp.MustCompile(`\b\d+s \(↑`)
 	age     = regexp.MustCompile(`\d+s ago`)
-	next    = regexp.MustCompile(`next in \d+m\d+s`)
+	next    = regexp.MustCompile(`next in \d+m\d+s +`)
 	working = regexp.MustCompile(`Working \(\d+s\)`)
 )
 
@@ -305,7 +305,7 @@ providers:
 	frames["settings"] = wait("❯ Cache retention", "Keepalive delay")
 
 	keys("Escape")
-	resize(95, 13)
+	resize(102, 14)
 	wait("gpt-5.4 · medium")
 	keys("/cache", "Enter")
 

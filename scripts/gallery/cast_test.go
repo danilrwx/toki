@@ -6,6 +6,7 @@ package gallery
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -15,7 +16,7 @@ const demoHeight = 27
 func normalizeTimes(raw string) string {
 	raw = elapsed.ReplaceAllString(raw, "1s (↑")
 	raw = age.ReplaceAllString(raw, "3s ago")
-	raw = next.ReplaceAllString(raw, "next in 3m57s")
+	raw = next.ReplaceAllStringFunc(raw, func(s string) string { return fmt.Sprintf("%-*s", len(s), "next in 3m57s") })
 	return working.ReplaceAllString(raw, "Working (1s)")
 }
 

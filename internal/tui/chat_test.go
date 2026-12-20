@@ -1376,7 +1376,7 @@ func TestContextTabs(t *testing.T) {
 	for _, title := range []string{"Usage", "Cache", "Turns", "Context"} {
 		c.key(tea.KeyMsg{Type: tea.KeyTab})
 
-		if !strings.Contains(c.View(), "["+title+"]") {
+		if !strings.Contains(c.View(), "[ "+title+" ]") {
 			t.Fatal(title, c.View())
 		}
 	}
@@ -1565,7 +1565,7 @@ func TestToolInspector(t *testing.T) {
 }
 
 func TestContextBars(t *testing.T) {
-	if contextBar(1, 0, 4) != "" || contextBar(50, 100, 4) != "██░░" || contextBar(101, 100, 4) != "████" {
+	if contextBar(1, 0, 4) != "" || ansi.Strip(contextBar(50, 100, 4)) != "━━──" || ansi.Strip(contextBar(101, 100, 4)) != "━━━━" {
 		t.Fatal("wrong capacity display")
 	}
 
@@ -1575,7 +1575,7 @@ func TestContextBars(t *testing.T) {
 	c.agent.Session().Estimated = true
 
 	report := c.contextReport()
-	for _, want := range []string{"estimated 250 tokens", "750 tokens left", "bytes, not tokens", "██████████░"} {
+	for _, want := range []string{"estimated 250 tokens", "750 tokens left", "bytes, not tokens", "━━━━━━━─"} {
 		if !strings.Contains(report, want) {
 			t.Fatal(report)
 		}
@@ -1650,5 +1650,57 @@ func TestSlashCommandNavigation(t *testing.T) {
 
 	if !c.modelMenu() {
 		t.Fatal(c.View())
+	}
+}
+
+func TestContextPanelLayout(t *testing.T) {
+	c := testChat(t)
+	c.cfg.Models["main"] = agent.Model{ID: "fixture", ContextWindow: 272000}
+	c.agent.Session().PromptTokens = 7177
+	c.openContext("")
+
+	for _, width := range []int{102, 64, 40} {
+		for tab := 0; tab < 4; tab++ {
+			screen := ansi.Strip(c.statsPanel.view(width, 39))
+
+			rows := strings.Split(screen, "\n")
+			if len(rows) != 39 {
+				t.Fatal(screen)
+			}
+
+			for i, row := range rows {
+				if ansi.StringWidth(row) > width {
+					t.Fatal(row)
+				}
+
+				if width >= 48 && i > 0 && i < 38 && ansi.StringWidth(row) != width {
+					t.Fatal(row)
+				}
+			}
+
+			if width >= 48 && (!strings.HasPrefix(rows[1], "╭─ Toki") || !strings.HasPrefix(rows[37], "╰")) {
+				t.Fatal(screen)
+			}
+
+			if tab == 0 {
+				paired := false
+
+				for _, row := range rows {
+					if strings.Contains(row, "Current history") && strings.Contains(row, "Largest projected entries") {
+						paired = true
+					}
+				}
+
+				if paired != (width == 102) {
+					t.Fatal(screen)
+				}
+
+				if !strings.Contains(screen, "264823 tokens left") {
+					t.Fatal(screen)
+				}
+			}
+
+			c.contextKey("tab")
+		}
 	}
 }

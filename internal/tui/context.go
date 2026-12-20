@@ -21,8 +21,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/config"
+	"github.com/danilrwx/toki/internal/terminal"
 )
 
 func contextBytes(n int) string {
@@ -42,12 +44,80 @@ func contextBar(used, limit, width int) string {
 		return ""
 	}
 
-	filled := int(float64(min(max(used, 0), limit))/float64(limit)*float64(width) + 0.5)
+	return meter(100*float64(used)/float64(limit), width)
+}
 
-	return strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
+type contextOverview struct {
+	used, limit                               int
+	label, size                               string
+	summary, history, largest, details, rates []string
+}
+
+func (r contextOverview) rows(width int) []string {
+	top := terminal.Accent.Render("Context") + "  " + terminal.Marker.Render(r.label) + "  ·  " + r.size
+	lines := []string{top}
+
+	if r.limit > 0 && r.used > 0 {
+		left := fmt.Sprintf("%d tokens left", max(0, r.limit-r.used))
+		if w := min(30, width-len(left)-2); w >= 6 {
+			left = contextBar(r.used, r.limit, w) + "  " + left
+		}
+
+		lines = append(lines, left)
+	}
+
+	lines = append(lines, r.summary...)
+	lines = append(lines, "")
+
+	split := width - 31
+
+	paired := width >= 84 && len(r.largest) > 0
+	for _, line := range r.history {
+		paired = paired && ansi.StringWidth(line) < split
+	}
+
+	for _, line := range r.largest {
+		paired = paired && ansi.StringWidth(line) <= 28
+	}
+
+	if paired {
+		for i := 0; i < max(len(r.history), len(r.largest)); i++ {
+			var row string
+			if i < len(r.history) {
+				row = r.history[i]
+			}
+
+			row += strings.Repeat(" ", split-ansi.StringWidth(row)) + terminal.Dim.Render("│  ")
+			if i < len(r.largest) {
+				row += r.largest[i]
+			}
+
+			lines = append(lines, row)
+		}
+	} else {
+		lines = append(lines, r.history...)
+		if len(r.largest) > 0 {
+			lines = append(lines, "")
+			lines = append(lines, r.largest...)
+		}
+	}
+
+	lines = append(lines, "", terminal.Accent.Render("Context management"))
+
+	lines = append(lines, r.details...)
+	if len(r.rates) > 0 {
+		lines = append(lines, "")
+		lines = append(lines, r.rates...)
+	}
+
+	return lines
 }
 
 func (c *chat) contextReport() string {
+	return ansi.Strip(strings.Join(c.contextOverview().rows(c.width), "\n"))
+}
+
+func (c *chat) contextOverview() contextOverview {
 	n := c.agent.LastInput()
 
 	input := "unknown"
@@ -70,13 +140,11 @@ func (c *chat) contextReport() string {
 		size = "estimated " + size
 	}
 
-	lines := []string{"Last input · " + input, "Window · " + window, fmt.Sprintf("Context · %s · %s", c.contextLabel(), size)}
-	if limit, _ := c.contextWindow(); limit > 0 && used > 0 {
-		lines = append(lines, contextBar(used, limit, min(40, c.width))+fmt.Sprintf("  %d tokens left", max(0, limit-used)))
-	}
+	limit, _ := c.contextWindow()
 
+	r := contextOverview{used: used, limit: limit, label: c.contextLabel(), size: size, summary: []string{terminal.Dim.Render("Last input · ") + input, terminal.Dim.Render("Window · ") + window}}
 	if sample := c.agent.Stats().Cache; sample.Input > 0 {
-		lines = append(lines, fmt.Sprintf("Last cache sample · %d read + %d uncached = %d input", sample.Read, sample.Input-sample.Read, sample.Input))
+		r.summary = append(r.summary, terminal.Dim.Render("Last cache sample · ")+fmt.Sprintf("%d read + %d uncached = %d input", sample.Read, sample.Input-sample.Read, sample.Input))
 	}
 
 	model := c.cfg.Models[c.agent.Session().Alias]
@@ -88,15 +156,15 @@ func (c *chat) contextReport() string {
 			tier = "unknown"
 		}
 
-		lines = append(lines, fmt.Sprintf("Extended context · %s · standard through %d input tokens · last input: %s", onOff(p.AllowsExtended()), p.StandardLimit, tier))
+		r.rates = append(r.rates, terminal.Accent.Render("Extended context")+fmt.Sprintf(" · %s · standard through %d input tokens · last input: %s", onOff(p.AllowsExtended()), p.StandardLimit, tier))
 		if rates := config.ReferencePrices(model); model.Prices == nil && rates != nil && rates.Long != nil {
-			lines = append(lines, "API equivalent · USD per 1M · uncached / cached / output", fmt.Sprintf("Standard  $%g / $%g / $%g", rates.Input, *rates.Cached, rates.Output), fmt.Sprintf("Extended  $%g / $%g / $%g", rates.Long.Input, *rates.Long.Cached, rates.Long.Output))
+			r.rates = append(r.rates, terminal.Dim.Render("API equivalent · USD per 1M · uncached / cached / output"), fmt.Sprintf("Standard  $%g / $%g / $%g", rates.Input, *rates.Cached, rates.Output), fmt.Sprintf("Extended  $%g / $%g / $%g", rates.Long.Input, *rates.Long.Cached, rates.Long.Output))
 		}
 	}
 
 	s := c.agent.ContextStats()
 
-	lines = append(lines, "", "Current history · bytes, not tokens")
+	r.history = []string{terminal.Accent.Render("Current history") + terminal.Dim.Render(" · bytes, not tokens")}
 
 	total := s.Instructions + s.User + s.Assistant + s.Calls + s.Tools + s.Reasoning + s.Images
 	for _, part := range []struct {
@@ -116,7 +184,7 @@ func (c *chat) contextReport() string {
 			continue
 		}
 
-		lines = append(lines, fmt.Sprintf("%-16s %s  %s%s", part.name, contextBar(part.size, total, 12), contextBytes(part.size), part.extra))
+		r.history = append(r.history, fmt.Sprintf("%s %s  %s%s", terminal.Dim.Render(fmt.Sprintf("%-15s", part.name)), contextBar(part.size, total, 12), contextBytes(part.size), terminal.Dim.Render(part.extra)))
 	}
 
 	mode := agent.Budget(s.Budget).String()
@@ -134,7 +202,7 @@ func (c *chat) contextReport() string {
 		mode += " · paused"
 	}
 
-	lines = append(lines, "Context budget · "+mode, "When full · "+c.cfg.Context.FillAction())
+	lines := []string{terminal.Dim.Render("Budget     ") + mode, terminal.Dim.Render("When full  ") + c.cfg.Context.FillAction()}
 
 	if s.Summarized > 0 {
 		lines = append(lines, fmt.Sprintf("Summary · %d earlier journal entries · /context restore to undo", s.Summarized))
@@ -153,16 +221,18 @@ func (c *chat) contextReport() string {
 	}
 
 	if s.Largest[0].Bytes > 0 {
-		lines = append(lines, "", "Largest projected entries · bytes")
+		r.largest = []string{terminal.Accent.Render("Largest projected entries")}
 	}
 
 	for _, entry := range s.Largest {
 		if entry.Bytes > 0 {
-			lines = append(lines, fmt.Sprintf("Projected #%d · %s · %s", entry.Index, singleLine(entry.Role), contextBytes(entry.Bytes)))
+			r.largest = append(r.largest, fmt.Sprintf("#%-5d %-10s %9s", entry.Index, singleLine(entry.Role), contextBytes(entry.Bytes)))
 		}
 	}
 
-	return strings.Join(lines, "\n")
+	r.details = lines
+
+	return r
 }
 
 func (c *chat) contextCommand(arg string) {
