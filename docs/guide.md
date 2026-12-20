@@ -453,7 +453,7 @@ make install # build and install ~/.local/bin/tk
 
 ### README screenshots
 
-Run `make screenshots` from the repository root to regenerate the five PNGs, both themes of the README animation and the Asciinema recording in `docs/screenshots/`. The same command derives `docs/benchmark-dark.svg` from `docs/benchmark.svg`. Run `make screenshots-check` to compare fresh captures with the saved files. Both commands build a temporary `tk` and leave your installed binary alone.
+Run `make screenshots` from the repository root to regenerate the five PNGs, both themes of the README animation and the Asciinema recording in `docs/screenshots/`. The same command derives the dark versions of the pixel ibis and chart from `docs/mascot.svg` and `docs/benchmark.svg`. Run `make screenshots-check` to compare fresh captures with the saved files. Both commands build a temporary `tk` and leave your installed binary alone.
 
 The animation plays in the README. To replay the same repair in your terminal, run `asciinema play docs/screenshots/terminal-demo.cast`. Only terminal playback requires Asciinema.
 

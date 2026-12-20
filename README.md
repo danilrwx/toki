@@ -6,8 +6,8 @@ SPDX-License-Identifier: Apache-2.0
 <h1 align="center">Toki</h1>
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/hidden-terminal-dark.jpg">
-    <img src="docs/hidden-terminal.jpg" width="800" alt="Toki, a white crested ibis wearing a &gt;_ headband, spreads his wings over a rain-soaked village">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/mascot-dark.svg">
+    <img src="docs/mascot.svg" width="152" alt="Toki the pixel-art ibis">
   </picture>
 </p>
 <p align="center"><em>Toki, a shinobi from the Village Hidden in the Terminal.</em></p>
