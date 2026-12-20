@@ -71,6 +71,7 @@ const (
 	CommandEntry
 	FailureEntry
 	ShellEntry
+	ResultEntry
 	ModelEntry
 )
 
@@ -126,6 +127,10 @@ func (m message) entry() (Entry, bool) {
 // Merge display events sharing the same journal position in recorded order.
 // Entries from old versions have Order == 0 and retain their legacy ordering.
 func (s *Session) Transcript(yield func(Entry) bool) {
+	s.WalkTranscript(false, yield)
+}
+
+func (s *Session) WalkTranscript(results bool, yield func(Entry) bool) {
 	pending, changes := s.Failures, s.ModelChanges
 	for index, m := range s.Messages {
 		after := index + 1
@@ -143,6 +148,10 @@ func (s *Session) Transcript(yield func(Entry) bool) {
 		}
 
 		if e, ok := m.entry(); ok && !interrupted && !yield(e) {
+			return
+		}
+
+		if results && m.Role == "tool" && !interrupted && !yield(Entry{Kind: ResultEntry, Text: m.Content}) {
 			return
 		}
 
