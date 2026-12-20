@@ -164,3 +164,28 @@ func TestOverflowHTTP(t *testing.T) {
 		}
 	}
 }
+
+func TestResponsesToolCommentary(t *testing.T) {
+	const (
+		delta = `data: {"type":"response.output_text.delta","delta":"partial"}` + "\n"
+		part  = `data: {"type":"response.output_text.done","text":"Checking"}` + "\n"
+		item  = `data: {"type":"response.output_item.done","item":{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Checking"}]}}` + "\n"
+		tool  = `{"type":"function_call","call_id":"a","name":"bash","arguments":"{}"}`
+		done  = `data: {"type":"response.completed","response":{"status":"completed","output":[` + tool + `]}}`
+	)
+	for _, tc := range []struct{ events, want string }{{delta, ""}, {part, "Checking"}, {item, "Checking"}, {delta + part + item, "Checking"}} {
+		got, err := new(Limits).streamResponses(strings.NewReader(tc.events+done), true, nil)
+		if err != nil || got.Content != tc.want || len(got.Items) != 1 || string(got.Items[0]) != tool || len(got.Calls) != 1 {
+			t.Fatal(got, err)
+		}
+	}
+
+	if _, err := new(Limits).streamResponses(strings.NewReader(part+item), true, nil); err == nil {
+		t.Fatal("accepted an incomplete response")
+	}
+
+	final := strings.Replace(done, tool, `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Final text"}]},`+tool, 1)
+	if got, err := new(Limits).streamResponses(strings.NewReader(part+item+final), true, nil); err != nil || got.Content != "Final text" {
+		t.Fatal(got, err)
+	}
+}
