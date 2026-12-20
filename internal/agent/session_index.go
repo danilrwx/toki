@@ -83,7 +83,7 @@ func (s *Session) List() ([]Summary, error) {
 		}
 
 		saved := Session{dir: path}
-		if saved.loadMeta() != nil || saved.Alias == "" {
+		if saved.loadMeta() != nil || saved.Alias == "" || saved.emptyDraft() {
 			continue
 		}
 

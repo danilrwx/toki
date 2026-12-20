@@ -251,10 +251,13 @@ func (fileStore) commit(s *Session) error {
 		return errors.New("session not locked")
 	}
 
-	if s.DraftOnly && s.HasTurns() {
+	if s.DraftOnly && (s.HasTurns() || len(s.Failures) > 0) {
 		s.DraftOnly = false
 		if s.Title == "Draft" {
 			s.Title = ""
+			if !s.HasTurns() {
+				s.Title = "Failed request"
+			}
 		}
 	}
 
@@ -424,7 +427,9 @@ func latestID(root string) (string, error) {
 			best, selected = entry.Name(), mark.ModTime()
 		}
 
-		if meta.ModTime().After(modified) {
+		// Only pre-marker conversations participate in legacy recovery.
+		legacyCandidate := Session{dir: dir}
+		if meta.ModTime().After(modified) && legacyCandidate.loadMeta() == nil && !legacyCandidate.DraftOnly {
 			legacy, modified = entry.Name(), meta.ModTime()
 		}
 	}

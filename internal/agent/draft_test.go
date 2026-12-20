@@ -15,6 +15,7 @@
 package agent
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -125,5 +126,51 @@ func TestLocalBashResume(t *testing.T) {
 
 	if _, ok := next.Input(1); ok {
 		t.Fatal("shell output is editable prompt")
+	}
+}
+
+func TestDraftOnlyIsNeverLegacyActivity(t *testing.T) {
+	home := t.TempDir()
+
+	s, err := OpenSessionAt(home, home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	a, err := s.Start(Model{ID: "test"}, "test", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, text := range []string{"first", "", "again", ""} {
+		if err := s.SaveDraft(Input{Text: text}); err != nil {
+			t.Fatal(err)
+		}
+
+		list, err := s.List()
+		if err != nil || (len(list) == 1) != (text != "") {
+			t.Fatal(text, len(list), err)
+		}
+
+		if _, err := latestID(s.root); !errors.Is(err, ErrNoSession) {
+			t.Fatal("draft selected", err)
+		}
+	}
+
+	if err := a.IncludeLocal("fixture", "done"); err != nil {
+		t.Fatal(err)
+	}
+
+	s.Close()
+
+	opened, err := OpenSessionAt(home, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+
+	if !opened.HasTurns() || opened.DraftOnly {
+		t.Fatal("lost first turn after draft clear")
 	}
 }

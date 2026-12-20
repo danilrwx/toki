@@ -40,12 +40,20 @@ func (s *Session) SaveDraft(input Input) error {
 
 	path := filepath.Join(s.dir, "draft.json")
 	if input.Text == "" && len(input.Images) == 0 {
-		err := os.Remove(path)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		// Unpublish a draft without removing the directory locked by this editor.
+		if s.DraftOnly && !s.HasTurns() && len(s.Failures) == 0 {
+			if err := os.Remove(filepath.Join(s.dir, "session.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+
+			s.DraftOnly = false
+			s.Title = ""
 		}
 
-		return err
+		return nil
 	}
 
 	if s.Alias == "" {
@@ -65,7 +73,7 @@ func (s *Session) SaveDraft(input Input) error {
 		return err
 	}
 
-	if s.stored == 0 && !s.Saved() && len(s.Messages) == 1 {
+	if len(s.Messages) == 1 && !s.Saved() {
 		next := *s
 		next.Title = "Draft"
 
@@ -115,4 +123,14 @@ func (s *Session) LoadDraft() (Input, error) {
 	}
 
 	return saved.Input, nil
+}
+
+func (s *Session) emptyDraft() bool {
+	if !s.DraftOnly || len(s.Failures) > 0 {
+		return false
+	}
+
+	_, err := os.Lstat(filepath.Join(s.dir, "draft.json"))
+
+	return errors.Is(err, os.ErrNotExist)
 }

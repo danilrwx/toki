@@ -148,7 +148,7 @@ func (current *Session) OpenSaved(name string) (*Session, error) {
 
 	valid := n > 0 && s.Messages[0].Role == "system" && s.Alias != ""
 	if valid && n == 1 {
-		valid = len(s.Failures) > 0 || s.DraftOnly
+		valid = len(s.Failures) > 0 || s.DraftOnly && !s.emptyDraft()
 	} else if valid {
 		last := s.Messages[n-1]
 		valid = n >= 3 && last.Role == "assistant" || last.Role == "user" && last.LocalBash
