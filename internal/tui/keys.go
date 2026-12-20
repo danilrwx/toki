@@ -420,8 +420,14 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		}
 
 		if strings.HasPrefix(value, "/resume ") {
+			var id string
+			if len(c.menu) > 0 {
+				id = strings.TrimPrefix(c.menu[c.selected].value, "/resume ")
+			}
+
 			c.resumeTree = !c.resumeTree
 			c.suggest()
+			c.selectSession(id)
 
 			return nil
 		}

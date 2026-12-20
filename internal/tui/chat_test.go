@@ -1789,3 +1789,35 @@ func TestPanelNavigationAliases(t *testing.T) {
 	c.openContext("")
 	pair(func() int { return c.statsPanel.offset })
 }
+
+func TestResumeTreeBranches(t *testing.T) {
+	c := testChat(t)
+	c.sessions = []agent.Summary{{ID: "leaf", Title: "Fix", Parent: "left"}, {ID: "left", Title: "API", Parent: "root"}, {ID: "right", Title: "UI", Parent: "root"}, {ID: "root", Title: "Plan"}}
+	c.setInput("/resume ")
+
+	tab := func() { c.key(tea.KeyMsg{Type: tea.KeyTab}) }
+	tab()
+
+	for i, label := range []string{"◆ Plan", "├─ API", "│  └─ Fix", "└─ UI"} {
+		if !strings.HasPrefix(c.menu[i].detail, label) {
+			t.Fatal(c.menu)
+		}
+	}
+
+	if c.selected != 2 || !strings.Contains(c.View(), "Parent: #left API") {
+		t.Fatal(c.View())
+	}
+
+	c.setInput("/resume Fix")
+
+	if len(c.menu) != 1 || !strings.HasPrefix(c.menu[0].detail, "↳ Fix") {
+		t.Fatal(c.menu)
+	}
+
+	c.setInput("/resume ")
+	tab()
+
+	if c.menu[c.selected].value != "/resume root" {
+		t.Fatal(c.menu)
+	}
+}

@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -200,10 +201,13 @@ func (c *chat) sessionMenu(query string, reference bool) {
 		c.sessions = list
 	}
 
-	short := func(id string) string { return id[max(0, len(id)-5):] }
+	if c.resumeTree && !reference {
+		c.menu = sessionTree(c.sessions, strings.ToLower(strings.TrimSpace(query)))
+		return
+	}
 
 	list := c.sessions
-	if !reference && !c.resumeTree {
+	if !reference {
 		list = slices.Clone(list)
 		slices.SortStableFunc(list, func(a, b agent.Summary) int {
 			if a.Pinned == b.Pinned {
@@ -218,26 +222,21 @@ func (c *chat) sessionMenu(query string, reference bool) {
 		})
 	}
 
-	var levels map[string]int
-	if c.resumeTree && !reference {
-		list, levels = sessionTree(list)
-	}
-
 	for _, s := range list {
 		if reference && s.Current {
 			continue
 		}
 
-		label := fmt.Sprintf("%s · %s · #%s · ", s.Updated.Format("02 Jan 15:04"), s.Alias, short(s.ID))
+		label := fmt.Sprintf("%s · %s · #%s · ", s.Updated.Format("02 Jan 15:04"), s.Alias, shortSessionID(s.ID))
 		if s.Parent != "" {
-			label += "↳ #" + short(s.Parent) + " · "
+			label += "↳ #" + shortSessionID(s.Parent) + " · "
 		}
 
 		if s.Current {
 			label += "● "
 		}
 
-		if !reference && !c.resumeTree {
+		if !reference {
 			day := s.Updated.Local().Format("02 Jan 2006")
 
 			now := time.Now()
@@ -263,13 +262,9 @@ func (c *chat) sessionMenu(query string, reference bool) {
 				state += "Draft · "
 			}
 
-			label = day + "  " + s.Updated.Local().Format("15:04") + "  " + state + s.Title + " · " + s.Alias + " · #" + short(s.ID)
+			label = day + "  " + s.Updated.Local().Format("15:04") + "  " + state + s.Title + " · " + s.Alias + " · #" + shortSessionID(s.ID)
 		} else {
 			label += s.Title
-		}
-
-		if depth := levels[s.ID]; depth > 0 {
-			label = strings.Repeat("  ", min(10, depth-1)) + "└─ " + label
 		}
 
 		if rank(label, strings.ToLower(strings.TrimSpace(query))) >= 0 {
@@ -283,43 +278,85 @@ func (c *chat) sessionMenu(query string, reference bool) {
 	}
 }
 
-// A deleted parent makes its children roots. Visit each ID at most once,
-// including malformed cycles in imported metadata.
-func sessionTree(list []agent.Summary) ([]agent.Summary, map[string]int) {
-	children := make(map[string][]agent.Summary)
+func shortSessionID(id string) string { return id[max(0, len(id)-5):] }
 
-	ids := make(map[string]bool)
+// Filter before drawing connectors: hidden siblings must not leave dangling lines.
+func sessionTree(list []agent.Summary, query string) []choice {
+	children := make(map[string][]agent.Summary)
+	visible := make(map[string]bool)
+
 	for _, s := range list {
-		ids[s.ID] = true
+		if query != "" && rank(s.Title+" "+s.Alias+" #"+s.ID, query) < 0 {
+			continue
+		}
+
+		visible[s.ID] = true
 		children[s.Parent] = append(children[s.Parent], s)
 	}
 
-	levels := make(map[string]int)
-	ordered := make([]agent.Summary, 0, len(list))
+	rows := make([]choice, 0, len(visible))
+	seen := make(map[string]bool)
 
-	var walk func(agent.Summary, int)
+	var walk func(agent.Summary, string, string)
 
-	walk = func(s agent.Summary, level int) {
-		if _, seen := levels[s.ID]; seen {
+	walk = func(s agent.Summary, connector, indent string) {
+		if seen[s.ID] {
 			return
 		}
 
-		levels[s.ID] = level
+		seen[s.ID] = true
 
-		ordered = append(ordered, s)
-		for _, child := range children[s.ID] {
-			walk(child, level+1)
+		title := singleLine(s.Title)
+		if title == "" {
+			title = "Untitled"
+		}
+
+		if s.Current {
+			title = "● " + title
+		}
+
+		if s.Pinned {
+			title = "★ " + title
+		}
+
+		if s.Running {
+			title += " · Unfinished"
+		} else if s.Draft {
+			title += " · Draft"
+		}
+
+		rows = append(rows, choice{"/resume " + s.ID, connector + title + "  ·  #" + shortSessionID(s.ID)})
+
+		// Keep the nearest ancestor guides visible on deeply nested branches.
+		if utf8.RuneCountInString(indent) > 18 {
+			indent = "…  " + string([]rune(indent)[6:])
+		}
+
+		kids := children[s.ID]
+		for i, kid := range kids {
+			if i == len(kids)-1 {
+				walk(kid, indent+"└─ ", indent+"   ")
+			} else {
+				walk(kid, indent+"├─ ", indent+"│  ")
+			}
 		}
 	}
 	for _, s := range list {
-		if !ids[s.Parent] {
-			walk(s, 0)
+		if visible[s.ID] && !visible[s.Parent] {
+			marker := "◆ "
+			if s.Parent != "" {
+				marker = "↳ "
+			}
+
+			walk(s, marker, "")
+		}
+	}
+	// Retain imported cycles without visiting a session twice.
+	for _, s := range list {
+		if visible[s.ID] && !seen[s.ID] {
+			walk(s, "↳ ", "")
 		}
 	}
 
-	for _, s := range list {
-		walk(s, 0)
-	}
-
-	return ordered, levels
+	return rows
 }

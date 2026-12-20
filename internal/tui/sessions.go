@@ -178,6 +178,22 @@ func (c *chat) resumeView() string {
 		for _, s := range c.sessions {
 			if s.ID == id {
 				detail = singleLine(s.Alias) + " · #" + s.ID + " " + usageFooter(s.Total) + " " + costLabel(s.Total)
+
+				if c.resumeTree {
+					relation := "Root session"
+					if s.Parent != "" {
+						relation = "Parent: #" + shortSessionID(s.Parent)
+						for _, parent := range c.sessions {
+							if parent.ID == s.Parent && parent.Title != "" {
+								relation += " " + singleLine(parent.Title)
+								break
+							}
+						}
+					}
+
+					detail = relation + " · " + s.Updated.Local().Format("02 Jan 15:04") + " · " + detail
+				}
+
 				break
 			}
 		}
@@ -187,14 +203,19 @@ func (c *chat) resumeView() string {
 		detail = c.panelNotice
 	}
 
-	hint := "Enter Resume · Ctrl+R Preview · Ctrl+F Pin · Ctrl+T Rename · Tab Tree · Esc Back"
+	title, toggle := "Resume session", "Tab Tree"
+	if c.resumeTree {
+		title, toggle = "Resume session · Tree", "Tab List"
+	}
+
+	hint := toggle + " · Enter Resume · Ctrl+R Preview · Ctrl+F Pin · Ctrl+T Rename · Esc Back"
 
 	if c.renameID != "" {
 		detail = "New title: " + c.renameText + "▏"
 		hint = "Enter Rename · Esc Cancel"
 	}
 
-	return c.choicePanel("Resume session", strings.TrimPrefix(c.editor.Value(), "/resume "), hint, []string{detail}, func(item choice) string { return singleLine(item.detail) })
+	return c.choicePanel(title, strings.TrimPrefix(c.editor.Value(), "/resume "), hint, []string{detail}, func(item choice) string { return singleLine(item.detail) })
 }
 
 func (c *chat) refreshListing(id string, err error) {
@@ -205,7 +226,10 @@ func (c *chat) refreshListing(id string, err error) {
 
 	c.sessions = nil
 	c.suggest()
+	c.selectSession(id)
+}
 
+func (c *chat) selectSession(id string) {
 	for i, item := range c.menu {
 		if item.value == "/resume "+id {
 			c.selected = i
