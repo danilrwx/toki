@@ -160,25 +160,11 @@ func (c *chat) execute(text string) tea.Cmd {
 	}
 
 	if name == "/resume" {
-		if arg == "" {
-			c.setInput("/resume ")
+		c.setInput("/resume " + arg)
 
-			if len(c.menu) == 0 {
-				c.restoreDraft()
-				c.add("No saved sessions here")
-			}
-
-			return nil
-		}
-
-		if len(c.menu) == 0 {
-			return nil
-		}
-
-		c.restoreDraft()
-
-		if err := c.resume(arg); err != nil {
-			c.add("! " + err.Error())
+		if c.browser == nil || len(c.browser.sessions) == 0 {
+			c.restoreDraft()
+			c.add("No saved sessions here")
 		}
 
 		return nil

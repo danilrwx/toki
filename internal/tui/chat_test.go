@@ -1408,14 +1408,14 @@ func TestResumeTree(t *testing.T) {
 	c.setInput("/resume ")
 	c.key(tea.KeyMsg{Type: tea.KeyTab})
 
-	if len(c.menu) != 3 || c.menu[0].value != "/resume parent" || !strings.Contains(c.menu[1].detail, "└─") {
-		t.Fatal(c.menu)
+	if len(c.browser.menu) != 3 || c.browser.menu[0].value != "parent" || !strings.Contains(c.browser.menu[1].detail, "└─") {
+		t.Fatal(c.browser.menu)
 	}
 
 	c.key(tea.KeyMsg{Type: tea.KeyTab})
 
-	if c.menu[0].value != "/resume child" {
-		t.Fatal(c.menu)
+	if c.browser.menu[0].value != "child" {
+		t.Fatal(c.browser.menu)
 	}
 }
 
@@ -1475,14 +1475,14 @@ func TestResumeRecapKeepsSelection(t *testing.T) {
 	c := testChat(t)
 	c.sessions = []agent.Summary{{ID: "first"}, {ID: "second"}}
 	c.setInput("/resume ")
-	c.selected = 1
+	c.browser.selected = 1
 
 	cmd := c.key(tea.KeyMsg{Type: tea.KeyCtrlR})
-	if cmd == nil || c.statsPanel == nil {
+	if cmd == nil || c.browser.preview == nil {
 		t.Fatal("missing recap")
 	}
 
-	panel := c.statsPanel
+	panel := c.browser.preview
 	c.Update(recapResult{panel, recapText(agent.Recap{Prompt: "question", Answer: "reply"})})
 
 	for _, w := range []int{80, 102} {
@@ -1497,7 +1497,7 @@ func TestResumeRecapKeepsSelection(t *testing.T) {
 	c.key(tea.KeyMsg{Type: tea.KeyEsc})
 	c.Update(recapResult{panel, "late"})
 
-	if c.statsPanel != nil || c.selected != 1 || c.editor.Value() != "/resume " {
+	if c.browser.preview != nil || c.browser.selected != 1 || c.editor.Value() != "/resume " {
 		t.Fatal("lost selection")
 	}
 }
@@ -1527,7 +1527,7 @@ func TestSessionBrowser(t *testing.T) {
 	c.sessions = []agent.Summary{{ID: "first"}, {ID: "second", Pinned: true, Title: "Pinned task", Running: true, Updated: time.Now()}}
 	c.setInput("/resume ")
 
-	if c.menu[0].value != "/resume second" || !strings.Contains(c.View(), "Unfinished") || !strings.Contains(c.View(), "Today") {
+	if c.browser.menu[0].value != "second" || !strings.Contains(c.View(), "Unfinished") || !strings.Contains(c.View(), "Today") {
 		t.Fatal(c.View())
 	}
 
@@ -1543,7 +1543,7 @@ func TestSessionBrowser(t *testing.T) {
 	c.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("draft")})
 	c.key(tea.KeyMsg{Type: tea.KeyEsc})
 
-	if c.renameID != "" || c.sessions[1].Title != "Pinned task" {
+	if c.browser.renameID != "" || c.sessions[1].Title != "Pinned task" {
 		t.Fatal(c.View())
 	}
 }
@@ -1799,34 +1799,34 @@ func TestResumeTreeBranches(t *testing.T) {
 	tab()
 
 	for i, label := range []string{"Plan", "├─ API", "│  └─ Fix", "└─ UI"} {
-		if !strings.HasPrefix(c.menu[i].detail, label) {
-			t.Fatal(c.menu)
+		if !strings.HasPrefix(c.browser.menu[i].detail, label) {
+			t.Fatal(c.browser.menu)
 		}
 	}
 
-	if c.selected != 2 || !strings.Contains(c.View(), "Parent: #left API") {
+	if c.browser.selected != 2 || !strings.Contains(c.View(), "Parent: #left API") {
 		t.Fatal(c.View())
 	}
 
 	c.setInput("/resume Fix")
 
-	if len(c.menu) != 1 || !strings.HasPrefix(c.menu[0].detail, "↳ Fix") {
-		t.Fatal(c.menu)
+	if len(c.browser.menu) != 1 || !strings.HasPrefix(c.browser.menu[0].detail, "↳ Fix") {
+		t.Fatal(c.browser.menu)
 	}
 
 	c.setInput("/resume ")
 	tab()
 
-	if c.menu[c.selected].value != "/resume root" {
-		t.Fatal(c.menu)
+	if c.browser.menu[c.browser.selected].value != "root" {
+		t.Fatal(c.browser.menu)
 	}
 }
 
 func TestTreeTitleAndIDFit(t *testing.T) {
 	c := testChat(t)
 	c.sessions = []agent.Summary{{ID: "session12345", Title: strings.Repeat("界", 30) + " конец"}}
-	c.resumeTree = true
 	c.setInput("/resume ")
+	c.key(tea.KeyMsg{Type: tea.KeyTab})
 
 	for _, width := range []int{32, 48, 96, 120} {
 		c.Update(tea.WindowSizeMsg{Width: width, Height: 16})
@@ -1844,7 +1844,7 @@ func TestTreeTitleAndIDFit(t *testing.T) {
 		}
 	}
 
-	c.statsPanel = &statsPanel{recap: "Preview"}
+	c.browser.preview = &sessionPreview{recap: "Preview"}
 	if !strings.Contains(ansi.Strip(c.View()), "#12345") {
 		t.Fatal(c.View())
 	}
@@ -1854,10 +1854,10 @@ func TestTreeRootColumns(t *testing.T) {
 	c := testChat(t)
 	updated := time.Date(2026, time.March, 9, 15, 4, 0, 0, time.Local)
 	c.sessions = []agent.Summary{{ID: "10181", Title: "hi", Current: true, Updated: updated, Alias: "main"}, {ID: "29278", Title: "ф /status", Alias: "модель界", Updated: updated}, {ID: "97837", Title: "test", Pinned: true, Alias: "other", Updated: updated}}
-	c.resumeTree = true
 	c.setInput("/resume ")
+	c.key(tea.KeyMsg{Type: tea.KeyTab})
 
-	c.selected = 1
+	c.browser.selected = 1
 	for _, width := range []int{189, 80, 40} {
 		c.Update(tea.WindowSizeMsg{Width: width, Height: 16})
 		screen := ansi.Strip(c.View())
@@ -1964,12 +1964,40 @@ func TestSessionBrowserHosts(t *testing.T) {
 		c.key(msg)
 		p.Update(msg)
 
-		if c.browser().selectedID() != p.c.selectedID() || c.browser().query != p.c.query || !strings.HasPrefix(c.View(), p.View()) {
+		if c.browser.selectedID() != p.c.selectedID() || c.browser.query != p.c.query || !strings.HasPrefix(c.View(), p.View()) {
 			t.Fatalf("%s: %s vs %s", msg, c.View(), p.View())
 		}
 	}
 
-	if c.editor.Value() != "/resume " || len(c.menu) != 2 {
+	if c.editor.Value() != "/resume " || len(c.browser.menu) != 2 {
 		t.Fatal("filter clear left browser")
+	}
+}
+
+func TestBrowserOwnsFilterAndIsolatesPreview(t *testing.T) {
+	c := testChat(t)
+	c.sessions = []agent.Summary{{ID: "chat-42", Title: "project"}}
+	c.setInput("/resume ")
+	c.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("proj")})
+
+	if c.editor.Value() != "/resume " || c.browser.query != "proj" || c.browser.selectedID() != "chat-42" {
+		t.Fatal("filter leaked into composer")
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyCtrlR})
+	p := c.browser.preview
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+	c.Update(recapResult{p, "late"})
+
+	if c.browser != nil || c.editor.Value() != "" || c.statsPanel != nil {
+		t.Fatal("stale preview restored")
+	}
+
+	c.images = []string{"attachment"}
+	c.setInput("/resume ")
+
+	if c.browser != nil {
+		t.Fatal("opened over an attachment")
 	}
 }

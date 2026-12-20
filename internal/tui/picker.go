@@ -201,7 +201,16 @@ func (c *chat) sessionMenu(query string, reference bool) {
 		c.sessions = list
 	}
 
-	c.menu = sessionChoices(c.sessions, query, c.resumeTree, reference)
+	if reference {
+		c.menu = sessionChoices(c.sessions, query, false, true)
+		return
+	}
+
+	if c.browser == nil {
+		c.browser = newSessionBrowser(c.ctx, c.agent.Session(), c.sessions, c.screenSize)
+	}
+
+	c.browser.filter(query)
 }
 
 func sessionChoices(list []agent.Summary, query string, tree, reference bool) []choice {
@@ -272,12 +281,7 @@ func sessionChoices(list []agent.Summary, query string, tree, reference bool) []
 		}
 
 		if rank(label, strings.ToLower(strings.TrimSpace(query))) >= 0 {
-			value := "/resume " + s.ID
-			if reference {
-				value = s.ID
-			}
-
-			menu = append(menu, choice{value, strings.Map(terminal.Clean, label)})
+			menu = append(menu, choice{s.ID, strings.Map(terminal.Clean, label)})
 		}
 	}
 
@@ -331,7 +335,7 @@ func sessionTree(list []agent.Summary, query string) []choice {
 			title += " · Draft"
 		}
 
-		rows = append(rows, choice{"/resume " + s.ID, connector + title})
+		rows = append(rows, choice{s.ID, connector + title})
 
 		// Keep the nearest ancestor guides visible on deeply nested branches.
 		if utf8.RuneCountInString(indent) > 18 {

@@ -15,8 +15,14 @@ import (
 	"github.com/danilrwx/toki/internal/terminal"
 )
 
+type sessionPreview struct {
+	recap     string
+	offset    int
+	stopRecap context.CancelFunc
+}
+
 type recapResult struct {
-	panel *statsPanel
+	panel *sessionPreview
 	text  string
 }
 
@@ -25,15 +31,15 @@ func (c *sessionBrowser) previewSession() tea.Cmd {
 		return nil
 	}
 
-	id := strings.TrimPrefix(c.menu[c.selected].value, "/resume ")
+	id := c.selectedID()
 	for _, s := range c.sessions {
 		if s.ID != id {
 			continue
 		}
 
 		ctx, cancel := context.WithCancel(c.ctx)
-		p := &statsPanel{recap: "Loading recap…", stopRecap: cancel}
-		c.statsPanel = p
+		p := &sessionPreview{recap: "Loading recap…", stopRecap: cancel}
+		c.preview = p
 
 		return func() tea.Msg {
 			defer cancel()
@@ -102,14 +108,14 @@ func recapText(r agent.Recap) string {
 	return strings.Join(append(lines, "", recapMetrics(r)), "\n")
 }
 
-func (p statsPanel) recapView(width, height int) string {
+func (p sessionPreview) recapView(width, height int) string {
 	inner, n := panelSize(width, height)
 	return panelScreen("Recap", p.recapRows(inner, n), recapHint, width, height)
 }
 
 const recapHint = "↑↓ scroll · Ctrl+R/Esc back to sessions"
 
-func (p statsPanel) recapRows(width, n int) []string {
+func (p sessionPreview) recapRows(width, n int) []string {
 	rows := strings.Split(ansi.Wrap(p.recap, width, ""), "\n")
 	start := min(p.offset, max(0, len(rows)-n))
 
@@ -154,7 +160,7 @@ func (c *chat) returnToChat(now time.Time) {
 func (c *sessionBrowser) splitRecap() string {
 	inner, n := panelSize(c.width, c.height)
 	left := (inner - 3) / 2
-	right := c.statsPanel.recapRows(inner-left-3, n-1)
+	right := c.preview.recapRows(inner-left-3, n-1)
 	rows := make([]string, n)
 	join := func(a, b string) string {
 		a = ansi.Truncate(a, left, "…")
@@ -180,7 +186,7 @@ func (c *sessionBrowser) splitRecap() string {
 	return panelScreen("Resume session", rows, recapHint, c.width, c.height)
 }
 
-func (p *statsPanel) recapKey(key tea.KeyMsg) bool {
+func (p *sessionPreview) recapKey(key tea.KeyMsg) bool {
 	if key.Paste {
 		return false
 	}

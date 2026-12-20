@@ -35,9 +35,8 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return tea.Suspend
 	}
 
-	if c.renameID != "" {
-		c.browser().renameKey(k)
-		return nil
+	if c.browser != nil {
+		return c.browserKey(k)
 	}
 
 	// Translate list shortcuts before any modal handler consumes the key.
@@ -45,7 +44,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		modal := c.gallery.preview != "" || c.statsPanel != nil || c.statuslineEdit != nil || c.queuePicker != nil
 		if !modal && len(c.menu) == 0 {
 			value := c.editor.Value()
-			if c.picker != "" || c.mention != "" || c.modelMenu() || c.resumePanel() || c.settingsPanel() || c.editIndex == 0 && strings.HasPrefix(value, "/") && !strings.Contains(value, " ") {
+			if c.picker != "" || c.mention != "" || c.modelMenu() || c.settingsPanel() || c.editIndex == 0 && strings.HasPrefix(value, "/") && !strings.Contains(value, " ") {
 				return nil
 			}
 		} else if k.Type == tea.KeyCtrlP {
@@ -96,21 +95,6 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	if c.queuePicker != nil {
 		if k.Paste || c.queuePickerKey(k.String()) {
 			return nil
-		}
-	}
-
-	if c.browsingSessions() {
-		b := c.browser()
-
-		query := b.query
-		if cmd, handled := b.key(k); handled {
-			if query != b.query {
-				c.editor.SetValue("/resume " + b.query)
-			}
-
-			c.statsPanel = b.statsPanel
-
-			return cmd
 		}
 	}
 

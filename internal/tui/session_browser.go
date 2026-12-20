@@ -12,28 +12,37 @@ import (
 	"github.com/danilrwx/toki/internal/agent"
 )
 
-type sessionListing struct {
+// Both hosts send keys to this browser and consume the selected session ID.
+type sessionBrowser struct {
+	screenSize
+	choiceList
 	sessions             []agent.Summary
 	resumeTree           bool
 	renameID, renameText string
+	source               *agent.Session
+	ctx                  context.Context
+	query                string
+	preview              *sessionPreview
 }
 
-// The host supplies its list cursor and filter. Only the host opens a chat.
-type sessionBrowser struct {
-	*choiceList
-	*sessionListing
-	source     *agent.Session
-	ctx        context.Context
-	query      string
-	statsPanel *statsPanel
+func newSessionBrowser(ctx context.Context, source *agent.Session, list []agent.Summary, size screenSize) *sessionBrowser {
+	return &sessionBrowser{ctx: ctx, source: source, sessions: list, screenSize: size}
 }
 
-func (c *chat) browser() *sessionBrowser {
-	return &sessionBrowser{
-		choiceList: &c.choiceList, sessionListing: &c.sessionListing,
-		source: c.agent.Session(), ctx: c.ctx, statsPanel: c.statsPanel,
-		query: strings.TrimPrefix(c.editor.Value(), "/resume "),
+func (c *sessionBrowser) view(status string) string {
+	if c.width < 32 || c.height < 8 {
+		return "Enlarge terminal · Esc exits"
 	}
+
+	if c.preview != nil {
+		if c.width >= 96 {
+			return c.splitRecap()
+		}
+
+		return c.preview.recapView(c.width, c.height)
+	}
+
+	return c.resumeView() + status
 }
 
 func (c *sessionBrowser) filter(query string) {
@@ -47,18 +56,30 @@ func (c *sessionBrowser) selectedID() string {
 		return ""
 	}
 
-	return strings.TrimPrefix(c.menu[c.selected].value, "/resume ")
+	return c.menu[c.selected].value
 }
 
 func (c *sessionBrowser) key(k tea.KeyMsg) (tea.Cmd, bool) {
+	if c.width < 32 || c.height < 8 {
+		return nil, k.Type != tea.KeyEsc && k.Type != tea.KeyCtrlC
+	}
+
+	if c.preview != nil {
+		if c.preview.recapKey(k) {
+			c.preview = nil
+		}
+
+		return nil, true
+	}
+
 	c.panelNotice = ""
 	if c.renameID != "" {
 		c.renameKey(k)
 		return nil, true
 	}
 
-	if k.Alt || k.Paste {
-		return nil, false
+	if k.Alt {
+		return nil, true
 	}
 
 	id := c.selectedID()
@@ -66,6 +87,12 @@ func (c *sessionBrowser) key(k tea.KeyMsg) (tea.Cmd, bool) {
 	switch k.Type {
 	case tea.KeyCtrlU:
 		c.filter("")
+	case tea.KeyRunes:
+		c.filter(c.query + singleLine(string(k.Runes)))
+	case tea.KeyBackspace:
+		if r := []rune(c.query); len(r) > 0 {
+			c.filter(string(r[:len(r)-1]))
+		}
 	case tea.KeyTab:
 		c.resumeTree = !c.resumeTree
 		c.filter(c.query)
@@ -74,7 +101,8 @@ func (c *sessionBrowser) key(k tea.KeyMsg) (tea.Cmd, bool) {
 		return c.previewSession(), true
 	case tea.KeySpace:
 		if c.query != "" || id == "" {
-			return nil, false
+			c.filter(c.query + " ")
+			return nil, true
 		}
 
 		return c.previewSession(), true
@@ -94,7 +122,7 @@ func (c *sessionBrowser) key(k tea.KeyMsg) (tea.Cmd, bool) {
 			c.selected = (c.selected + step + n) % n
 		}
 	case tea.KeyPgUp, tea.KeyPgDown:
-		step := max(1, c.choiceCount(len(c.resumeDetails())))
+		step := max(1, c.choiceCount(c.screenSize, len(c.resumeDetails())))
 		if k.Type == tea.KeyPgUp {
 			step = -step
 		}
@@ -108,13 +136,28 @@ func (c *sessionBrowser) key(k tea.KeyMsg) (tea.Cmd, bool) {
 }
 
 func (c *sessionBrowser) mouse(m tea.MouseMsg) {
+	if c.width < 32 || c.height < 8 {
+		return
+	}
+
+	if c.preview != nil {
+		switch m.Button {
+		case tea.MouseButtonWheelUp:
+			c.preview.offset = max(0, c.preview.offset-3)
+		case tea.MouseButtonWheelDown:
+			c.preview.offset += 3
+		}
+
+		return
+	}
+
 	if m.Action != tea.MouseActionPress || len(c.menu) == 0 || c.renameID != "" {
 		return
 	}
 
 	switch m.Button {
 	case tea.MouseButtonLeft:
-		n := c.choiceCount(len(c.resumeDetails()))
+		n := c.choiceCount(c.screenSize, len(c.resumeDetails()))
 		if row := m.Y - 2; row >= 0 && row < n {
 			c.selected = c.menuStart(n) + row
 		}
@@ -148,7 +191,7 @@ func (c *sessionBrowser) sessionLabel(item choice, width int) string {
 		return text
 	}
 
-	id := strings.TrimPrefix(item.value, "/resume ")
+	id := item.value
 	for _, s := range c.sessions {
 		if s.ID != id {
 			continue
@@ -191,7 +234,7 @@ func (c *sessionBrowser) resumeDetails() []string {
 	var preview []string
 
 	if len(c.menu) > 0 {
-		id := strings.TrimPrefix(c.menu[c.selected].value, "/resume ")
+		id := c.menu[c.selected].value
 		for _, s := range c.sessions {
 			if s.ID == id {
 				detail = singleLine(s.Alias) + " · #" + s.ID + " " + usageFooter(s.Total) + " " + costLabel(s.Total)
@@ -243,7 +286,7 @@ func (c *sessionBrowser) resumeView() string {
 		hint = "Enter Rename · Esc Cancel"
 	}
 
-	return c.choicePanel(title, c.query, hint, c.resumeDetails(), func(item choice) string { return c.sessionLabel(item, inner-3) })
+	return c.choicePanel(c.screenSize, title, c.query, hint, c.resumeDetails(), func(item choice) string { return c.sessionLabel(item, inner-3) })
 }
 
 func (c *sessionBrowser) refreshListing(id string, err error) {
@@ -265,7 +308,7 @@ func (c *sessionBrowser) refreshListing(id string, err error) {
 
 func (c *sessionBrowser) selectSession(id string) {
 	for i, item := range c.menu {
-		if item.value == "/resume "+id {
+		if item.value == id {
 			c.selected = i
 			break
 		}

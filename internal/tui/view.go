@@ -105,16 +105,12 @@ func (c *chat) viewScreen() string {
 		return c.gallery.view(c.width, c.height)
 	}
 
-	if c.statsPanel != nil {
-		if c.statsPanel.recap != "" && c.resumePanel() && c.width >= 96 {
-			return c.browser().splitRecap()
-		}
-
-		return c.statsPanel.view(c.width, c.height)
+	if c.browser != nil {
+		return c.browser.view(c.panelStatus())
 	}
 
-	if c.resumePanel() {
-		return c.browser().resumeView() + c.panelStatus()
+	if c.statsPanel != nil {
+		return c.statsPanel.view(c.width, c.height)
 	}
 
 	if c.modelPanel() {
@@ -175,12 +171,8 @@ func (c *chat) viewScreen() string {
 				}
 			}
 
-			if c.picker != "" || strings.HasPrefix(c.mention, "@@") || strings.HasPrefix(item.value, "/resume ") {
+			if c.picker != "" || strings.HasPrefix(c.mention, "@@") {
 				label = item.detail
-				if c.picker == "" && c.resumeTree && strings.HasPrefix(item.value, "/resume ") {
-					label = c.browser().sessionLabel(item, c.width-3)
-				}
-
 				if c.picker == "search" {
 					label = highlightMatch(label, c.editor.Value())
 				}

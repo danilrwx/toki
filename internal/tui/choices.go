@@ -15,20 +15,21 @@ func (c *chat) settingsPanel() bool {
 	return c.height >= 8 && c.width >= 32 && c.cancel == nil && c.editIndex == 0 && c.picker == "" && len(c.images) == 0 && strings.HasPrefix(c.editor.Value(), settingsPrefix)
 }
 
+type screenSize struct{ width, height int }
+
 type choiceList struct {
-	width, height int
-	menu          []choice
-	selected      int
-	panelNotice   string
+	menu        []choice
+	selected    int
+	panelNotice string
 }
 
-func (c *choiceList) choiceCount(details int) int {
-	_, count := panelSize(c.width, c.height-1)
+func (c *choiceList) choiceCount(size screenSize, details int) int {
+	_, count := panelSize(size.width, size.height-1)
 	return min(len(c.menu), count-2-details)
 }
 
 func (c *chat) choicePanel(title, query, hint string, details []string, label func(choice) string) string {
-	return c.choiceList.choicePanel(title, query, hint, details, label) + c.panelStatus()
+	return c.choiceList.choicePanel(c.screenSize, title, query, hint, details, label) + c.panelStatus()
 }
 
 func (c *chat) panelStatus() string {
@@ -37,12 +38,12 @@ func (c *chat) panelStatus() string {
 
 // Keep selection and filtering in the existing command picker. Each choice
 // occupies one line so resizing never changes the selected action.
-func (c *choiceList) choicePanel(title, query, hint string, details []string, label func(choice) string) string {
-	inner, count := panelSize(c.width, c.height-1)
+func (c *choiceList) choicePanel(size screenSize, title, query, hint string, details []string, label func(choice) string) string {
+	inner, count := panelSize(size.width, size.height-1)
 	rows := make([]string, count)
 	rows[0] = terminal.Dim.Render("Filter  ") + singleLine(query) + terminal.Marker.Render("▏")
 
-	n := c.choiceCount(len(details))
+	n := c.choiceCount(size, len(details))
 	if n < 1 {
 		rows[1] = terminal.Dim.Render("No matches")
 	} else {
@@ -58,7 +59,7 @@ func (c *choiceList) choicePanel(title, query, hint string, details []string, la
 
 	copy(rows[count-len(details):], details)
 
-	return panelScreen(title, rows, hint, c.width, c.height-1) + "\n"
+	return panelScreen(title, rows, hint, size.width, size.height-1) + "\n"
 }
 
 var settingInfo = map[string]struct{ group, help string }{

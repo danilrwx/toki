@@ -53,11 +53,8 @@ func PickSession(ctx context.Context, in, out *os.File, base *agent.Session, mou
 }
 
 func newStartupPicker(ctx context.Context, base *agent.Session, list []agent.Summary, notice string) *startupPicker {
-	b := &sessionBrowser{
-		ctx: ctx, source: base,
-		sessionListing: &sessionListing{sessions: list},
-		choiceList:     &choiceList{width: 80, height: 24, panelNotice: notice},
-	}
+	b := newSessionBrowser(ctx, base, list, screenSize{width: 80, height: 24})
+	b.panelNotice = notice
 	b.filter("")
 
 	return &startupPicker{c: b}
@@ -65,22 +62,7 @@ func newStartupPicker(ctx context.Context, base *agent.Session, list []agent.Sum
 
 func (p *startupPicker) Init() tea.Cmd { return nil }
 
-func (p *startupPicker) View() string {
-	c := p.c
-	if c.width < 32 || c.height < 8 {
-		return "Enlarge terminal · Esc exits"
-	}
-
-	if c.statsPanel != nil {
-		if c.width >= 96 {
-			return c.splitRecap()
-		}
-
-		return c.statsPanel.view(c.width, c.height)
-	}
-
-	return c.resumeView()
-}
+func (p *startupPicker) View() string { return p.c.view("") }
 
 func (p *startupPicker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	c := p.c
@@ -92,30 +74,14 @@ func (p *startupPicker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		c.width, c.height = m.Width, m.Height
 	case recapResult:
-		if c.statsPanel == m.panel {
+		if c.preview == m.panel {
 			m.panel.recap = m.text
 		}
 	case tea.MouseMsg:
-		if p.mouseEnabled && c.statsPanel == nil && c.width >= 32 && c.height >= 8 {
+		if p.mouseEnabled {
 			c.mouse(m)
 		}
 	case tea.KeyMsg:
-		if c.statsPanel != nil {
-			if c.statsPanel.recapKey(m) {
-				c.statsPanel = nil
-			}
-
-			return p, nil
-		}
-
-		if c.width < 32 || c.height < 8 {
-			if m.Type == tea.KeyEsc || m.Type == tea.KeyCtrlC {
-				return p, tea.Quit
-			}
-
-			return p, nil
-		}
-
 		if cmd, handled := c.key(m); handled {
 			return p, cmd
 		}
@@ -135,14 +101,6 @@ func (p *startupPicker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return p, tea.Quit
 				}
 			}
-		case tea.KeyBackspace:
-			if r := []rune(c.query); len(r) > 0 {
-				c.filter(string(r[:len(r)-1]))
-			}
-		case tea.KeySpace:
-			c.filter(c.query + " ")
-		case tea.KeyRunes:
-			c.filter(c.query + singleLine(string(m.Runes)))
 		}
 	}
 

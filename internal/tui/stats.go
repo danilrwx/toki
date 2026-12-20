@@ -15,7 +15,6 @@
 package tui
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -28,9 +27,8 @@ import (
 )
 
 type statsPanel struct {
-	tools           *toolPanel
-	stopRecap       context.CancelFunc
-	recap           string
+	tools *toolPanel
+
 	contextPanel    *contextPanel
 	card            *statusCard
 	savings         *agent.ContextStats
@@ -107,14 +105,6 @@ func (c *chat) statsKey(key tea.KeyMsg) tea.Cmd {
 
 	if p.tools != nil {
 		return c.toolKey(key.String())
-	}
-
-	if p.recap != "" {
-		if p.recapKey(key) {
-			c.statsPanel = nil
-		}
-
-		return nil
 	}
 
 	if p.contextPanel != nil {
@@ -201,10 +191,6 @@ func panelTabs(width int, tabs []string, selected int) string {
 func (p statsPanel) view(width, height int) string {
 	if p.tools != nil {
 		return p.tools.view(width, height, p.offset)
-	}
-
-	if p.recap != "" {
-		return p.recapView(width, height)
 	}
 
 	w := max(1, width)

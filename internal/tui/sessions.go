@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/terminal"
 )
@@ -67,7 +68,7 @@ func (c *chat) open(a *agent.Agent) {
 	c.composer = composer{editor: c.editor}
 	c.sessions = nil
 	c.panelNotice = ""
-	c.renameID, c.renameText = "", ""
+	c.closeBrowser()
 	c.warned = time.Time{}
 	c.lastActive = time.Now()
 	c.recapShown = false
@@ -170,8 +171,37 @@ func (c *chat) resume(id string) error {
 	return nil
 }
 
-func (c *chat) resumePanel() bool { return c.height >= 8 && c.width >= 32 && c.browsingSessions() }
+func (c *chat) closeBrowser() {
+	if c.browser != nil && c.browser.preview != nil {
+		c.browser.preview.stopRecap()
+	}
 
-func (c *chat) browsingSessions() bool {
-	return c.cancel == nil && c.editIndex == 0 && c.picker == "" && len(c.images) == 0 && strings.HasPrefix(c.editor.Value(), "/resume ")
+	c.browser = nil
+}
+
+func (c *chat) browserKey(k tea.KeyMsg) tea.Cmd {
+	b := c.browser
+	if cmd, handled := b.key(k); handled {
+		return cmd
+	}
+
+	switch k.Type {
+	case tea.KeyEsc, tea.KeyCtrlC:
+		c.restoreDraft()
+	case tea.KeyEnter:
+		if c.pasting {
+			return nil
+		}
+
+		if id := b.selectedID(); id != "" {
+			c.recordSlashUsage("/resume", time.Now())
+			c.restoreDraft()
+
+			if err := c.resume(id); err != nil {
+				c.add("! " + err.Error())
+			}
+		}
+	}
+
+	return nil
 }

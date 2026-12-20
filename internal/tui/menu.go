@@ -83,6 +83,9 @@ func (c *chat) suggest() {
 	c.selected = 0
 
 	text := c.editor.Value()
+	if !strings.HasPrefix(text, "/resume ") || c.picker != "" {
+		c.closeBrowser()
+	}
 
 	c.mention = ""
 	if c.statuslineEdit != nil {
@@ -192,7 +195,7 @@ func (c *chat) commandChoices(name, q, prefix string) {
 			choices = append(choices, choice{level, ""})
 		}
 	case "/resume":
-		if c.cancel != nil {
+		if c.cancel != nil || c.editIndex != 0 || len(c.images) > 0 {
 			return
 		}
 

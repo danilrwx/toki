@@ -110,7 +110,9 @@ type chat struct {
 	queuePicker   *queuePicker
 	warned        time.Time
 	startupSkills []string
-	sessionListing
+	sessions      []agent.Summary
+	browser       *sessionBrowser
+	screenSize
 	toolFinished func(agent.ToolFinished)
 	emit         func(agent.ToolEvent)
 	ctx          context.Context
@@ -136,7 +138,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 
 	c := &chat{
 		terminal: out, ctx: ctx, cfg: cfg, initial: input, workspace: workspace,
-		composer: composer{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, choiceList: choiceList{width: 80, height: 24},
+		composer: composer{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, screenSize: screenSize{width: 80, height: 24},
 	}
 	c.commandUsage = readCommandUsage(cfg.Paths.Config)
 	c.editor.ShowLineNumbers = false
@@ -326,7 +328,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch m := msg.(type) {
 	case recapResult:
-		if c.statsPanel == m.panel {
+		if c.browser != nil && c.browser.preview == m.panel {
 			m.panel.recap = m.text
 		}
 	case tea.FocusMsg:
@@ -377,6 +379,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		c.width, c.height = max(1, m.Width), max(1, m.Height)
+		if c.browser != nil {
+			c.browser.screenSize = c.screenSize
+		}
+
 		c.view.Width = c.width
 		c.editor.SetWidth(max(5, c.width))
 		c.layout()
@@ -638,7 +644,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.frame = 0
 	}
 
-	if c.statsPanel != nil && c.cancel == nil && c.statsPanel.contextPanel == nil && c.statsPanel.recap == "" {
+	if c.statsPanel != nil && c.cancel == nil && c.statsPanel.contextPanel == nil {
 		c.loadStatusTab()
 	}
 
