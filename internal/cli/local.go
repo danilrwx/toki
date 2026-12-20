@@ -30,7 +30,9 @@ import (
 	"time"
 
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/config"
 	"github.com/danilrwx/toki/internal/mcp"
+	"github.com/danilrwx/toki/internal/terminal"
 )
 
 const (
@@ -39,7 +41,7 @@ const (
 )
 
 func (paths appPaths) configCommand(ctx context.Context, action, path string, in io.Reader, out, log io.Writer) error {
-	config := paths.configPath(path)
+	file := paths.ConfigPath(path)
 
 	switch action {
 	case "edit":
@@ -52,13 +54,13 @@ func (paths appPaths) configCommand(ctx context.Context, action, path string, in
 			return errors.New("set VISUAL or EDITOR first")
 		}
 
-		abs, err := filepath.Abs(config)
+		abs, err := filepath.Abs(file)
 		if err != nil {
 			return err
 		}
 
 		if _, err := os.Stat(abs); errors.Is(err, os.ErrNotExist) {
-			if err := createConfig(abs); err != nil {
+			if err := config.Create(abs); err != nil {
 				return err
 			}
 		}
@@ -68,7 +70,7 @@ func (paths appPaths) configCommand(ctx context.Context, action, path string, in
 
 		return cmd.Run()
 	case "show", "validate":
-		cfg, err := paths.inspect(config)
+		cfg, err := paths.Inspect(file)
 		if err != nil {
 			if action == "show" {
 				return errors.New("configuration missing or invalid · tk config validate")
@@ -77,7 +79,7 @@ func (paths appPaths) configCommand(ctx context.Context, action, path string, in
 			return fmt.Errorf("invalid or missing config: %w", err)
 		}
 
-		if _, err := mcp.Load(paths.config); err != nil {
+		if _, err := mcp.Load(paths.Config); err != nil {
 			if action == "show" {
 				return errors.New("invalid MCP configuration · tk config validate")
 			}
@@ -90,7 +92,7 @@ func (paths appPaths) configCommand(ctx context.Context, action, path string, in
 			return nil
 		}
 		// A whitelist, not a redacted copy of arbitrary input YAML.
-		fmt.Fprintf(out, "Default model: %s\nContext budget: %s\nCache retention: %s\nCache keepalive: %t\nWelcome screen: %t\nAutomatic updates: %t\nSubscription refresh: %t\n", strings.Map(clean, cfg.Default), cfg.Context.Budget.String(), retentionName(cfg.Cache.Retention), cfg.Cache.KeepaliveEnabled(), cfg.welcomeEnabled(), cfg.updatesEnabled(), cfg.refreshLimits())
+		fmt.Fprintf(out, "Default model: %s\nContext budget: %s\nCache retention: %s\nCache keepalive: %t\nWelcome screen: %t\nAutomatic updates: %t\nSubscription refresh: %t\n", strings.Map(terminal.Clean, cfg.Default), cfg.Context.Budget.String(), retentionName(cfg.Cache.Retention), cfg.Cache.KeepaliveEnabled(), cfg.WelcomeEnabled(), cfg.UpdatesEnabled(), cfg.RefreshLimits())
 		fmt.Fprintln(out, "Providers:")
 
 		for _, name := range slices.Sorted(maps.Keys(cfg.Providers)) {
@@ -124,7 +126,7 @@ func (paths appPaths) doctor(args []string, version string, out io.Writer) error
 	info, err := os.Stat(os.Getenv("SSH_AUTH_SOCK"))
 	fmt.Fprintf(out, "SSH socket   %s\n", availability(err == nil && info.Mode()&os.ModeSocket != 0))
 
-	cfg, err := paths.inspect(paths.configPath(""))
+	cfg, err := paths.Inspect(paths.ConfigPath(""))
 	if err != nil {
 		fmt.Fprintln(out, "Config       missing or invalid · tk config validate")
 	} else {
@@ -132,7 +134,7 @@ func (paths appPaths) doctor(args []string, version string, out io.Writer) error
 		writeAuth(out, cfg)
 	}
 
-	servers, err := mcp.Load(paths.config)
+	servers, err := mcp.Load(paths.Config)
 	if err != nil {
 		fmt.Fprintln(out, "MCP          invalid configuration")
 	} else {
@@ -151,7 +153,7 @@ func (paths appPaths) doctor(args []string, version string, out io.Writer) error
 		}
 	}
 
-	base, err := agent.OpenSessionAt(paths.home, paths.project, false)
+	base, err := agent.OpenSessionAt(paths.Home, paths.Project, false)
 	if err == nil {
 		if list, err := base.List(); err == nil {
 			fmt.Fprintf(out, "Sessions     %d here\n", len(list))
@@ -169,10 +171,10 @@ func availability(ok bool) string {
 	return "not found"
 }
 
-func writeAuth(out io.Writer, cfg configFile) {
+func writeAuth(out io.Writer, cfg config.File) {
 	for _, name := range slices.Sorted(maps.Keys(cfg.Providers)) {
 		p := cfg.Providers[name]
-		if state := p.status(name); state != "" {
+		if state := p.Status(name); state != "" {
 			fmt.Fprintf(out, "%-12s %s · %s\n", name, p.Auth, state)
 		}
 	}
@@ -188,7 +190,7 @@ func (paths appPaths) whoami(args []string, out io.Writer) error {
 		return errors.New("usage: tk whoami")
 	}
 
-	cfg, err := paths.inspect(paths.configPath(""))
+	cfg, err := paths.Inspect(paths.ConfigPath(""))
 	if err != nil {
 		return errors.New("configuration missing or invalid · tk config validate")
 	}
@@ -200,7 +202,7 @@ func (paths appPaths) whoami(args []string, out io.Writer) error {
 }
 
 func (paths appPaths) sessions(action, id string, asJSON, apply bool, age time.Duration, out io.Writer) error {
-	base, err := agent.OpenSessionAt(paths.home, paths.project, false)
+	base, err := agent.OpenSessionAt(paths.Home, paths.Project, false)
 	if err != nil {
 		return err
 	}
@@ -217,7 +219,7 @@ func (paths appPaths) sessions(action, id string, asJSON, apply bool, age time.D
 		}
 
 		for _, s := range list {
-			fmt.Fprintf(out, "%s\t%s\t%s\t%s\n", s.ID, s.Updated.Format("2006-01-02 15:04"), strings.Map(clean, s.Alias), strings.Map(clean, s.Title))
+			fmt.Fprintf(out, "%s\t%s\t%s\t%s\n", s.ID, s.Updated.Format("2006-01-02 15:04"), strings.Map(terminal.Clean, s.Alias), strings.Map(terminal.Clean, s.Title))
 		}
 	case "export":
 		s, err := base.OpenSaved(id)
@@ -238,7 +240,7 @@ func (paths appPaths) sessions(action, id string, asJSON, apply bool, age time.D
 					RanTool bool   `json:"ran_tool,omitempty"`
 				}{kind, entry.Text, len(entry.Images), entry.RanTool})
 			} else {
-				_, err = fmt.Fprintf(out, "### %s\n\n%s\n\n", kind, strings.Map(clean, entry.Text))
+				_, err = fmt.Fprintf(out, "### %s\n\n%s\n\n", kind, strings.Map(terminal.Clean, entry.Text))
 			}
 
 			if err != nil {
@@ -288,7 +290,7 @@ func (paths appPaths) sessions(action, id string, asJSON, apply bool, age time.D
 }
 
 func (paths appPaths) usageCommand(asJSON bool, out io.Writer) error {
-	base, err := agent.OpenSessionAt(paths.home, paths.project, false)
+	base, err := agent.OpenSessionAt(paths.Home, paths.Project, false)
 	if err != nil {
 		return err
 	}
@@ -326,10 +328,10 @@ func (paths appPaths) usageCommand(asJSON bool, out io.Writer) error {
 		}{total, rows})
 	}
 
-	fmt.Fprintf(out, "Current directory · %d saved sessions\n%s\n", len(rows), usageReport(total, agent.Usage{}))
+	fmt.Fprintf(out, "Current directory · %d saved sessions\n%s\n", len(rows), terminal.UsageReport(total, agent.Usage{}))
 
 	for _, r := range rows {
-		fmt.Fprintf(out, "%s\n%s\n", r.ID, usageReport(r.Usage, agent.Usage{}))
+		fmt.Fprintf(out, "%s\n%s\n", r.ID, terminal.UsageReport(r.Usage, agent.Usage{}))
 	}
 
 	return nil
@@ -341,4 +343,37 @@ func retentionName(name string) string {
 	}
 
 	return name
+}
+
+func (paths appPaths) periodUsage(out io.Writer, period string, all, asJSON bool) error {
+	if period == "" {
+		period = "all"
+	}
+
+	i := terminal.PeriodIndex(period)
+	if i < 0 {
+		return fmt.Errorf("unknown period: use today, week, month or all")
+	}
+
+	base, err := agent.OpenSessionAt(paths.Home, paths.Project, false)
+	if err != nil {
+		return err
+	}
+
+	log, err := base.ActivityLog(all)
+	if err != nil {
+		return err
+	}
+
+	now := time.Now()
+	window := terminal.Periods[i]
+
+	summary := log.Summary(now, window.Days, all)
+	if asJSON {
+		return json.NewEncoder(out).Encode(summary)
+	}
+
+	_, err = fmt.Fprintln(out, strings.Join(window.ActivityLines(76, summary, now, all, true), "\n"))
+
+	return err
 }

@@ -1,0 +1,270 @@
+// Copyright 2026 Daniil Antoshin
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package config loads local settings, provider catalogs and model preferences.
+package config
+
+import (
+	"bytes"
+	_ "embed"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/mcp"
+)
+
+//go:embed config.example.yaml
+var exampleConfig string
+
+func Example() string { return exampleConfig }
+
+func Create(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+
+	_, err = f.WriteString(exampleConfig)
+
+	return errors.Join(err, f.Close())
+}
+
+func (cfg File) ConfigureAgent(a *agent.Agent) {
+	a.SetServers(cfg.Servers)
+	a.SetBashEnv(cfg.Bash)
+	a.SetCachePolicy(cfg.Cache)
+	cfg.ConfigureContext(a)
+}
+
+type File struct {
+	NoColor bool                `yaml:"-"`
+	Paths   Paths               `yaml:"-"`
+	Context agent.ContextPolicy `yaml:"context"`
+	UI      struct {
+		Mouse               *bool `yaml:"mouse"`
+		ShowBash            bool  `yaml:"show_bash"`
+		Welcome             *bool `yaml:"welcome"`
+		SubscriptionRefresh *bool `yaml:"subscription_refresh"`
+	} `yaml:"ui"`
+	Update struct {
+		Automatic *bool `yaml:"automatic"`
+	} `yaml:"update"`
+	Version   string                 `yaml:"-"`
+	Cache     agent.CachePolicy      `yaml:"cache"`
+	Bash      agent.BashEnv          `yaml:"bash"`
+	Servers   mcp.Servers            `yaml:"-"`
+	Providers map[string]Provider    `yaml:"providers"`
+	Aliases   map[string]string      `yaml:"aliases"`
+	Default   string                 `yaml:"default"`
+	Effort    map[string]string      `yaml:"effort"`
+	Models    map[string]agent.Model `yaml:"models"`
+	Path      string                 `yaml:"-"`
+}
+
+func (paths Paths) Read(config string) (File, error) {
+	cfg, err := paths.Inspect(config)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := Create(config); err != nil {
+			return cfg, err
+		}
+
+		return cfg, fmt.Errorf("created %s; check the endpoint, replace YOUR_MODEL_ID and set the API key environment variable before retrying", config)
+	}
+
+	return cfg, err
+}
+
+func (cfg File) decode(config string, data []byte) (File, error) {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+
+	if err := dec.Decode(&cfg); err != nil {
+		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
+
+	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return cfg, fmt.Errorf("%s: expected one YAML document", config)
+	}
+
+	if err := cfg.Context.Validate(); err != nil {
+		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
+
+	if err := cfg.Cache.Validate(); err != nil {
+		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
+
+	if err := cfg.Bash.Validate(); err != nil {
+		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
+
+	if err := cfg.Prepare(); err != nil {
+		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
+
+	cfg.loadDefaultModel()
+
+	return cfg, nil
+}
+
+func (cfg File) SelectModel(alias string) (agent.Model, string, error) {
+	if alias == "" {
+		alias = cfg.Default
+	}
+
+	model, ok := cfg.Models[alias]
+	if !ok && strings.Contains(alias, "/") {
+		var err error
+
+		model, err = cfg.resolve(alias)
+		if err != nil {
+			return agent.Model{}, "", err
+		}
+
+		cfg.Models[alias] = model
+	}
+
+	if model.ID == "YOUR_MODEL_ID" {
+		return agent.Model{}, "", fmt.Errorf("replace YOUR_MODEL_ID in %s before retrying", cfg.Path)
+	}
+
+	if model.ID == "" {
+		return agent.Model{}, "", fmt.Errorf("unknown model: %q", alias)
+	}
+
+	model.Reasoning = cfg.ModelEffort(alias, model)
+
+	return cfg.priceModel(model), alias, nil
+}
+
+func (cfg File) ModelEffort(alias string, model agent.Model) string {
+	if effort, ok := cfg.Effort[alias]; ok {
+		return effort
+	}
+
+	return model.Reasoning
+}
+
+func (cfg File) ConfigureContext(a *agent.Agent) {
+	model := cfg.Models[a.Session().Alias]
+	policy := cfg.ContextPolicy(model)
+	a.SetContextPolicy(policy)
+}
+
+func (cfg File) ContextPolicy(model agent.Model) agent.ContextPolicy {
+	policy := cfg.Context
+
+	policy.Window = model.ContextWindow
+	if policy.Window == 0 {
+		policy.Window, _ = ReferenceWindow(model)
+	}
+
+	if p := ReferencePrices(model); p != nil && p.Long != nil {
+		policy.StandardLimit = p.Above
+		if !policy.AllowsExtended() && (policy.Window == 0 || policy.Window > p.Above) {
+			policy.Window = p.Above
+		}
+	}
+
+	return policy
+}
+
+func (paths Paths) ConfigPath(config string) string {
+	root := paths.Config
+	if config == "" {
+		config = filepath.Join(root, "config.yaml")
+		if _, err := os.Stat(config); errors.Is(err, os.ErrNotExist) {
+			legacy := filepath.Join(root, "config.json")
+			if _, err := os.Stat(legacy); err == nil {
+				config = legacy
+			}
+		}
+	}
+
+	return config
+}
+
+const configLimit = 4 << 20
+
+// Inspection must not write a default config or contact any service.
+func (paths Paths) Inspect(config string) (File, error) {
+	cfg := File{Path: config, Paths: paths}
+
+	info, err := os.Stat(config)
+	if err != nil {
+		return cfg, err
+	}
+
+	if !info.Mode().IsRegular() {
+		return cfg, errors.New("configuration must be a regular file")
+	}
+
+	f, err := os.Open(config)
+	if err != nil {
+		return cfg, err
+	}
+	defer func() { _ = f.Close() }()
+
+	data, err := io.ReadAll(io.LimitReader(f, configLimit+1))
+	if err != nil {
+		return cfg, err
+	}
+
+	if len(data) > configLimit {
+		return cfg, errors.New("configuration exceeds 4 MiB")
+	}
+
+	return cfg.decode(config, data)
+}
+
+func (cfg File) WelcomeEnabled() bool {
+	return os.Getenv("TOKI_WELCOME") != "0" && (cfg.UI.Welcome == nil || *cfg.UI.Welcome)
+}
+
+func (cfg File) UpdatesEnabled() bool {
+	return os.Getenv("TOKI_AUTO_UPDATE") != "0" && (cfg.Update.Automatic == nil || *cfg.Update.Automatic)
+}
+
+func (cfg File) RefreshLimits() bool {
+	return cfg.UI.SubscriptionRefresh == nil || *cfg.UI.SubscriptionRefresh
+}
+
+type Paths struct{ Home, Project, Config, Cache string }
+
+func LocalPaths() (Paths, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return Paths{}, err
+	}
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		return Paths{}, err
+	}
+
+	cache, _ := os.UserCacheDir()
+
+	return Paths{Home: home, Project: cwd, Config: filepath.Join(home, ".config", "toki"), Cache: cache}, nil
+}

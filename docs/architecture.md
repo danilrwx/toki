@@ -5,16 +5,18 @@ SPDX-License-Identifier: Apache-2.0
 
 # Working on Toki
 
-`cmd/tk` starts one process. `internal/cli` discovers paths, reads configuration and starts either a print run or an interactive chat. Both use `internal/agent`. The agent does not import the terminal UI.
+`cmd/tk` starts one process. `internal/cli` parses flags, loads `internal/config` and either runs a print session or calls `internal/tui.Run`. Only `tui` owns Bubble Tea state. Both modes use `internal/terminal` for presentation and `internal/agent` for conversation state. None of those packages imports `cli`.
 
 ## Where changes belong
 
 | Change | Start here |
 | --- | --- |
 | Shell command or flag | `cli/commands.go` defines the command tree. `cli/cli.go` starts conversations. |
-| Chat command | `cli/menu.go` lists and completes commands. `cli/slash.go` dispatches them. Keep behavior with its feature, such as `search.go`. |
-| Configuration | `cli/config.go` reads and validates the file. Only startup can create the initial file. `cli/settings.go` handles interactive changes. |
-| Turn, steering or retry | `agent/agent.go` coordinates the turn. `agent/retry.go` decides which inputs are safe to reuse. `cli/run.go` owns cancellation and joins the worker. |
+| Chat command | `tui/menu.go` lists and completes commands. `tui/slash.go` dispatches them. Keep behavior with its feature, such as `search.go`. |
+| Configuration | `config/config.go` reads and validates the file. `config/catalog.go` loads provider metadata. `tui/settings.go` handles interactive changes. |
+| Terminal output | `terminal/render.go` renders Markdown. `terminal/reply.go` lays out code blocks and copy targets. `terminal/activity.go` formats reports for both `tk usage` and `/status`. |
+| Subscription limits | `codex/limits.go` speaks to the local app server. `tui/subscription.go` schedules checks and discards stale results. |
+| Turn, steering or retry | `agent/agent.go` coordinates the turn. `agent/retry.go` decides which inputs are safe to reuse. `tui/run.go` owns cancellation and joins the worker. |
 | Model request | `agent/request.go` prepares the request and accounts for the reply. `agent/http.go` handles transport. `responses.go`, `completions.go`, `anthropic.go` and `stream.go` handle provider formats. |
 | Saved chat | `agent/session.go` opens and locks the chat. `store.go` commits journal and metadata. `session_index.go` lists, renames and prunes chats. `branch.go` copies a history or prefix. |
 | Tool output | `agent/output` transforms complete text without I/O. `agent/filter.go` stores the original before returning a preview. `agent/context.go` and `read_diff.go` shorten later reads only in the model projection. |

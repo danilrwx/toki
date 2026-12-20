@@ -27,6 +27,7 @@ import (
 	"testing"
 
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/config"
 )
 
 func TestPrint(t *testing.T) {
@@ -193,11 +194,16 @@ func TestFirstRun(t *testing.T) {
 		}
 
 		data, err := os.ReadFile(path)
-		if err != nil || !bytes.Equal(data, exampleConfig) || bytes.Contains(data, []byte("not-for-disk")) {
+		if err != nil || !bytes.Equal(data, []byte(config.Example())) || bytes.Contains(data, []byte("not-for-disk")) {
 			t.Fatal("bad template", err)
 		}
 
-		if _, _, err := loadModel(path, ""); err == nil || !strings.Contains(err.Error(), "YOUR_MODEL_ID") {
+		cfg, err := readConfig(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, _, err := cfg.SelectModel(""); err == nil || !strings.Contains(err.Error(), "YOUR_MODEL_ID") {
 			t.Fatal(err)
 		}
 
@@ -205,7 +211,7 @@ func TestFirstRun(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if _, _, err := loadModel(path, ""); err == nil {
+		if _, err := readConfig(path); err == nil {
 			t.Fatal("accepted invalid config")
 		}
 
@@ -362,125 +368,9 @@ func TestResume(t *testing.T) {
 	}
 }
 
-func TestYAMLConfig(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.yaml")
-
-	data := strings.Replace(string(exampleConfig), "YOUR_MODEL_ID", "fixture # comment", 1)
-	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	model, alias, err := loadModel(path, "")
-	if err != nil || alias != "work" || model.ID != "fixture" || model.KeyEnv != "FLANT_API_KEY" || model.URL == "" {
-		t.Fatal(model, alias, err)
-	}
-
-	for _, extra := range []string{"unknown: true\n", "---\ndefault: other\n", "default: other\n"} {
-		if err := os.WriteFile(path, []byte(data+extra), 0o600); err != nil {
-			t.Fatal(err)
-		}
-
-		if _, _, err := loadModel(path, ""); err == nil {
-			t.Fatal("accepted", extra)
-		}
-	}
-}
-
-func loadModel(path, alias string) (agent.Model, string, error) {
-	cfg, err := readConfig(path)
-	if err != nil {
-		return agent.Model{}, "", err
-	}
-
-	return cfg.selectModel(alias)
-}
-
-func TestBashConfig(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	read := func(value string) (configFile, error) {
-		t.Helper()
-
-		if err := os.WriteFile(path, []byte("bash: "+value+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-
-		return readConfig(path)
-	}
-
-	cfg, err := read(`{inherit: all, deny: ['*_TOKEN', 'AWS_*']}`)
-	if err != nil || cfg.Bash.Inherit != "all" || len(cfg.Bash.Deny) != 2 {
-		t.Fatal(err)
-	}
-
-	for _, bad := range []string{`{inherit: everything}`, `{inherit: all, deny: ['A*B']}`, `{allow: ['X=value']}`, `{inherit: all, denny: [HOME]}`} {
-		if _, err := read(bad); err == nil {
-			t.Fatal("accepted", bad)
-		}
-	}
-}
-
-func TestGlobalCacheConfig(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	for _, value := range []string{"retention: invalid", "after: 1s", "warn_after: -1s", "retention: auto, keepalive: false, after: 3m, warn_after: 0s"} {
-		if err := os.WriteFile(path, []byte("cache: {"+value+"}\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-
-		cfg, err := readConfig(path)
-		if strings.Contains(value, "auto") {
-			if err != nil || cfg.Cache.Keepalive == nil || *cfg.Cache.Keepalive || cfg.Cache.After.String() != "3m0s" {
-				t.Fatal(cfg.Cache, err)
-			}
-		} else if err == nil {
-			t.Fatal("accepted", value)
-		}
-	}
-}
-
-func TestBrowserOpener(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("PATH", dir)
-	t.Setenv("BROWSER", "")
-	t.Setenv("CAPTURE", dir+"/args")
-
-	for _, name := range []string{"open", "xdg-open"} {
-		if err := os.WriteFile(dir+"/"+name, []byte("#!/bin/sh\n[ \"$#\" = 1 ] && printf '%s' \"$1\" > \"$CAPTURE\"\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	const link = "https://fixture.invalid/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A1234%2Fauth%2Fcallback&state=mock"
-	openBrowser(t.Context(), link)
-
-	data, err := os.ReadFile(dir + "/args")
-	if err != nil || string(data) != link {
-		t.Fatal("opener lost redirect_uri")
-	}
-}
-
-func TestContextBudgetYAML(t *testing.T) {
-	for _, tc := range []struct{ value, want string }{{"", "auto"}, {"0", "off"}, {"auto", "auto"}, {"off", "off"}, {"12345", "12345"}, {"-1", "invalid"}, {"bad", "invalid"}} {
-		path := filepath.Join(t.TempDir(), "config.yaml")
-
-		config := "{}"
-		if tc.value != "" {
-			config = "context: {budget: " + tc.value + "}\n"
-		}
-
-		if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
-			t.Fatal(err)
-		}
-
-		cfg, err := readConfig(path)
-		if (err != nil) != (tc.want == "invalid") || err == nil && cfg.Context.Budget.String() != tc.want {
-			t.Error(tc, err, cfg.Context.Budget)
-		}
-	}
-}
-
 func TestCommandAndPromptRouting(t *testing.T) {
 	home := t.TempDir()
-	paths := appPaths{home: home, project: home, config: home, cache: home}
+	paths := appPaths{config.Paths{Home: home, Project: home, Config: home, Cache: home}}
 
 	var prompts []string
 
@@ -534,4 +424,13 @@ func TestCommandAndPromptRouting(t *testing.T) {
 	if err := paths.run(t.Context(), []string{"--version"}, "dev", nil, &out, &log); err != nil || out.String() != "tk dev\n" {
 		t.Fatal(err, out.String())
 	}
+}
+
+func readConfig(file string) (config.File, error) {
+	paths, err := config.LocalPaths()
+	if err != nil {
+		return config.File{}, err
+	}
+
+	return paths.Read(file)
 }

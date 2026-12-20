@@ -1,0 +1,135 @@
+// Copyright 2026 Daniil Antoshin
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package tui
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/danilrwx/toki/internal/terminal"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/danilrwx/toki/internal/agent"
+)
+
+func TestFinishJoinsSessionWriter(t *testing.T) {
+	c := testChat(t)
+
+	for _, kind := range []operation{answering, refreshingCache, generatingBrief} {
+		started := make(chan struct{})
+		done := make(chan struct{})
+
+		cmd := c.begin(kind, func(ctx context.Context) tea.Msg { close(started); <-ctx.Done(); close(done); return nil })
+		go cmd()
+
+		<-started
+		c.finish()
+
+		select {
+		case <-done:
+		default:
+			t.Fatal("writer still running")
+		}
+
+		if c.cancel != nil || c.operation != idle {
+			t.Fatal("not idle")
+		}
+	}
+
+	dropped := c.begin(answering, func(context.Context) tea.Msg { t.Fatal("started after shutdown"); return nil })
+	c.finish()
+	dropped()
+}
+
+func TestEditPreservesAttachments(t *testing.T) {
+	c := testChat(t)
+	if err := json.Unmarshal([]byte(`{"messages":[{"role":"system"},{"role":"user","content":"look","images":["fixture"]},{"role":"assistant","content":"ok"}]}`), c.agent.Session()); err != nil {
+		t.Fatal(err)
+	}
+
+	c.pick("edit")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.editor.Value() != "look" || len(c.images) != 1 || c.images[0] != "fixture" {
+		t.Fatal("lost image")
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	original, _ := c.agent.Session().Input(1)
+	if original.Images[0] != "fixture" {
+		t.Fatal("edit mutated original")
+	}
+}
+
+func TestInjectedQuotaReader(t *testing.T) {
+	c := testChat(t)
+	c.cfg.Models["main"] = agent.Model{ChatGPT: true}
+	c.readLimits = func(context.Context) (agent.Limits, error) {
+		return agent.Limits{Weekly: agent.Quota{Remaining: 42, Seen: time.Now()}}, nil
+	}
+	cmd := c.openStatus("")
+	c.Update(cmd())
+
+	if c.codexLimits.Weekly.Remaining != 42 {
+		t.Fatal("quota not recorded")
+	}
+}
+
+func TestInjectedTerminalActions(t *testing.T) {
+	c := testChat(t)
+	c.paste = func(context.Context) terminal.ClipboardResult { return terminal.ClipboardResult{Text: "draft"} }
+
+	c.edit = func(_ context.Context, s string) tea.Cmd {
+		return func() tea.Msg { return editedDraft{text: s + " edited"} }
+	}
+	for _, k := range []tea.KeyType{tea.KeyCtrlV, tea.KeyCtrlG} {
+		cmd := c.key(tea.KeyMsg{Type: k})
+		if cmd == nil {
+			t.Fatal(k)
+		}
+
+		c.Update(cmd())
+	}
+
+	if c.editor.Value() != "draft edited" {
+		t.Fatal(c.editor.Value())
+	}
+}
+
+func TestContextCommands(t *testing.T) {
+	c := testChat(t)
+	c.setInput("/comp")
+
+	if len(c.menu) == 0 || c.menu[0].value != "/compact" {
+		t.Fatal("missing /compact completion")
+	}
+
+	for _, input := range []string{"/settings budget 64000", "/context restore", "/context auto", "/context compact", "/compact"} {
+		c.setInput(input)
+
+		if cmd := c.key(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil || c.cancel != nil || c.agent.Session().HasTurns() {
+			t.Fatal("local action started a turn", input)
+		}
+
+		stats := c.agent.ContextStats()
+		if stats.Budget != 64000 || stats.Paused != (input == "/context restore") {
+			t.Fatal(input, stats)
+		}
+	}
+}

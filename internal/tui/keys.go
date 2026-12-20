@@ -1,0 +1,398 @@
+// Copyright 2026 Daniil Antoshin
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package tui
+
+import (
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/terminal"
+)
+
+func (c *chat) key(k tea.KeyMsg) tea.Cmd {
+	if k.Type == tea.KeyCtrlZ && !k.Paste {
+		return tea.Suspend
+	}
+
+	c.frame = 0
+	if c.statsPanel != nil {
+		if !k.Paste {
+			return c.statsKey(k)
+		}
+
+		return nil
+	}
+
+	if c.operation == generatingBrief || c.operation == askingAside {
+		if k.Type == tea.KeyEsc || k.Type == tea.KeyCtrlC {
+			c.stopping = true
+			c.cancel()
+		}
+
+		return nil
+	}
+
+	if c.queuePicker != nil {
+		if k.Paste || c.queuePickerKey(k.String()) {
+			return nil
+		}
+	}
+
+	if k.Paste {
+		c.editor.InsertString(c.foldPaste(string(k.Runes)))
+		c.pos = len(c.history)
+		c.suggest()
+
+		return nil
+	}
+
+	if c.picker != "" && c.pickKey(k) {
+		return nil
+	}
+
+	key := k.String()
+	if (c.mention != "" || c.modelMenu()) && (key == "ctrl+p" || key == "ctrl+n") {
+		if len(c.menu) == 0 {
+			return nil
+		}
+
+		key = "down"
+		if k.Type == tea.KeyCtrlP {
+			key = "up"
+		}
+	}
+
+	if key == "ctrl+home" {
+		c.view.GotoTop()
+		return nil
+	}
+
+	if key == "ctrl+end" {
+		c.view.GotoBottom()
+		return nil
+	}
+
+	if key == "pgup" || key == "pgdown" {
+		if len(c.menu) > 0 {
+			step := max(1, c.visible())
+			if key == "pgup" {
+				step = -step
+			}
+
+			c.selected = max(0, min(len(c.menu)-1, c.selected+step))
+
+			return nil
+		}
+
+		var cmd tea.Cmd
+
+		c.view, cmd = c.view.Update(k)
+
+		return cmd
+	}
+
+	if key == "esc" && c.modelMenu() {
+		c.restoreDraft()
+		return nil
+	}
+
+	if key == "esc" && len(c.images) > 0 {
+		c.images[len(c.images)-1] = ""
+		c.images = c.images[:len(c.images)-1]
+
+		return nil
+	}
+
+	if c.cancel != nil && (key == "esc" || key == "ctrl+c") {
+		c.stopping = true
+		c.cancel()
+
+		return nil
+	}
+
+	value := c.editor.Value()
+
+	switch key {
+	case "ctrl+r":
+		if c.cancel == nil && c.editIndex == 0 && c.draft == nil {
+			c.pick("history")
+		}
+
+		return nil
+	case "ctrl+g":
+		if c.cancel == nil {
+			return c.externalEditor()
+		}
+
+		return nil
+	case "ctrl+q", "ctrl+enter":
+		if c.pasting || !c.validImages() {
+			return nil
+		}
+
+		if !strings.HasPrefix(strings.TrimSpace(value), "/") {
+			c.enqueue(value)
+		} else if strings.HasPrefix(value, "/queue ") {
+			c.enqueue(strings.TrimPrefix(value, "/queue "))
+		}
+
+		return nil
+	case "esc", "ctrl+c":
+		if name, _, ok := strings.Cut(strings.TrimPrefix(value, settingsPrefix), " "); ok && strings.HasPrefix(value, settingsPrefix) && key == "esc" && c.editIndex == 0 {
+			c.settingsBack(name)
+			return nil
+		}
+
+		if len(c.images) > 0 {
+			c.images = nil
+			return nil
+		}
+
+		if c.editIndex != 0 {
+			c.editIndex = 0
+			c.setInput("")
+
+			return nil
+		}
+
+		if value == "" && c.queueDraft != nil {
+			c.afterDraftSent()
+			return nil
+		}
+
+		if value == "" && key == "ctrl+c" {
+			return tea.Quit
+		}
+
+		c.restoreDraft()
+
+		if c.editor.Value() == "" {
+			c.pastes = nil
+		}
+
+		c.pos = len(c.history)
+
+		return nil
+	case "ctrl+v":
+		return c.pasteClipboard()
+	case "ctrl+l":
+		return c.clearScreen()
+	case "alt+c":
+		return c.copyLastAnswer()
+	case "ctrl+o":
+		c.toggleBash()
+		return nil
+	case "ctrl+d":
+		if c.modelMenu() && len(c.menu) > 0 {
+			c.markDefaultModel()
+			return nil
+		}
+
+		if value == "" && c.cancel == nil {
+			if c.queueDraft != nil {
+				c.afterDraftSent()
+				return nil
+			}
+
+			return tea.Quit
+		}
+	case "ctrl+p":
+		if c.pasting || c.cancel != nil && c.operation != answering {
+			return nil
+		}
+
+		if c.editIndex == 0 {
+			if !strings.HasPrefix(value, "/") {
+				c.stashDraft()
+			}
+
+			return c.executePicker("/model")
+		}
+
+		return nil
+	case "up", "down":
+		step := 1
+		if key == "up" {
+			step = -1
+		}
+
+		if n := len(c.menu); n > 0 {
+			c.selected = (c.selected + step + n) % n
+			return nil
+		}
+
+		if c.picker != "" {
+			return nil
+		}
+
+		if value == "" && step < 0 {
+			c.loadHistory()
+		}
+
+		if value == "" || c.pos < len(c.history) {
+			if c.pos == len(c.history) {
+				c.historyDraft = c.currentInput()
+			}
+
+			c.pos = max(0, min(len(c.history), c.pos+step))
+			if c.pos < len(c.history) {
+				c.setDraft(c.history[c.pos])
+			} else {
+				c.setDraft(c.historyDraft)
+				c.historyDraft = agent.Input{}
+			}
+
+			return nil
+		}
+	case "alt+up":
+		if !c.pasting && !c.stopping && c.picker == "" && c.editIndex == 0 {
+			c.queuePicker = &queuePicker{}
+			c.refreshQueuePicker()
+
+			if len(c.queuePicker.items) == 0 {
+				c.queuePicker = nil
+			}
+		}
+
+		return nil
+	case "tab":
+		if c.modelMenu() && len(c.menu) > 0 {
+			return c.key(tea.KeyMsg{Type: tea.KeyEnter})
+		}
+
+		if value == "" && c.cancel == nil && c.editIndex == 0 && len(c.images) == 0 {
+			c.pick("edit")
+			return nil
+		}
+
+		if c.mention != "" && len(c.menu) > 0 {
+			c.completeFile()
+			return nil
+		}
+
+		if strings.HasPrefix(value, settingsPrefix) {
+			if len(c.menu) > 0 {
+				c.setInput(c.menu[c.selected].value)
+			}
+
+			return nil
+		}
+
+		if strings.HasPrefix(value, "/resume ") {
+			return nil
+		}
+
+		if len(c.menu) > 0 {
+			c.setInput(c.menu[c.selected].value + " ")
+		}
+
+		return nil
+	case "enter":
+		if c.pasting || !c.validImages() {
+			return nil
+		}
+
+		if c.mention != "" && len(c.menu) > 0 {
+			c.completeFile()
+			return nil
+		}
+
+		if c.cancel != nil && c.stopping {
+			return nil
+		}
+
+		if c.editIndex == 0 && strings.HasPrefix(strings.TrimSpace(value), "/") {
+			command := strings.TrimSpace(value)
+			if len(c.menu) > 0 {
+				command = c.menu[c.selected].value
+			}
+
+			name, _, _ := strings.Cut(command, " ")
+			if name != "/paste" && name != "/queue" && name != "/steer" && name != "/clip" && name != "/copy" {
+				if len(c.images) > 0 {
+					c.add("Send the images first or press Esc to remove them")
+					return nil
+				}
+
+				if c.cancel != nil && (name != "/model" || c.operation != answering) {
+					return nil
+				}
+			}
+
+			return c.execute(strings.TrimSpace(value))
+		}
+
+		if c.agent.Session().Alias == "" {
+			c.add("Choose a model with Ctrl+P or /login first")
+			return nil
+		}
+
+		if len(c.images) > 0 && strings.TrimSpace(value) == "" {
+			value = imagePrompt
+		}
+
+		display := value
+
+		value = c.expand(value)
+		if strings.TrimSpace(value) == "" {
+			return nil
+		}
+
+		if c.editIndex != 0 {
+			images := c.images
+			if err := c.forkForEdit(); err != nil {
+				c.add("! " + err.Error())
+				return nil
+			}
+
+			c.images = images
+		}
+
+		if c.cancel != nil {
+			c.pushSteering(value)
+
+			return nil
+		}
+
+		c.setInput("")
+		c.pastes = nil
+
+		label := attachmentLine(len(c.images))
+
+		cmd := c.send(value)
+		c.afterDraftSent()
+
+		if display != value {
+			c.thread[len(c.thread)-1].text = label + strings.Map(terminal.Clean, display)
+			c.reflow()
+		}
+
+		return cmd
+	case "ctrl+j", "alt+enter":
+		k = tea.KeyMsg{Type: tea.KeyEnter}
+	}
+
+	var cmd tea.Cmd
+
+	c.editor, cmd = c.editor.Update(k)
+	if value != c.editor.Value() {
+		c.pos = len(c.history)
+		c.suggest()
+	}
+
+	return cmd
+}

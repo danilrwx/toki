@@ -28,11 +28,12 @@ import (
 	command "github.com/urfave/cli/v3"
 
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/config"
 )
 
 func TestBashCandidates(t *testing.T) {
 	root := t.TempDir()
-	paths := appPaths{home: root, config: filepath.Join(root, "config"), project: root, cache: root}
+	paths := appPaths{config.Paths{Home: root, Config: filepath.Join(root, "config"), Project: root, Cache: root}}
 	check := func(expected string, words ...string) {
 		t.Helper()
 
@@ -65,7 +66,7 @@ func TestBashCandidates(t *testing.T) {
 	}
 
 	for _, path := range []string{"plugins/demo/skills/fix/SKILL.md", "plugins/another/skills/fix/SKILL.md", "skills/local/SKILL.md", "mcp.yaml", "custom.yaml"} {
-		file := filepath.Join(paths.config, path)
+		file := filepath.Join(paths.Config, path)
 		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -88,7 +89,7 @@ func TestBashCandidates(t *testing.T) {
 	check("demo:fix", "--skill", "demo:")
 	check("local", "skills", "remove", "l")
 	check("fixture", "mcp", "tools", "fi")
-	check("fast", "--config", filepath.Join(paths.config, "custom.yaml"), "--model", "fa")
+	check("fast", "--config", filepath.Join(paths.Config, "custom.yaml"), "--model", "fa")
 
 	s, err := agent.OpenSessionAt(root, root, false)
 	if err != nil {
@@ -113,7 +114,7 @@ func TestBashCandidates(t *testing.T) {
 
 	check(s.ID(), "--session", "chat-")
 
-	paths.project = t.TempDir()
+	paths.Project = t.TempDir()
 
 	check("", "--session", "")
 }
@@ -214,7 +215,7 @@ func TestRootAndTreeContract(t *testing.T) {
 
 func TestNativeCompletion(t *testing.T) {
 	home := t.TempDir()
-	paths := appPaths{home: home, config: home, project: home, cache: home}
+	paths := appPaths{config.Paths{Home: home, Config: home, Project: home, Cache: home}}
 
 	for _, shell := range []string{"bash", "zsh", "fish"} {
 		var out bytes.Buffer

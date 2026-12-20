@@ -24,9 +24,9 @@ import (
 	"slices"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/danilrwx/toki/internal/mcp"
 	"github.com/danilrwx/toki/internal/skills"
+	"github.com/danilrwx/toki/internal/terminal"
 )
 
 func plugins(ctx context.Context, root string, args []string, out io.Writer) error {
@@ -150,9 +150,9 @@ func mcpCommand(ctx context.Context, root string, args []string, out io.Writer) 
 
 	switch args[0] {
 	case "tools":
-		return listTools(ctx, servers, name, out)
+		return terminal.ListTools(ctx, servers, name, out)
 	case "login":
-		if err := s.Login(ctx, name, out, terminalBrowser(out)); err != nil {
+		if err := s.Login(ctx, name, out, terminal.Browser(out)); err != nil {
 			return err
 		}
 
@@ -164,95 +164,4 @@ func mcpCommand(ctx context.Context, root string, args []string, out io.Writer) 
 	}
 
 	return errors.New(usage)
-}
-
-func (c *chat) mcpMenu(arg string) tea.Cmd {
-	if arg == "" {
-		c.setInput("/mcp ")
-
-		if len(c.menu) == 0 {
-			c.restoreDraft()
-			c.add("No servers · configure ~/.config/toki/mcp.yaml or install a plugin")
-		}
-
-		return nil
-	}
-
-	c.restoreDraft()
-
-	action, name, _ := strings.Cut(arg, " ")
-
-	s, ok := c.cfg.servers[name]
-	if !ok {
-		c.add("! Unknown MCP server")
-		return nil
-	}
-
-	if action == "logout" {
-		if err := s.Logout(name); err != nil {
-			c.add("! " + err.Error())
-		} else {
-			c.add("MCP signed out · " + name)
-		}
-
-		return nil
-	}
-
-	if action == "tools" {
-		ctx, servers := c.ctx, c.cfg.servers
-
-		return func() tea.Msg {
-			var b strings.Builder
-			if err := listTools(ctx, servers, name, &b); err != nil {
-				return loginResult("! " + err.Error())
-			}
-
-			return loginResult("MCP · " + name + "\n" + strings.TrimSpace(b.String()))
-		}
-	}
-
-	if action != "login" {
-		c.add("! Use /mcp login SERVER or /mcp logout SERVER")
-		return nil
-	}
-
-	login := &mcpLogin{ctx: c.ctx, server: s, name: name}
-
-	return tea.Exec(login, func(err error) tea.Msg {
-		if err != nil {
-			return loginResult("! MCP " + name + " · " + err.Error())
-		}
-
-		return loginResult("MCP signed in · " + name)
-	})
-}
-
-// Release the terminal for browser sign-in, but keep the precise login error
-// when Bubble Tea restores the alternate screen.
-type mcpLogin struct {
-	ctx    context.Context
-	server mcp.Server
-	name   string
-	out    io.Writer
-}
-
-func (l *mcpLogin) Run() error            { return l.server.Login(l.ctx, l.name, l.out, terminalBrowser(l.out)) }
-func (*mcpLogin) SetStdin(io.Reader)      {}
-func (*mcpLogin) SetStderr(io.Writer)     {}
-func (l *mcpLogin) SetStdout(w io.Writer) { l.out = w }
-
-func listTools(ctx context.Context, servers mcp.Servers, name string, out io.Writer) error {
-	hub := mcp.New(servers)
-	defer hub.Close()
-
-	tools, err := hub.Names(ctx, name)
-	if err != nil {
-		return err
-	}
-
-	for _, tool := range tools {
-		fmt.Fprintln(out, strings.Map(clean, tool))
-	}
-
-	return nil
 }

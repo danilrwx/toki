@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -29,6 +28,7 @@ import (
 	command "github.com/urfave/cli/v3"
 
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/config"
 	"github.com/danilrwx/toki/internal/mcp"
 	"github.com/danilrwx/toki/internal/skills"
 )
@@ -168,9 +168,9 @@ func (paths appPaths) complete(ctx context.Context, root *command.Command, args 
 }
 
 func (paths appPaths) candidates(c *command.Command, value string) []string {
-	skillsRoot := filepath.Join(paths.config, "skills")
+	skillsRoot := filepath.Join(paths.Config, "skills")
 	available := func() []string {
-		names, _ := skills.Discover(skillsRoot, paths.home, paths.project).Available()
+		names, _ := skills.Discover(skillsRoot, paths.Home, paths.Project).Available()
 		return names
 	}
 
@@ -189,11 +189,9 @@ func (paths appPaths) candidates(c *command.Command, value string) []string {
 			return paths.sessionIDs()
 		case "--model":
 			cfg := paths.completionConfig(opts.config)
-			cfg.loadCatalogs()
+			cfg.LoadCatalogs()
 
-			for name, p := range cfg.Providers {
-				cfg.addCatalog(name, &modelCatalog{IDs: p.starters})
-			}
+			cfg.IncludePresets()
 
 			return slices.Collect(maps.Keys(cfg.Models))
 		}
@@ -224,7 +222,7 @@ func (paths appPaths) candidates(c *command.Command, value string) []string {
 		switch parent.Name {
 		case "mcp":
 			if !c.Args().Present() && c.Name != "list" {
-				servers, _ := mcp.Load(paths.config)
+				servers, _ := mcp.Load(paths.Config)
 				names = append(names, slices.Collect(maps.Keys(servers))...)
 			}
 		case "sessions":
@@ -233,7 +231,7 @@ func (paths appPaths) candidates(c *command.Command, value string) []string {
 			}
 		case "plugins":
 			if c.Name == "list" || c.Name == "update" || c.Name == "remove" && !c.Args().Present() {
-				plugins, _ := skills.Plugins(filepath.Join(paths.config, "plugins"))
+				plugins, _ := skills.Plugins(filepath.Join(paths.Config, "plugins"))
 				names = append(names, plugins...)
 			}
 		case "skills":
@@ -264,25 +262,20 @@ func (paths appPaths) candidates(c *command.Command, value string) []string {
 	return names
 }
 
-func (paths appPaths) completionConfig(config string) configFile {
-	path := paths.configPath(config)
-
-	cfg := configFile{paths: paths, path: path}
-	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() <= configLimit {
-		if data, err := os.ReadFile(path); err == nil {
-			if loaded, err := cfg.decode(path, data); err == nil {
-				return loaded
-			}
-		}
+func (paths appPaths) completionConfig(file string) config.File {
+	path := paths.ConfigPath(file)
+	if loaded, err := paths.Inspect(path); err == nil {
+		return loaded
 	}
 
-	_ = cfg.prepare()
+	cfg := config.File{Paths: paths.Paths, Path: path}
+	_ = cfg.Prepare()
 
 	return cfg
 }
 
 func (paths appPaths) sessionIDs() []string {
-	s, err := agent.OpenSessionAt(paths.home, paths.project, false)
+	s, err := agent.OpenSessionAt(paths.Home, paths.Project, false)
 	if err != nil {
 		return nil
 	}

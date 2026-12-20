@@ -1,0 +1,1169 @@
+// Copyright 2026 Daniil Antoshin
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package tui
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/charmbracelet/bubbles/textarea"
+	"github.com/charmbracelet/bubbles/viewport"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/config"
+	"github.com/danilrwx/toki/internal/skills"
+	"github.com/danilrwx/toki/internal/terminal"
+)
+
+func testChat(t *testing.T) *chat {
+	t.Helper()
+
+	cfg := config.File{Models: map[string]agent.Model{
+		"main":   {ID: "model-primary", URL: "https://example.test"},
+		"other":  {ID: "model-secondary", URL: "https://example.test"},
+		"remote": {ID: "different", URL: "https://elsewhere.test"},
+	}}
+	c := &chat{ctx: t.Context(), cfg: cfg, agent: agent.New(cfg.Models["main"], nil, ""), inputState: inputState{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 16)}, workspace: skills.Workspace{Root: t.TempDir()}}
+
+	c.cfg.Path = filepath.Join(c.workspace.Root, "config.yaml")
+	if err := os.WriteFile(c.cfg.Path, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c.agent.Session().Alias = "main"
+	c.editor.ShowLineNumbers = false
+	c.editor.Prompt = inputPrompt
+	c.Init()
+	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+
+	return c
+}
+
+func TestChatMenu(t *testing.T) {
+	c := testChat(t)
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+
+	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+
+	if len(c.menu) != len(commands) || !strings.Contains(c.View(), "/model") {
+		t.Fatal(c.View())
+	}
+
+	press(tea.KeyDown)
+	press(tea.KeyTab)
+
+	if c.editor.Value() != "/model " || len(c.menu) != 3 {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("secondary")})
+	press(tea.KeyEnter)
+
+	if c.agent.Session().Alias != "other" || c.cancel != nil {
+		t.Fatal("wrong model")
+	}
+
+	c.setInput("черновик")
+	press(tea.KeyCtrlP)
+	press(tea.KeyEsc)
+
+	if c.editor.Value() != "черновик" {
+		t.Fatal(c.editor.Value())
+	}
+
+	for _, cmd := range []string{"/unknown", "/skills", "/help", "/session", "/clear"} {
+		c.setInput(cmd)
+		press(tea.KeyEnter)
+
+		if c.agent.Session().Alias != "other" || c.cancel != nil {
+			t.Fatal(cmd)
+		}
+	}
+}
+
+func TestChatLayoutAndCancel(t *testing.T) {
+	c := testChat(t)
+	for _, w := range []int{90, 40, 18} {
+		c.Update(tea.WindowSizeMsg{Width: w, Height: 12})
+
+		for _, text := range []string{"/", "/model ", "one\ntwo", ""} {
+			c.setInput(text)
+			c.layout()
+
+			if got := lipgloss.Height(c.View()); got != 12 {
+				t.Fatalf("width %d: %d rows: %s", w, got, c.View())
+			}
+		}
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	c.cancel = cancel
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if ctx.Err() == nil {
+		t.Fatal("turn not cancelled")
+	}
+}
+
+func TestChatNewline(t *testing.T) {
+	c := testChat(t)
+	for _, msg := range []tea.KeyMsg{{Type: tea.KeyRunes, Runes: []rune("первая")}, {Type: tea.KeyCtrlJ}, {Type: tea.KeyRunes, Runes: []rune("вторая")}} {
+		c.Update(msg)
+		_ = c.View()
+	}
+
+	if view := c.View(); !strings.Contains(view, "первая") || !strings.Contains(view, "вторая") {
+		t.Fatal(view)
+	}
+}
+
+func TestMinimalPrompt(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "0")
+	c := testChat(t)
+
+	rows := strings.Split(ansi.Strip(c.View()), "\n")
+	if got := strings.TrimSpace(rows[0]); got != "┃" || strings.TrimSpace(rows[1]) != "model-primary · default · —" {
+		t.Fatalf("idle screen: %q", got)
+	}
+}
+
+func TestBashDisplay(t *testing.T) {
+	c := testChat(t)
+	c.add("❯ check")
+	c.Update(agent.ToolEvent{Name: "bash", Command: "ls"})
+	c.Update(agent.ToolEvent{Name: "bash", Command: "pwd"})
+
+	check := func(expanded bool) {
+		t.Helper()
+
+		v := c.View()
+		if !strings.Contains(v, "Tool ×2") || strings.Contains(v, `$ "ls"`) != expanded || strings.Contains(v, `$ "pwd"`) != expanded {
+			t.Fatal(v)
+		}
+	}
+	check(false)
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+	check(true)
+	c.add("done")
+	c.add("❯ next")
+	c.Update(agent.ToolEvent{Name: "bash", Command: "date"})
+	c.execute("/bash")
+	check(false)
+
+	if !strings.Contains(c.View(), "Tool ×1") {
+		t.Fatal(c.View())
+	}
+}
+
+func TestChatRoles(t *testing.T) {
+	c := testChat(t)
+	c.message(inputPrompt, "проверь")
+	c.Update(agent.ToolEvent{Name: "bash", Command: "ls"})
+	c.message("", "ответ\nещё")
+	c.add("! error")
+
+	view := ansi.Strip(c.View())
+	for _, want := range []string{"│ проверь", "• Tool ×1", "  ответ", "  ещё", "! error"} {
+		if !strings.Contains(view, want) {
+			t.Fatal(view)
+		}
+	}
+}
+
+func TestSteeringInput(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.send("start")
+	defer c.cancel()
+
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+
+	c.setInput("/resume")
+	c.key(enter)
+
+	if c.steer.Len() != 0 {
+		t.Fatal("queued local command")
+	}
+
+	c.setInput("только проверь")
+	c.key(enter)
+
+	if c.steer.Len() != 1 || c.editor.Value() != "" || !strings.Contains(c.View(), "только проверь") {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	_, cmd := c.Update(result{err: context.Canceled})
+	if cmd != nil || c.cancel != nil {
+		t.Fatal("continued after cancellation")
+	}
+}
+
+func TestQueuePickerEditMoveRemove(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.send("start")
+	defer c.cancel()
+
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+
+	c.setInput("first")
+	press(tea.KeyEnter)
+	c.setDraft(agent.Input{Text: "second", Images: []string{"data:image/png;base64,QQ=="}})
+	c.enqueue("second")
+	c.enqueue("third")
+	c.setDraft(agent.Input{Text: "draft", Images: []string{"data:image/png;base64,Qg=="}})
+	c.Update(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
+
+	if v := ansi.Strip(c.View()); !strings.Contains(v, "Steering · first") || !strings.Contains(v, "Queue · third") {
+		t.Fatal(v)
+	}
+
+	press(tea.KeyDelete) // Only the first steering message is removed.
+	press(tea.KeyTab)    // Move second to steering, with its attachment.
+
+	if c.steer.Len() != 1 || len(c.queue) != 1 || c.queue[0].Text != "third" {
+		t.Fatal(c.View())
+	}
+
+	press(tea.KeyTab) // Move it back, at the end of Queue.
+	press(tea.KeyEnter)
+
+	if c.queuePicker != nil || c.editor.Value() != "second" || len(c.queue) != 1 || !slices.Equal(c.images, []string{"data:image/png;base64,QQ=="}) {
+		t.Fatal(c.View())
+	}
+
+	c.enqueue("second edited")
+
+	if c.editor.Value() != "draft" || !slices.Equal(c.images, []string{"data:image/png;base64,Qg=="}) || len(c.queue) != 2 || c.queue[1].Text != "second edited" || len(c.history) != 1 {
+		t.Fatal(c.View())
+	}
+}
+
+func TestQueuePickerReorder(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.send("start")
+	defer c.cancel()
+
+	c.pushSteering("one")
+	c.pushSteering("two")
+	c.enqueue("three")
+	c.enqueue("four")
+	c.Update(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
+
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+	press(tea.KeyCtrlDown)
+	press(tea.KeyCtrlDown) // Stop at the end of Steering.
+	press(tea.KeyDown)
+	press(tea.KeyDown)
+	press(tea.KeyCtrlUp)
+	press(tea.KeyCtrlUp) // Stop at the start of Queue.
+
+	if got := c.steer.Take(); len(got) != 2 || got[0].Text != "two" || got[1].Text != "one" {
+		t.Fatalf("steering: %v", got)
+	}
+
+	press(tea.KeyEnter)
+
+	if c.editor.Value() != "four" || len(c.queue) != 1 || c.queue[0].Text != "three" {
+		t.Fatal(c.View())
+	}
+}
+
+func TestQueuePickerDoesNotActOnAcceptedSteering(t *testing.T) {
+	for _, key := range []tea.KeyType{tea.KeyEnter, tea.KeyDelete, tea.KeyTab, tea.KeyCtrlDown} {
+		c := testChat(t)
+		_ = c.send("start")
+		c.pushSteering("accepted")
+		c.enqueue("next")
+		c.setInput("draft")
+		c.Update(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
+
+		c.steer.Take()
+		c.Update(tea.KeyMsg{Type: key})
+
+		if c.queuePicker == nil || c.editor.Value() != "draft" || c.steer.Len() != 0 || len(c.queue) != 1 || c.queue[0].Text != "next" || len(c.history) != 2 {
+			t.Fatal(c.View())
+		}
+
+		c.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
+		if c.queuePicker != nil || c.stopping || c.editor.Value() != "draft" {
+			t.Fatal(c.View())
+		}
+
+		c.cancel()
+	}
+}
+
+func TestTurnStats(t *testing.T) {
+	u := agent.Usage{Requests: 3, Input: 51100, Output: 55, Complete: true, CacheKnown: true}
+	for cached, want := range map[int]string{0: "51.1K", 50288: "812", 51100: "0"} {
+		u.Cached = cached
+		if got := turnStats(2*time.Second, u); got != "2s (↑"+want+"/51.1K ↓55)" {
+			t.Fatal(got)
+		}
+	}
+
+	if got := turnStats(time.Second, agent.Usage{Input: 1, Output: 8, Complete: true}); got != "1s (↑—/1 ↓8)" {
+		t.Fatal(got)
+	}
+
+	if got := turnStats(2*time.Second, agent.Usage{Input: 10}); got != "2s" {
+		t.Fatal(got)
+	}
+}
+
+func TestTokenCount(t *testing.T) {
+	for n, want := range map[int]string{0: "0", 999: "999", 1000: "1K", 2341: "2.3K", 999949: "999.9K", 999950: "1M", 1250000: "1.2M", 1600000000: "1.6B"} {
+		if got := terminal.TokenCount(n); got != want {
+			t.Errorf("%d: %s, want %s", n, got, want)
+		}
+	}
+}
+
+func TestClearScreen(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.send("previous")
+	defer c.cancel()
+
+	c.Update(agent.ToolEvent{Name: "bash", Command: "old"})
+	c.setInput("steer")
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	c.setInput("draft")
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
+	c.Update(tea.WindowSizeMsg{Width: 60, Height: 16})
+
+	if v := c.View(); strings.Contains(v, "previous") || strings.Contains(v, "Bash") || !strings.Contains(v, "draft") || !strings.Contains(v, "steer") || c.stopping {
+		t.Fatal(v)
+	}
+
+	c.Update(agent.ToolEvent{Name: "bash", Command: "new"})
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+
+	if v := c.View(); !strings.Contains(v, `$ "old"`) || !strings.Contains(v, `$ "new"`) {
+		t.Fatal(v)
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+
+	if v := c.View(); strings.Contains(v, "previous") || !strings.Contains(v, "Tool ×1") {
+		t.Fatal(v)
+	}
+}
+
+func TestWelcome(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "1")
+
+	c := testChat(t)
+	if !strings.Contains(c.View(), "Toki") || lipgloss.Height(c.View()) != 20 {
+		t.Fatal(c.View())
+	}
+
+	for range 6 {
+		c.Update(blink{c.frame})
+	}
+
+	if !strings.Contains(ansi.Strip(c.View()), "⠐⠒⠲⠤⠤⠄") {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.WindowSizeMsg{Width: 31, Height: 8})
+
+	if strings.Contains(c.View(), "Toki") || lipgloss.Height(c.View()) != 8 {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+
+	if strings.Contains(ansi.Strip(c.View()), inputPrompt) {
+		t.Fatal("editor visible on welcome screen")
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("я")})
+	c.Update(blink{7})
+
+	if view := ansi.Strip(c.View()); strings.Contains(view, "Toki") || !strings.HasPrefix(view, inputPrompt+"я") {
+		t.Fatal(view)
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+
+	if c.showMascot() || !strings.HasPrefix(ansi.Strip(c.View()), inputPrompt) {
+		t.Fatal(c.View())
+	}
+}
+
+func TestWelcomeLayout(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "1")
+	c := testChat(t)
+
+	c.cfg.Version = strings.Repeat("v", 50)
+	for _, size := range []struct {
+		width, height int
+		artRows       int
+	}{
+		{42, 11, 4}, {42, 20, 13}, {80, 16, 4}, {66, 20, 13}, {45, 22, 13}, {46, 22, 17}, {80, 22, 17},
+	} {
+		c.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
+
+		view := ansi.Strip(c.View())
+		if lipgloss.Height(view) != size.height || lipgloss.Width(view) > size.width ||
+			strings.Contains(view, "⢀⣠⠴⠒⠒") != (size.artRows == 13) ||
+			strings.Contains(view, "⣀⡤⠔⠒") != (size.artRows == 17) || strings.Contains(view, inputPrompt) || !strings.Contains(view, "Toki") {
+			t.Fatalf("%dx%d:\n%s", size.width, size.height, view)
+		}
+	}
+}
+
+func TestWelcomeUpdateHint(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "1")
+	c := testChat(t)
+
+	c.cfg.Version = "v1.0.0"
+	if strings.Contains(c.View(), " update") {
+		t.Fatal(c.View())
+	}
+
+	c.Update(updateReady("v1.1.0"))
+
+	view := ansi.Strip(c.View())
+	if !c.showMascot() || !strings.Contains(strings.Join(strings.Fields(view), " "), "Toki v1.0.0 "+welcomeUpdateHint()) {
+		t.Fatal(view)
+	}
+}
+
+func TestWelcomeAndUpdateSettings(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "1")
+	t.Setenv("TOKI_AUTO_UPDATE", "1")
+
+	c := testChat(t)
+	if c.autoUpdate() != nil {
+		t.Fatal("dev build started update")
+	}
+
+	c.Update(tea.WindowSizeMsg{Width: 30, Height: 8})
+
+	if _, cmd := c.Update(blink{c.frame}); cmd != nil {
+		t.Fatal("invisible mascot still ticking")
+	}
+
+	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+
+	if !c.showMascot() {
+		t.Fatal("mascot did not resume")
+	}
+
+	c.setInput("/settings welcome")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.cfg.WelcomeEnabled() || c.welcome() != nil {
+		t.Fatal("welcome still enabled")
+	}
+
+	c.cfg.Version = "v1.0.0"
+	if c.autoUpdate() == nil {
+		t.Fatal("no check scheduled")
+	}
+
+	c.setInput("/settings updates")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.cfg.UpdatesEnabled() || c.stopUpdate != nil {
+		t.Fatal("check not cancelled")
+	}
+
+	c.setInput("draft")
+	c.Update(updateNotice("Update failed · invalid release signature"))
+
+	if !strings.Contains(c.View(), "invalid release signature") || c.editor.Value() != "draft" {
+		t.Fatal(c.View())
+	}
+
+	t.Setenv("TOKI_WELCOME", "0")
+	t.Setenv("TOKI_AUTO_UPDATE", "0")
+
+	c.cfg.UI.Welcome = new(true)
+
+	c.cfg.Update.Automatic = new(true)
+	if c.cfg.WelcomeEnabled() || c.autoUpdate() != nil {
+		t.Fatal("environment overrides ignored")
+	}
+}
+
+func TestWelcomeAndUpdateConfig(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "1")
+	t.Setenv("TOKI_AUTO_UPDATE", "1")
+
+	path := t.TempDir() + "/config.yaml"
+	if err := os.WriteFile(path, []byte("ui: {welcome: false}\nupdate: {automatic: false}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := (config.Paths{}).Read(path)
+	if err != nil || cfg.UpdatesEnabled() || cfg.WelcomeEnabled() {
+		t.Fatal("ignored YAML", err)
+	}
+}
+
+func TestModelPickerKeysAndClick(t *testing.T) {
+	c := testChat(t)
+	c.view.MouseWheelEnabled = true
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+
+	c.setInput("unfinished draft")
+	press(tea.KeyCtrlP)
+	press(tea.KeyCtrlN)
+	press(tea.KeyCtrlP)
+	press(tea.KeyCtrlN)
+	press(tea.KeyTab)
+
+	if c.agent.Session().Alias != "other" || c.editor.Value() != "unfinished draft" {
+		t.Fatal(c.View())
+	}
+
+	c.message("", strings.Repeat("long thread\n", 50))
+	press(tea.KeyCtrlP)
+
+	for i, line := range strings.Split(ansi.Strip(c.View()), "\n") {
+		if strings.Contains(line, "model-primary") {
+			for _, action := range []tea.MouseAction{tea.MouseActionPress, tea.MouseActionRelease} {
+				c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: action, X: 5, Y: i})
+			}
+
+			break
+		}
+	}
+
+	if c.agent.Session().Alias != "main" || c.editor.Value() != "unfinished draft" || c.drag != nil {
+		t.Fatal(c.View())
+	}
+}
+
+func TestContextUnits(t *testing.T) {
+	c := testChat(t)
+
+	c.agent.Session().PromptTokens = 138
+	if !strings.Contains(c.status(), "138 tok") {
+		t.Fatal(c.status())
+	}
+
+	m := c.cfg.Models["main"]
+	m.ContextWindow = 272000
+	c.cfg.Models["main"] = m
+
+	c.agent.Session().PromptTokens = 138000
+	if !strings.Contains(c.status(), "50.7%/272K") {
+		t.Fatal(c.status())
+	}
+
+	c.agent.Session().PromptTokens = 300000
+	if !strings.Contains(c.status(), "110.3%/272K") {
+		t.Fatal(c.status())
+	}
+}
+
+func TestContextReport(t *testing.T) {
+	c := testChat(t)
+	c.agent.Session().PromptTokens = 421024
+
+	c.agent.Session().Cache = agent.CacheSample{Input: 421024, Read: 418088}
+	if status := c.status(); !strings.Contains(status, "421K tok") || strings.Contains(status, "%") {
+		t.Fatal(status)
+	}
+
+	c.setInput("/context")
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.cancel != nil || c.agent.Session().HasTurns() {
+		t.Fatal("context report started a turn")
+	}
+
+	for _, want := range []string{"Window · unknown", "421024 tokens", "418088 read + 2936 uncached", "bytes, not tokens"} {
+		if !strings.Contains(ansi.Strip(c.View()), want) {
+			t.Fatal(c.View())
+		}
+	}
+}
+
+func TestSubscriptionContextPercent(t *testing.T) {
+	c := testChat(t)
+	c.cfg.Context.Extended = new(true)
+	m := agent.Model{ID: "gpt-6.3-astra", Provider: "openai", ChatGPT: true}
+	c.cfg.Models["main"] = m
+	c.agent.Session().PromptTokens = 453970
+
+	c.agent.Session().Cache = agent.CacheSample{Input: 453970, Read: 450000, Output: 362}
+	if got := c.status(); !strings.Contains(got, "~52.1%/872K") {
+		t.Fatal(got)
+	}
+
+	if !strings.Contains(c.contextReport(), "Codex maximum, estimated") {
+		t.Fatal(c.contextReport())
+	}
+
+	m.ContextWindow = 1000000
+
+	c.cfg.Models["main"] = m
+	if got := c.status(); !strings.Contains(got, "45.4%/1M") {
+		t.Fatal(got)
+	}
+}
+
+func TestLimitLabel(t *testing.T) {
+	now := time.Now()
+
+	limits := agent.Limits{FiveHour: agent.Quota{Remaining: 76, Seen: now, Reset: now.Add(time.Hour)}, Weekly: agent.Quota{Remaining: 0, Seen: now}}
+	if got := formatLimits(limits, now, limitCompact); got != "5h 76% · 7d 0% left" {
+		t.Fatal(got)
+	}
+
+	if got := formatLimits(limits, now.Add(16*time.Minute), limitDetail); !strings.Contains(got, "5h 76% left · resets") || strings.Contains(got, "7d") {
+		t.Fatal(got)
+	}
+
+	if got := formatLimits(limits, now.Add(time.Hour), limitCompact); got != "" {
+		t.Fatal(got)
+	}
+}
+
+func TestSubscriptionFooter(t *testing.T) {
+	c := testChat(t)
+	c.cfg.Models["main"] = agent.Model{ID: "gpt-6.3-astra", Provider: "openai", ChatGPT: true}
+	c.agent.Session().PromptTokens = 141712
+	now := time.Now()
+	c.codexLimits.Weekly = agent.Quota{Remaining: 92, Seen: now}
+
+	c.width = 100
+	if got := c.status(); !strings.HasSuffix(got, "7d 92% left") || strings.Contains(got, "5h") || ansi.StringWidth(got) != c.width {
+		t.Fatal(got)
+	}
+
+	c.codexLimits.FiveHour = agent.Quota{Remaining: 75, Seen: now}
+	for _, w := range []int{48, 60, 80, 120} {
+		c.width = w
+
+		got := c.status()
+		if ansi.StringWidth(got) > w || !strings.Contains(got, "~52.1%/272K") || !strings.Contains(got, "75%") || !strings.HasSuffix(got, "92% left") {
+			t.Fatal(w, got)
+		}
+	}
+}
+
+func TestClearKeepsScrollback(t *testing.T) {
+	for _, body := range []string{"last old line", strings.Repeat("older\n", 80) + "last old line"} {
+		c := testChat(t)
+		c.view.MouseWheelEnabled = true
+		c.message("", body)
+		c.setInput("draft")
+
+		key := func(k tea.KeyType) { c.Update(tea.KeyMsg{Type: k}) }
+		key(tea.KeyCtrlHome)
+		key(tea.KeyCtrlL)
+
+		if v := ansi.Strip(c.View()); !strings.HasPrefix(v, "┃ draft") || !c.view.AtBottom() {
+			t.Fatal(v)
+		}
+
+		c.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress})
+
+		if !strings.Contains(c.View(), "last old line") || c.view.AtBottom() {
+			t.Fatal(c.View())
+		}
+
+		key(tea.KeyCtrlEnd)
+		c.message("", "new reply")
+		c.Update(tea.WindowSizeMsg{Width: 55, Height: 16})
+
+		if v := c.View(); strings.Contains(v, "last old line") || !strings.Contains(v, "new reply") {
+			t.Fatal(v)
+		}
+
+		key(tea.KeyPgUp)
+
+		if !strings.Contains(c.View(), "last old line") {
+			t.Fatal(c.View())
+		}
+
+		key(tea.KeyCtrlEnd)
+		c.setInput("/clear")
+		key(tea.KeyEnter)
+
+		if !strings.HasPrefix(ansi.Strip(c.View()), "┃") {
+			t.Fatal(c.View())
+		}
+
+		key(tea.KeyPgUp)
+
+		if !strings.Contains(c.View(), "new reply") {
+			t.Fatal(c.View())
+		}
+	}
+}
+
+func TestWorkingUsagePerRequest(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.send("work")
+	defer c.finish()
+
+	c.live = agent.Stats{
+		Request: agent.Usage{Requests: 1, Input: 451000, Cached: 450188, Output: 320, Complete: true, CacheKnown: true},
+		Turn:    agent.Usage{Requests: 1, Input: 451000, Cached: 450188, Output: 320, Complete: true, CacheKnown: true},
+	}
+
+	c.agent.Session().Total = agent.Usage{Requests: 58, Input: 26100000, Cached: 25900000, Output: 18800, Complete: true, CacheKnown: true}
+
+	screen := ansi.Strip(c.View())
+	if !strings.Contains(screen, "(↑812/451K ↓320)") || !strings.Contains(screen, "Σ ↑200K/25.9M ↓18.8K") || strings.Contains(screen, "reasoning") {
+		t.Fatal(screen)
+	}
+
+	if !strings.Contains(screen, "— · Σ ↑") || strings.Index(screen, "Σ ↑") < strings.LastIndex(screen, "┃") || strings.Count(screen, "25.9M") != 1 {
+		t.Fatal(screen)
+	}
+}
+
+func TestUsageFooterCountsAllTurns(t *testing.T) {
+	c := testChat(t)
+	c.add("Resumed")
+
+	c.agent.Session().Total = agent.Usage{Requests: 8, Input: 10000, Cached: 7000, Output: 120, Complete: true, CacheKnown: true}
+	if !strings.Contains(ansi.Strip(c.View()), "Σ ↑3K/7K ↓120") {
+		t.Fatal(c.View())
+	}
+
+	_ = c.send("work")
+	defer c.finish()
+
+	c.live.Turn = agent.Usage{Requests: 1, Input: 2000, Cached: 1500, Output: 15, Complete: true, CacheKnown: true}
+	if !strings.Contains(ansi.Strip(c.View()), "Σ ↑3K/7K ↓120") {
+		t.Fatal(c.View())
+	}
+}
+
+func TestFooterUsesLastRowWithAndWithoutImage(t *testing.T) {
+	c := testChat(t)
+	c.message("", strings.Repeat("older\n", 60))
+	c.setInput("caption")
+	c.Update(terminal.ClipboardResult{Image: "fixture"})
+
+	rows := strings.Split(ansi.Strip(c.View()), "\n")
+	if len(rows) != c.height || strings.TrimSpace(rows[c.height-3]) != "[Image]" || !strings.Contains(rows[c.height-2], "┃ caption") || !strings.Contains(rows[c.height-1], "model-primary") {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
+	rows = strings.Split(ansi.Strip(c.View()), "\n")
+	if !strings.Contains(rows[c.height-1], "model-primary") || !strings.Contains(rows[c.height-2], "┃ caption") || strings.Contains(c.View(), "[Image]") {
+		t.Fatal(c.View())
+	}
+
+	_ = c.send("next")
+	defer c.finish()
+
+	c.Update(terminal.ClipboardResult{Image: "fixture"})
+
+	for _, height := range []int{20, 9, 6, 5} {
+		c.Update(tea.WindowSizeMsg{Width: 70, Height: height})
+
+		if got := lipgloss.Height(c.View()); got != height {
+			t.Fatal(height, got, c.View())
+		}
+	}
+}
+
+func TestRestoredTurnFailure(t *testing.T) {
+	c := testChat(t)
+	if err := json.Unmarshal([]byte(`{"messages":[{"role":"system"},{"role":"user","content":"task"},{"role":"assistant","content":"[Turn interrupted. Check prior actions before continuing.]"}],"local_failures":[{"after":3,"text":"OpenAI Responses: server_error","ran_tool":true,"interrupted":true}]}`), c.agent.Session()); err != nil {
+		t.Fatal(err)
+	}
+
+	c.showHistory()
+
+	view := ansi.Strip(c.View())
+	if !strings.Contains(view, "! OpenAI Responses: server_error · commands may already have run") || strings.Contains(view, "Turn interrupted") {
+		t.Fatal(view)
+	}
+}
+
+func TestWorkingHasNoBlankRowBeforeInput(t *testing.T) {
+	c := testChat(t)
+	c.message("", strings.Repeat("older\n", 70))
+
+	_ = c.send("work")
+	defer c.finish()
+
+	c.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+
+	for _, image := range []bool{false, true} {
+		if image {
+			c.Update(terminal.ClipboardResult{Image: "fixture"})
+			c.setInput("caption")
+		}
+
+		rows := strings.Split(ansi.Strip(c.View()), "\n")
+
+		n := slices.IndexFunc(rows, func(row string) bool { return strings.HasPrefix(row, "• Working") })
+		if len(rows) != c.height || n < 0 || !strings.Contains(rows[n-1], "Ctrl+End") {
+			t.Fatal(c.View())
+		}
+
+		if image {
+			if strings.TrimSpace(rows[n+1]) != "[Image]" {
+				t.Fatal(c.View())
+			}
+
+			n++
+		}
+
+		if !strings.HasPrefix(rows[n+1], "┃") {
+			t.Fatal(c.View())
+		}
+	}
+}
+
+func TestPriceDisplayUsesTurnAndSession(t *testing.T) {
+	request := agent.Usage{Requests: 1, Input: 563000, Cached: 562537, Output: 146, Complete: true, CacheKnown: true, CostKnown: true, Cost: 0.0004}
+
+	turn := agent.Usage{Requests: 3, CostKnown: true, Cost: 0.0025}
+	if got := answerStats(time.Second, agent.Stats{Request: request, Turn: turn}); got != "1s (↑463/563K ↓146) · ~$0.002500" {
+		t.Fatal(got)
+	}
+
+	turn.CostKnown = false
+	if got := answerStats(time.Second, agent.Stats{Request: request, Turn: turn}); strings.Contains(got, "$") {
+		t.Fatal(got)
+	}
+
+	c := testChat(t)
+	c.width = 110
+
+	c.agent.Session().Total = agent.Usage{Requests: 20, Input: 10000, Output: 120, Complete: true, CostKnown: true, Cost: 0.1234}
+	if got := c.status(); !strings.Contains(got, "~$0.1234") {
+		t.Fatal(got)
+	}
+
+	c.agent.Session().Total.CostKnown = false
+	if got := c.status(); strings.Contains(got, "$") || strings.Contains(got, "session") || strings.Contains(got, "ctx ") {
+		t.Fatal(got)
+	}
+}
+
+func TestUsageFooterRequiresCacheBreakdown(t *testing.T) {
+	u := agent.Usage{Requests: 1, Input: 5600, Output: 14, Complete: true}
+	if got := usageFooter(u); got != "" {
+		t.Fatal(got)
+	}
+
+	u.CacheKnown = true
+	if got := usageFooter(u); got != "Σ ↑5.6K/0 ↓14" {
+		t.Fatal(got)
+	}
+}
+
+func TestRestoreReplyStats(t *testing.T) {
+	c := testChat(t)
+	if err := json.Unmarshal([]byte(`{"messages":[{"role":"system"},{"role":"user","content":"first"},{"role":"assistant","content":"older"},{"role":"user","content":"second"},{"role":"assistant","content":"answer","local_reply_stats":{"elapsed":4000000000,"request":{"Requests":1,"Input":5219,"Cached":5100,"Output":120,"Complete":true,"CacheKnown":true},"turn":{"Requests":1,"Cost":0.0025,"CostKnown":true}}}]}`), c.agent.Session()); err != nil {
+		t.Fatal(err)
+	}
+
+	c.showHistory()
+
+	if got := ansi.Strip(c.View()); !strings.Contains(got, "4s (↑119/5.2K ↓120) · ~$0.002500") || strings.Count(got, "↓120") != 1 {
+		t.Fatal(got)
+	}
+}
+
+func TestSwitchProviderBeforeQueuedPrompt(t *testing.T) {
+	c := testChat(t)
+	_ = c.send("work")
+	c.enqueue("next prompt")
+	c.key(tea.KeyMsg{Type: tea.KeyCtrlP})
+	c.setInput("/model remote")
+
+	if !strings.Contains(c.View(), "Switch & share chat → remote (elsewhere.test)") {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if c.stopping || c.modelMenu() || c.nextModel != nil {
+		t.Fatal("closing the picker affected the active turn")
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyCtrlP})
+	c.setInput("/model remote")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.modelMenu() || c.nextModel == nil || !c.nextModel.approved || c.agent.Session().Alias != "main" {
+		t.Fatal("switch not approved and deferred until the turn ends")
+	}
+
+	c.finish()
+
+	next := c.continueWork(true)
+	defer c.finish()
+
+	if next == nil || c.agent.Session().Alias != "remote" || c.nextModel != nil || len(c.queue) != 0 {
+		t.Fatal("queued turn did not select the new provider")
+	}
+}
+
+func TestModelPickerPersistsDefaultWithoutSwitching(t *testing.T) {
+	c := testChat(t)
+	path := filepath.Join(t.TempDir(), "config.yaml")
+
+	original := []byte("# Keep this comment\ndefault: main\nmodels:\n  main: {id: model-primary, url: 'https://example.test'}\n  other: {id: model-secondary, url: 'https://example.test'}\n")
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c.cfg.Path = path
+	c.setInput("/models other")
+
+	if len(c.menu) != 1 {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlD})
+
+	if c.cfg.Default != "other" || c.agent.Session().Alias != "main" || !strings.Contains(c.View(), "★ default") {
+		t.Fatal(c.View())
+	}
+
+	if got, err := os.ReadFile(path); err != nil || string(got) != string(original) {
+		t.Fatal("rewrote config", err)
+	}
+
+	cfg, err := (config.Paths{}).Read(path)
+	if err != nil || cfg.Default != "other" {
+		t.Fatal("preference did not survive reloading config", err)
+	}
+
+	if err := os.Remove(path + config.DefaultModelSuffix); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err = (config.Paths{}).Read(path)
+	if err != nil || cfg.Default != "main" {
+		t.Fatal("did not fall back to YAML", err)
+	}
+}
+
+func TestClipLastAnswerFromHistory(t *testing.T) {
+	c := testChat(t)
+	if err := json.Unmarshal([]byte(`{"messages":[{"role":"system"},{"role":"user","content":"first"},{"role":"assistant","content":"**Markdown**\n\n`+"```go"+`\nx := 1\n`+"```"+`"},{"role":"user","content":"second"},{"role":"assistant","content":"[Turn interrupted. Check prior actions before continuing.]"}]}`), c.agent.Session()); err != nil {
+		t.Fatal(err)
+	}
+
+	const want = "**Markdown**\n\n```go\nx := 1\n```"
+
+	c.showHistory()
+
+	copied := ""
+	c.copyText = func(text string) error { copied = text; return nil }
+	c.setInput("/clip")
+
+	cmd := c.key(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("no copy command")
+	}
+
+	c.Update(cmd())
+
+	if copied != want || !strings.Contains(c.View(), "Copied to clipboard") || c.cancel != nil {
+		t.Fatal("copied something other than the last answer")
+	}
+}
+
+func TestClipWithoutAnswer(t *testing.T) {
+	c := testChat(t)
+
+	c.copyText = func(string) error { t.Fatal("touched clipboard"); return nil }
+	if cmd := c.execute("/clip"); cmd != nil || !strings.Contains(c.View(), "No answer to copy") {
+		t.Fatal(c.View())
+	}
+}
+
+func TestCopyCommandAndKeymap(t *testing.T) {
+	c := testChat(t)
+
+	const reply = "**Answer**\n\n```sh\necho ok\n```"
+
+	c.lastAnswer = reply
+
+	var copied string
+
+	c.copyText = func(text string) error { copied = text; return nil }
+	c.setInput("/copy")
+
+	_, cmd := c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("missing clipboard command")
+	}
+
+	c.Update(cmd())
+
+	if copied != reply {
+		t.Fatal(copied)
+	}
+
+	copied = ""
+
+	c.setInput("draft")
+
+	_, cmd = c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}, Alt: true})
+	if cmd == nil {
+		t.Fatal("missing Alt+C")
+	}
+
+	c.Update(cmd())
+
+	if copied != reply || c.editor.Value() != "draft" {
+		t.Fatal(copied, c.editor.Value())
+	}
+}
+
+func TestMidnightWelcome(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "1")
+	c := testChat(t)
+	c.cfg.NoColor = true
+	c.welcomeUpdate = welcomeUpdateHint()
+
+	if len(midnightIbis) != 36 || midnightIbis[0] == midnightIbis[1] {
+		t.Fatal("want all 36 Midnight ibis frames")
+	}
+
+	for _, size := range []struct{ width, height, birdWidth, birdHeight int }{
+		{42, 42, 39, 19}, {80, 24, 39, 19}, {62, 34, 59, 29}, {108, 50, 78, 38},
+	} {
+		c.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
+		c.frame = 1
+
+		first := c.View()
+
+		for i, frame := range midnightIbis {
+			art := scaleIbis(frame, size.birdHeight)
+			view := c.View()
+
+			if len(art) != size.birdHeight || lipgloss.Width(art[0]) != size.birdWidth ||
+				lipgloss.Height(view) != size.height || lipgloss.Width(view) > size.width ||
+				!strings.Contains(view, c.welcomeUpdate) || strings.ContainsRune(view, '\x1b') {
+				t.Fatalf("bad layout for frame %d at %v:\n%s", i, size, view)
+			}
+
+			if !strings.Contains(view, art[1]+"\n") {
+				t.Fatal("missing enlarged ibis")
+			}
+
+			c.Update(blink{c.frame})
+		}
+
+		if view := c.View(); view != first {
+			t.Fatal("animation did not loop")
+		}
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("я")})
+
+	if c.showMascot() || c.editor.Value() != "я" {
+		t.Fatal("first key lost")
+	}
+}
+
+func TestScaleIbisEnlargesDots(t *testing.T) {
+	var frame [ibisHeight][ibisWidth]rune
+
+	frame[0][0] = 1
+	if row := scaleIbis(frame, 2*ibisHeight)[0]; !strings.HasPrefix(row, "⠛ ") {
+		t.Fatalf("top-left dot should become a 2×2 square, got %q", row)
+	}
+}
+
+func TestScaleIbisEngravesOnlyEnlargedPlumage(t *testing.T) {
+	// Use a solid patch where a neck strand crosses the interior, and
+	// leave a blank row above it to check that etching adds no marks.
+	var frame [ibisHeight][ibisWidth]rune
+
+	for y := 9; y <= 16; y++ {
+		for x := 17; x <= 29; x++ {
+			frame[y][x] = 255
+		}
+	}
+
+	native := scaleIbis(frame, ibisHeight)
+	for y := 9; y <= 16; y++ {
+		if row := []rune(native[y]); string(row[17:30]) != strings.Repeat("⣿", 13) {
+			t.Fatal("native-size ibis lost dots")
+		}
+	}
+
+	large := scaleIbis(frame, 2*ibisHeight)
+	for y, line := range large {
+		for x, ch := range []rune(line) {
+			inside := y >= 18 && y < 34 && x >= 34 && x < 60
+			if (ch != ' ') != inside {
+				t.Fatalf("etching changed the outline at %d,%d", x, y)
+			}
+		}
+	}
+
+	if strings.Count(strings.Join(large, ""), "⣿") >= 16*26 {
+		t.Fatal("enlarged neck has no feather detail")
+	}
+}
+
+func TestCtrlZSuspendPreservesDraft(t *testing.T) {
+	c := testChat(t)
+	c.setInput("unfinished draft")
+	c.key(tea.KeyMsg{Type: tea.KeyCtrlP})
+	c.setInput("/model remote")
+
+	_, cmd := c.Update(tea.KeyMsg{Type: tea.KeyCtrlZ})
+	if cmd == nil {
+		t.Fatal("Ctrl+Z returned no command")
+	}
+
+	if _, ok := cmd().(tea.SuspendMsg); !ok || !c.modelMenu() || c.draft == nil || c.draft.Text != "unfinished draft" {
+		t.Fatal("Ctrl+Z did not suspend with the draft and model picker intact")
+	}
+}
+
+func TestNoColor(t *testing.T) {
+	c := testChat(t)
+	c.cfg.NoColor = true
+	c.message("!", "warning")
+
+	c.agent.Session().Alias = "main"
+	if view := c.View(); strings.ContainsRune(view, '\x1b') || !strings.Contains(view, "warning") {
+		t.Fatal("expected unstyled warning")
+	}
+}
