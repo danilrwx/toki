@@ -43,6 +43,7 @@ var commands = []choice{
 	{"/export", "Save conversation as Markdown or HTML"},
 	{"/session", "Current session and model"},
 	{"/retry", "Retry a failed request · no tools after execution"},
+	{"/tools", "Inspect individual tool results in this chat"},
 	{"/search", "Find messages in this chat"},
 	{"/btw", "Ask a side question · 1 request, no tools"},
 	{"/reload", "Reload config, skills and MCP"},

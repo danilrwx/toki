@@ -119,6 +119,10 @@ func TestLoopWithoutProcesses(t *testing.T) {
 		t.Fatal(completed)
 	}
 
+	if got := a.Session().ToolRecords(); len(got) != 2 || got[1].Finished.Success || got[1].Command != "test" || got[0].Output != "lookup{}" {
+		t.Fatal(got)
+	}
+
 	if stats := a.ContextStats(); stats.MeasuredResults != 2 || stats.OriginalBytes != len("exit 2\nfailedlookup{}") || stats.ProjectedBytes != stats.OriginalBytes {
 		t.Fatal(stats)
 	}

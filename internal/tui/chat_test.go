@@ -1542,3 +1542,24 @@ func TestSessionBrowser(t *testing.T) {
 		t.Fatal(c.View())
 	}
 }
+
+func TestToolInspector(t *testing.T) {
+	c := testChat(t)
+
+	c.statsPanel = &statsPanel{tools: &toolPanel{calls: []agent.ToolRecord{{Name: "bash", Command: "false", Output: "exit 1\nfixture\x1b[2J", Finished: &agent.ToolFinished{Elapsed: time.Second}}}}, period: -1}
+	if strings.Contains(c.View(), "fixture") || !strings.Contains(c.View(), "✗ bash") {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if !strings.Contains(c.View(), "fixture") || strings.Contains(c.View(), "\x1b[2J") {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if c.statsPanel == nil || strings.Contains(c.View(), "fixture") {
+		t.Fatal(c.View())
+	}
+}

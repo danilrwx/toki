@@ -45,6 +45,7 @@ type Emit func(ToolEvent)
 
 // ToolFinished marks the end of execution, before the next provider request.
 type ToolFinished struct {
+	Name    string
 	Elapsed time.Duration
 	Success bool
 }
@@ -409,12 +410,12 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 
 			bashOK, mcpOK := false, false
 
-			if a.emit != nil {
-				name := tool.Function.Name
-				if tool.remote.Name != "" {
-					name = tool.remote.Name
-				}
+			name := tool.Function.Name
+			if tool.remote.Name != "" {
+				name = tool.remote.Name
+			}
 
+			if a.emit != nil {
 				a.emit(ToolEvent{Name: name, Command: tool.command})
 			}
 
@@ -446,11 +447,12 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 				result = a.mcpPreview(result)
 			}
 
+			done := ToolFinished{Name: name, Elapsed: time.Since(started), Success: success}
 			if a.toolFinished != nil {
-				a.toolFinished(ToolFinished{Elapsed: time.Since(started), Success: success})
+				a.toolFinished(done)
 			}
 
-			s.Messages = append(s.Messages, message{Role: "tool", CallID: tool.ID, Content: result, OriginalBytes: &original, Command: tool.command, BashOK: bashOK, MCPOK: mcpOK})
+			s.Messages = append(s.Messages, message{Role: "tool", CallID: tool.ID, Content: result, Finished: &done, OriginalBytes: &original, Command: tool.command, BashOK: bashOK, MCPOK: mcpOK})
 			if err := s.checkpoint(""); err != nil {
 				return "", err
 			}

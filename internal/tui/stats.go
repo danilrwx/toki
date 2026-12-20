@@ -28,6 +28,7 @@ import (
 )
 
 type statsPanel struct {
+	tools           *toolPanel
 	stopRecap       context.CancelFunc
 	recap           string
 	contextPanel    *contextPanel
@@ -68,6 +69,10 @@ func (c *chat) loadStatusTab() {
 		p.savings = &stats
 	}
 
+	if p.tools != nil {
+		return
+	}
+
 	if p.activityTab() && !p.loaded {
 		c.loadActivity()
 	}
@@ -99,6 +104,10 @@ func (c *chat) statusLimits() tea.Cmd {
 
 func (c *chat) statsKey(key tea.KeyMsg) tea.Cmd {
 	p := c.statsPanel
+
+	if p.tools != nil {
+		return c.toolKey(key.String())
+	}
 
 	if p.recap != "" {
 		switch key.String() {
@@ -189,6 +198,10 @@ func (p statsPanel) tabs(width int) string {
 }
 
 func (p statsPanel) view(width, height int) string {
+	if p.tools != nil {
+		return p.tools.view(width, height, p.offset)
+	}
+
 	if p.recap != "" {
 		return p.recapView(width, height)
 	}

@@ -25,6 +25,7 @@ import (
 
 // Journal records include local metadata. Protocol adapters select only wire fields.
 type message struct {
+	Finished      *ToolFinished     `json:"local_tool,omitempty"`
 	At            time.Time         `json:"local_at,omitzero"`
 	RequestUsage  []Usage           `json:"local_request_usage,omitempty"`
 	LocalBash     bool              `json:"local_bash,omitempty"`
@@ -261,4 +262,33 @@ func (s *Session) ReplyUsage(yield func(ReplyStats, []Usage) bool) {
 			return
 		}
 	}
+}
+
+// ToolRecord is an idle, read-only view of a completed call. No arguments
+// from skipped or incomplete calls are treated as executed commands.
+type ToolRecord struct {
+	Name, Command, Output string
+	Finished              *ToolFinished
+}
+
+func (s *Session) ToolRecords() []ToolRecord {
+	var records []ToolRecord
+
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		m := s.Messages[i]
+		if m.Role != "tool" || (m.Finished == nil && m.Command == "" && m.OriginalBytes == nil) {
+			continue
+		}
+
+		name := "MCP"
+		if m.Finished != nil {
+			name = m.Finished.Name
+		} else if m.Command != "" {
+			name = "bash"
+		}
+
+		records = append(records, ToolRecord{Name: name, Command: m.Command, Output: m.Content, Finished: m.Finished})
+	}
+
+	return records
 }

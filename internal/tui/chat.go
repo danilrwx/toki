@@ -538,6 +538,17 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		c.lastActive = time.Now()
 		if c.statsPanel != nil {
+			if c.statsPanel.tools != nil {
+				switch m.Button {
+				case tea.MouseButtonWheelDown:
+					cmd = c.toolKey("down")
+				case tea.MouseButtonWheelUp:
+					cmd = c.toolKey("up")
+				}
+
+				break
+			}
+
 			switch m.Button {
 			case tea.MouseButtonWheelDown:
 				c.statsPanel.offset += 3
