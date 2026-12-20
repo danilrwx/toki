@@ -209,6 +209,9 @@ In `@` and `@@` menus, Ctrl+P selects the previous match and Ctrl+N the next. Ta
 
 ## Sessions
 
+`/export` creates a private, timestamped Markdown or standalone HTML file in the project. `tk export [ID]` writes Markdown to stdout (latest by default); use `tk export --format html --output chat.html` for a new file. The default omits commands, tool results and images. `--mode commands` includes recorded commands; `--mode full` also includes saved tool results and local Bash entries. Review any export for secrets before sharing.
+
+
 On resume, the transcript shows saved turn errors and warnings about commands that may have run. These local diagnostics are not sent to the model. Toki stores recognized error codes or a generic failure category, not raw server errors.
 
 Sessions belong to the exact working directory, not the Git root. Subdirectories have separate histories; symlinks to the same directory share one. `tk -r` and `tk -c` resume the last saved chat opened here, including a chat selected with `/resume` or `--session` even if you sent nothing. An empty new chat does not replace it. A first failed request also becomes resumable once the diagnostic is saved. If the `latest` pointer is lost, Toki recovers the last explicit selection from local markers, not background cache writes. On interactive exit, Toki prints the command to reopen the **exact** saved session on a separate line below the save confirmation, including a custom `--config` if used. Run it from the same directory.

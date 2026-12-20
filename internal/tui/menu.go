@@ -38,6 +38,7 @@ var commands = []choice{
 	{"/skills", "Attach a skill"},
 	{"/mcp", "MCP servers and sign-in"},
 	{"/resume", "Choose a saved session"},
+	{"/export", "Save conversation as Markdown or HTML"},
 	{"/session", "Current session and model"},
 	{"/retry", "Retry a failed request · no tools after execution"},
 	{"/search", "Find messages in this chat"},
@@ -141,6 +142,10 @@ func (c *chat) commandChoices(name, q, prefix string) {
 	var choices []choice
 
 	switch name {
+	case "/export":
+		for _, format := range []string{"markdown", "html"} {
+			choices = append(choices, choice{format, "Conversation only"}, choice{format + " commands", "Include commands"}, choice{format + " full", "Include commands and tool output · may contain secrets"})
+		}
 	case "/context":
 		choices = []choice{{"", "Inspect current context"}, {"usage", "Session and turn usage"}, {"cache", "Cache diagnostics"}, {"turns", "Usage per turn"}, {"compact", "Summarize older messages · 1 request"}, {"summary", "Read the saved summary"}, {"archive", "Same as /archive"}, {"restore", "Restore archived data and pause compaction"}, {"auto", "Resume the configured budget"}}
 	case "/status":

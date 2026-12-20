@@ -27,6 +27,7 @@ import (
 
 	command "github.com/urfave/cli/v3"
 
+	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/config"
 	"github.com/danilrwx/toki/internal/skills"
 	"github.com/danilrwx/toki/internal/terminal"
@@ -240,6 +241,23 @@ func (paths appPaths) services(version string, in *os.File, out, log io.Writer) 
 		sessions.Commands = append(sessions.Commands, child)
 	}
 
+	export := leaf("export", "Export a saved conversation (latest by default)", "[ID]", 0, 1, func(_ context.Context, c *command.Command) error {
+		id := c.Args().First()
+
+		s, err := agent.OpenSessionAt(paths.Home, paths.Project, id == "")
+		if err == nil && id != "" {
+			s, err = s.OpenSaved(id)
+		}
+
+		if err != nil {
+			return err
+		}
+
+		defer s.Close()
+
+		return terminal.Export(s, c.String("format"), c.String("mode"), c.String("output"), out)
+	})
+	export.Flags = []command.Flag{&command.StringFlag{Name: "format", Value: "markdown", Usage: "markdown or html"}, &command.StringFlag{Name: "mode", Value: "conversation", Usage: "conversation, commands or full (includes tool results)"}, &command.StringFlag{Name: "output", Usage: "Create a new file instead of writing to stdout"}}
 	usageCmd := leaf("usage", "Show local activity and token totals", "", 0, 0, func(_ context.Context, c *command.Command) error {
 		period := c.String("period")
 		if period != "" || c.Bool("all-projects") {
@@ -269,7 +287,7 @@ func (paths appPaths) services(version string, in *os.File, out, log io.Writer) 
 
 			return nil
 		}),
-		configs, sessions, usageCmd, paths.extensionCommands(out), paths.pluginCommands(out), paths.skillCommands(out),
+		configs, sessions, export, usageCmd, paths.extensionCommands(out), paths.pluginCommands(out), paths.skillCommands(out),
 	}
 }
 

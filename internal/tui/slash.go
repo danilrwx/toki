@@ -16,8 +16,12 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/danilrwx/toki/internal/terminal"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -46,6 +50,31 @@ func (c *chat) execute(text string) tea.Cmd {
 		c.restoreDraft()
 
 		return c.startSummary(focus)
+	}
+
+	if name == "/export" {
+		if arg == "" {
+			c.setInput("/export ")
+			return nil
+		}
+
+		c.restoreDraft()
+
+		format, mode, _ := strings.Cut(arg, " ")
+		if mode == "" {
+			mode = "conversation"
+		}
+
+		ext := map[string]string{"html": ".html", "markdown": ".md"}[format]
+
+		path := filepath.Join(c.cfg.Paths.Project, "toki-"+time.Now().Format("20060102-150405.000")+ext)
+		if err := terminal.Export(c.agent.Session(), format, mode, path, nil); err != nil {
+			c.add("! " + err.Error())
+		} else {
+			c.add("Exported · " + filepath.Base(path))
+		}
+
+		return nil
 	}
 
 	if name == "/settings" {
