@@ -458,6 +458,9 @@ Toki reads `~/AGENTS.md` first, then `AGENTS.md` files from the nearest Git root
 
 In those same directories Toki discovers `.skills/<name>/SKILL.md` and `.agents/skills/<name>/SKILL.md` without installation. Installed `~/.config/toki/skills/` entries win name conflicts, followed by the nearest discovered skill (`.skills` before `.agents/skills`), then plugins. `tk skills info NAME` shows the source. Update and removal only manage installed copies.
 
+Personal `~/AGENTS.md`, individual skill directories and `SKILL.md` files can be symlinks. Project links must resolve inside the project or a trusted shared directory. To opt in to an external collection, link `~/.config/toki/shared` to that directory. Only share a directory whose contents may be sent to the model. Relative skill paths use the resolved file directory. Broken links are skipped. Toki does not update or remove linked skills.
+
+
 **Use trusted workspaces.** Applicable instructions, skill names, paths and YAML front matter `description` values are sent to the model provider. The model can read relevant skill bodies with Bash. Use `--skill` or `/skills` to explicitly load a full skill. These instructions can cause the model to run commands.
 
 ```sh
