@@ -28,7 +28,7 @@ type Steering struct {
 	pending []Input
 }
 
-func (q *Steering) Push(text string, images ...string) bool {
+func (q *Steering) Push(input Input) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
@@ -36,7 +36,7 @@ func (q *Steering) Push(text string, images ...string) bool {
 		return false
 	}
 
-	q.pending = append(q.pending, Input{Text: text, Images: images})
+	q.pending = append(q.pending, input)
 
 	return true
 }

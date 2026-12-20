@@ -27,7 +27,7 @@ const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
 	"model": "Model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
-	"welcome": "Welcome screen", "updates": "Automatic updates",
+	"welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh",
 }
 
 func settingDuration(d time.Duration) string {
@@ -89,6 +89,7 @@ func (c *chat) settingsMenu(query string) {
 		{"environment", inherit},
 		{"welcome", onOff(c.cfg.welcomeEnabled())},
 		{"updates", onOff(c.cfg.updatesEnabled())},
+		{"quota", onOff(c.cfg.refreshLimits())},
 	}
 	name, q, sub := strings.Cut(query, " ")
 	current := ""
@@ -164,6 +165,13 @@ func (c *chat) settings(arg string) tea.Cmd {
 			c.cfg.UI.Welcome = new(!c.cfg.welcomeEnabled())
 			if *c.cfg.UI.Welcome && !c.cfg.welcomeEnabled() {
 				c.add("Disabled by TOKI_WELCOME=0")
+			}
+		case "quota":
+			c.cfg.UI.SubscriptionRefresh = new(!c.cfg.refreshLimits())
+			if c.cfg.refreshLimits() {
+				cmd = c.pollLimits(time.Now(), 5*time.Minute)
+			} else if c.checkingLimits != nil && c.checkingLimits.row < 0 {
+				c.stopLimits()
 			}
 		case "updates":
 			c.cfg.Update.Automatic = new(!c.cfg.updatesEnabled())

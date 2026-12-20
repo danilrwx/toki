@@ -22,21 +22,6 @@ import (
 	"testing"
 )
 
-type steerLog struct {
-	queue Steering
-	strings.Builder
-}
-
-func (l *steerLog) Write(p []byte) (int, error) {
-	if l.Len() == 0 {
-		l.queue.Push("stop after this")
-
-		l.queue.Push("report only")
-	}
-
-	return l.Builder.Write(p)
-}
-
 func TestSteering(t *testing.T) {
 	t.Setenv("TEST_KEY", "fake")
 
@@ -63,16 +48,25 @@ func TestSteering(t *testing.T) {
 	}))
 	defer server.Close()
 
-	log := &steerLog{}
-	a := New(Model{ID: "test", URL: server.URL, KeyEnv: "TEST_KEY"}, log, "")
+	var (
+		queue Steering
+		calls []string
+	)
 
-	answer, err := a.TurnWithSteering(t.Context(), "check", &log.queue)
+	a := New(Model{ID: "test", URL: server.URL, KeyEnv: "TEST_KEY"}, func(e ToolEvent) {
+		calls = append(calls, e.Command)
+
+		queue.Push(Input{Text: "stop after this"})
+		queue.Push(Input{Text: "report only"})
+	}, "")
+
+	answer, err := a.TurnWithSteering(t.Context(), Input{Text: "check"}, &queue)
 	if a.Usage() != (Usage{Requests: 2, Input: 24, Output: 8, Complete: true}) {
 		t.Fatal(a.Usage())
 	}
 
-	if err != nil || answer != "done" || log.String() != "$ \"echo first\"\n" {
-		t.Fatal(answer, err, log.String())
+	if err != nil || answer != "done" || len(calls) != 1 || calls[0] != "echo first" {
+		t.Fatal(answer, err, calls)
 	}
 }
 
@@ -101,21 +95,21 @@ func TestLastRequestReportsProgress(t *testing.T) {
 	defer server.Close()
 
 	for _, limit := range []int{24, 128} {
-		var log strings.Builder
+		calls := 0
 
-		a := New(Model{ID: "test", URL: server.URL, NoAuth: true}, &log, "")
+		a := New(Model{ID: "test", URL: server.URL, NoAuth: true}, func(ToolEvent) { calls++ }, "")
 
 		var (
 			answer string
 			err    error
 		)
 		if limit == 128 {
-			answer, err = a.TurnWithSteering(t.Context(), "check", &Steering{})
+			answer, err = a.TurnWithSteering(t.Context(), Input{Text: "check"}, &Steering{})
 		} else {
 			answer, err = a.Turn(t.Context(), "check")
 		}
 
-		if err != nil || answer != "partial" || a.Usage().Requests != limit || strings.Count(log.String(), "$ ") != limit-1 || len(a.session.Messages) != 2*limit+1 {
+		if err != nil || answer != "partial" || a.Usage().Requests != limit || calls != limit-1 || len(a.session.Messages) != 2*limit+1 {
 			t.Fatal(limit, err, answer, a.Usage())
 		}
 	}

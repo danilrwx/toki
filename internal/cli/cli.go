@@ -59,7 +59,7 @@ const usage = `usage: tk [-r | --session ID] [-p] [--model alias|provider/id] [-
 -r, --resume, -c, --continue  continue the last session in this directory
 --session ID  continue an exact saved session in this directory
 -p, --print   read optional stdin, print the answer and exit
---skill       add an installed skill to this conversation
+--skill       add an available skill to this conversation
 Chat: / commands · Tab complete · Ctrl+P models · Esc cancel
 Bash and MCP run without confirmation or sandbox`
 
@@ -73,7 +73,12 @@ func Run(ctx context.Context, args []string, version string, in *os.File, out, l
 
 	var config, sessionID string
 
-	skillDir := filepath.Join(root, "skills")
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+
+	workspace := skills.Discover(filepath.Join(root, "skills"), home, cwd)
 	if len(args) > 0 && args[0] == "plugins" {
 		return plugins(ctx, root, args[1:], out)
 	}
@@ -83,7 +88,7 @@ func Run(ctx context.Context, args []string, version string, in *os.File, out, l
 	}
 
 	if len(args) > 0 && args[0] == "skills" {
-		return manage(ctx, skillDir, args[1:], out)
+		return manage(ctx, workspace, args[1:], out)
 	}
 
 	flags := flag.NewFlagSet("tk", flag.ContinueOnError)
@@ -220,17 +225,14 @@ func Run(ctx context.Context, args []string, version string, in *os.File, out, l
 		return errors.New("missing prompt or stdin")
 	}
 
-	var session *agent.Session
+	if sessionID != "" && resume {
+		return errors.New("choose --session ID or --resume, not both")
+	}
 
-	if sessionID != "" {
-		if resume {
-			return errors.New("choose --session ID or --resume, not both")
-		}
-
-		session, err = agent.OpenSessionID(home, sessionID)
+	session, err := agent.OpenSessionAt(home, cwd, resume)
+	if err == nil && sessionID != "" {
+		session, err = session.OpenSaved(sessionID)
 		resume = true
-	} else {
-		session, err = agent.OpenSession(home, resume)
 	}
 
 	if err != nil {
@@ -257,6 +259,7 @@ func Run(ctx context.Context, args []string, version string, in *os.File, out, l
 		cfg.version = version
 		cfg.loadCatalogs()
 	}
+
 	// An unconfigured template can still open the picker after a first login.
 	if interactive && alias == "" && input == "" && len(names) == 0 && cfg.Models[cfg.Default].ID == "YOUR_MODEL_ID" {
 		delete(cfg.Models, cfg.Default)
@@ -270,7 +273,7 @@ func Run(ctx context.Context, args []string, version string, in *os.File, out, l
 			}
 		}
 
-		return runChat(ctx, in, file, session, cfg, "", "", input, skillDir, onExit)
+		return runChat(ctx, in, file, session, cfg, "", input, workspace, names, onExit)
 	}
 
 	model, alias, err := cfg.selectModel(alias)
@@ -278,16 +281,24 @@ func Run(ctx context.Context, args []string, version string, in *os.File, out, l
 		return err
 	}
 
-	instructions, err := skills.Instructions(skillDir, names)
+	if interactive {
+		return runChat(ctx, in, file, session, cfg, alias, input, workspace, names, onExit)
+	}
+
+	instructions, err := workspace.Startup(names)
 	if err != nil {
 		return err
 	}
 
-	if interactive {
-		return runChat(ctx, in, file, session, cfg, alias, instructions, input, skillDir, onExit)
+	emit := func(event agent.ToolEvent) {
+		if event.Name == "bash" {
+			fmt.Fprintf(log, "$ %q\n", event.Command)
+		} else {
+			fmt.Fprintf(log, "MCP %s\n", event.Name)
+		}
 	}
 
-	a, err := session.Start(model, alias, log, instructions)
+	a, err := session.Start(model, alias, emit, instructions)
 	if err != nil {
 		return err
 	}
@@ -349,7 +360,9 @@ func clean(r rune) rune {
 	return r
 }
 
-func manage(ctx context.Context, dir string, args []string, out io.Writer) error {
+func manage(ctx context.Context, workspace skills.Workspace, args []string, out io.Writer) error {
+	dir := workspace.Root
+
 	var (
 		names []string
 		err   error
@@ -360,12 +373,16 @@ func manage(ctx context.Context, dir string, args []string, out io.Writer) error
 		fmt.Fprintln(out, "Toki (Токи) — coding agent\n\n"+usage)
 		return nil
 	case len(args) == 2 && args[0] == "info":
-		meta, err := skills.SkillInfo(dir, args[1])
+		meta, err := workspace.SkillInfo(args[1])
 		if err != nil {
 			return err
 		}
 
-		fmt.Fprintf(out, "source: %s\ncommit: %s\n", meta.Source, meta.Commit)
+		fmt.Fprintf(out, "source: %s\n", meta.Source)
+
+		if meta.Commit != "" {
+			fmt.Fprintf(out, "commit: %s\n", meta.Commit)
+		}
 
 		return nil
 	case len(args) > 0 && args[0] == "update":
@@ -373,7 +390,7 @@ func manage(ctx context.Context, dir string, args []string, out io.Writer) error
 	case len(args) > 1 && args[0] == "remove":
 		names, err = skills.Remove(dir, args[1:])
 	case len(args) == 1 && args[0] == "list":
-		names, err = skills.Available(dir)
+		names, err = workspace.Available()
 	case len(args) >= 2 && args[0] == "install":
 		names, err = skills.Install(ctx, dir, args[1], args[2:])
 	default:
@@ -413,7 +430,8 @@ func (cfg configFile) configureAgent(a *agent.Agent) {
 
 type configFile struct {
 	UI struct {
-		Welcome *bool `yaml:"welcome"`
+		Welcome             *bool `yaml:"welcome"`
+		SubscriptionRefresh *bool `yaml:"subscription_refresh"`
 	} `yaml:"ui"`
 	Update struct {
 		Automatic *bool `yaml:"automatic"`

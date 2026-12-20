@@ -53,7 +53,7 @@ func (s CacheSample) dropFrom(prev CacheSample) bool {
 }
 
 // Called under usageMu. An unmeasured response breaks the comparison chain.
-func (a *Agent) observeCache(m message, u *Usage) {
+func (a *Agent) observeCache(m completion, u *Usage) {
 	prev := a.session.Cache
 	a.session.Cache = CacheSample{}
 
@@ -61,7 +61,7 @@ func (a *Agent) observeCache(m message, u *Usage) {
 		return
 	}
 
-	a.session.Cache = CacheSample{Output: m.completionTokens, At: time.Now(), Input: m.promptTokens, Read: *m.cached}
+	a.session.Cache = CacheSample{Output: m.completionTokens, At: a.clock(), Input: m.promptTokens, Read: *m.cached}
 	if a.session.Cache.Read > 0 {
 		a.session.LastHit = a.session.Cache.At
 	}

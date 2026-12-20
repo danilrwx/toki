@@ -16,19 +16,19 @@ package agent
 
 import (
 	"encoding/json"
-	"io"
 	"strings"
 	"testing"
 )
 
 func TestRequestHistory(t *testing.T) {
 	text := "exit 0\n" + strings.Repeat("sample\n", 200)
-	result := message{Role: "tool", CallID: "first", Command: "cat file", Content: text}
+	result := message{Role: "tool", BashOK: true, CallID: "first", Command: "cat file", Content: text}
 	repeat := result
 	repeat.CallID = "next"
 	changed := result
 	changed.Content += "changed"
 	failed := result
+	failed.BashOK = false
 	failed.Content = "exit 1\n" + text
 	raw := result
 	raw.Command += " # raw"
@@ -67,7 +67,7 @@ func TestRepeatPrefixAfterResume(t *testing.T) {
 
 		t.Cleanup(s.Close)
 
-		a, err := s.Start(model, "test", io.Discard, "")
+		a, err := s.Start(model, "test", nil, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -83,7 +83,7 @@ func TestRepeatPrefixAfterResume(t *testing.T) {
 	c.ID, c.Type, c.Function.Name, c.Function.Arguments = "id", "function", "bash", `{"command":"cat file"}`
 	text := "exit 0\n" + strings.Repeat("x", 2048)
 	add := func() {
-		s.Messages = append(s.Messages, message{Role: "assistant", Calls: []call{c}}, message{Role: "tool", Command: "cat file", CallID: c.ID, Content: text})
+		s.Messages = append(s.Messages, message{Role: "assistant", Calls: []call{c}}, message{Role: "tool", BashOK: true, Command: "cat file", CallID: c.ID, Content: text})
 	}
 	add()
 
@@ -92,7 +92,7 @@ func TestRepeatPrefixAfterResume(t *testing.T) {
 	add()
 
 	s.Messages = append(s.Messages, message{Role: "assistant", Content: "done"})
-	if err := s.save(); err != nil {
+	if err := s.saveTurn(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -119,5 +119,51 @@ func TestRepeatPrefixAfterResume(t *testing.T) {
 		if wire(first) != wire(after[:len(first)]) || wire(before) != wire(after) {
 			t.Fatal("unstable prefix")
 		}
+	}
+}
+
+func TestContextStats(t *testing.T) {
+	a := New(Model{Responses: true}, nil, "")
+	tool := message{Role: "tool", BashOK: true, Command: "cat data", Content: "exit 0\n" + strings.Repeat("x", 2048)}
+	reason := json.RawMessage(`{"type":"reasoning","encrypted_content":"fixture"}`)
+	a.session.Messages = append(a.session.Messages, message{Role: "user", Content: "hi", Images: []string{"url"}}, message{Role: "assistant", Content: "ok", Items: []json.RawMessage{reason}}, tool, tool)
+
+	stats := a.ContextStats()
+	if stats.Assistant != 2 || stats.User != 2 || stats.Images != 3 || stats.Attachments != 1 || stats.Reasoning != len(reason) || stats.Repeats != 1 || stats.Results != 2 || stats.Tools+stats.SavedBytes != 2*len(tool.Content) {
+		t.Fatal(stats)
+	}
+
+	if a.session.Messages[4].Content != tool.Content {
+		t.Fatal("modified journal")
+	}
+}
+
+func TestContextSizeIncludesTail(t *testing.T) {
+	a := New(Model{ID: "first"}, nil, "")
+	cached := 9900
+	a.record(completion{promptTokens: 10000, completionTokens: 200, measured: true, cached: &cached})
+
+	if n, estimate := a.ContextSize(); n != 10200 || estimate {
+		t.Fatal(n, estimate)
+	}
+
+	a.projectContext([]message{{Content: "тест"}, {Content: "tool", Images: []string{"image"}}})
+
+	if n, estimate := a.ContextSize(); n != 11402 || !estimate {
+		t.Fatal(n, estimate)
+	}
+
+	a.record(completion{promptTokens: 11000, completionTokens: 10, measured: true})
+
+	if n, estimate := a.ContextSize(); n != 11010 || estimate {
+		t.Fatal(n, estimate)
+	}
+
+	if err := a.SwitchModel("second", Model{ID: "second"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if n, estimate := a.ContextSize(); n != 11010 || !estimate {
+		t.Fatal(n, estimate)
 	}
 }

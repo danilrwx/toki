@@ -16,7 +16,6 @@ package cli
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -51,7 +50,7 @@ func TestScrollDuringWork(t *testing.T) {
 		t.Fatal("wheel did not scroll")
 	}
 
-	c.Update(toolLine(`$ "cat main.go"`))
+	c.Update(agent.ToolEvent{Name: "bash", Command: "cat main.go"})
 
 	if c.view.YOffset != offset {
 		t.Fatal("jumped during tool call")
@@ -193,7 +192,7 @@ func TestSavedPrompts(t *testing.T) {
 	model := agent.Model{ID: "test", KeyEnv: "TEST_KEY", URL: server.URL}
 	c.cfg.Models["main"] = model
 
-	a, err := s.Start(model, "main", io.Discard, "")
+	a, err := s.Start(model, "main", nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}

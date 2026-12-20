@@ -34,10 +34,23 @@ func TestPrint(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
 			t.Setenv("TEST_KEY", "fixture")
+			t.Chdir(t.TempDir())
+
+			if err := os.WriteFile(filepath.Join(home, "AGENTS.md"), []byte("home instructions"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile("AGENTS.md", []byte("project instructions"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 
 			dir := filepath.Join(home, ".config", "toki")
 			for _, name := range []string{"chosen", "unused"} {
 				path := filepath.Join(dir, "skills", name)
+				if name == "chosen" {
+					path = filepath.Join(home, ".skills", name)
+				}
+
 				if err := os.MkdirAll(path, 0o700); err != nil {
 					t.Fatal(err)
 				}
@@ -71,7 +84,8 @@ func TestPrint(t *testing.T) {
 				}
 
 				system := req.Messages[0].Content
-				if !strings.Contains(system, "chosen instructions") || strings.Contains(system, "unused instructions") || !strings.Contains(req.Messages[1].Content, "sample") {
+				if !strings.Contains(system, "home instructions") || !strings.Contains(system, "project instructions") ||
+					!strings.Contains(system, "chosen instructions") || strings.Contains(system, "unused instructions") || !strings.Contains(req.Messages[1].Content, "sample") {
 					t.Error("bad context")
 				}
 
@@ -300,6 +314,10 @@ func TestResume(t *testing.T) {
 
 	if err := run("--session", firstID); err != nil || !strings.Contains(log.String(), "again\nanswer") || !strings.Contains(log.String(), " --session "+firstID+" --config ") {
 		t.Fatal(err, log.String())
+	}
+
+	if err := run("-r"); err != nil || !strings.Contains(log.String(), "again\nanswer") {
+		t.Fatal("-r did not follow --session", err, log.String())
 	}
 
 	if err := run("--session", "../"+firstID); err == nil {

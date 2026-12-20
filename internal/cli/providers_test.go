@@ -173,7 +173,7 @@ aliases:
 
 	c := testChat(t)
 	c.cfg = cfg
-	c.agent = agent.New(m, io.Discard, "")
+	c.agent = agent.New(m, nil, "")
 	c.session = c.agent.Session()
 	c.session.Alias = "fast"
 	c.setInput("/model vendor/z")
@@ -285,7 +285,7 @@ func TestLocalProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := agent.New(cfg.Models["local/coder:7b"], io.Discard, "")
+	a := agent.New(cfg.Models["local/coder:7b"], nil, "")
 	if answer, err := a.Turn(t.Context(), "test"); err != nil || answer != "ok" {
 		t.Fatal(answer, err)
 	}
@@ -411,7 +411,7 @@ func TestBuiltinCatalogs(t *testing.T) {
 	}
 
 	m := c.cfg.Models["openai/gpt-6.3-astra"]
-	if !m.ChatGPT || !m.Responses || m.ContextWindow != 272000 {
+	if limit, _ := referenceWindow(m); !m.ChatGPT || !m.Responses || limit != 872000 {
 		t.Fatal(m)
 	}
 
@@ -434,5 +434,104 @@ func TestPresetOverrides(t *testing.T) {
 	m, _, err := cfg.selectModel("groq/custom")
 	if err != nil || m.URL != "https://example.test/chat/completions" || m.KeyEnv != "MY_GROQ_KEY" || cfg.Providers["groq"].Discovery {
 		t.Fatal(m, err)
+	}
+}
+
+func TestModelPickerNewProvider(t *testing.T) {
+	home := t.TempDir()
+	t.Chdir(home)
+	t.Setenv("HOME", home)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/second" {
+			data, _ := io.ReadAll(r.Body)
+			if bytes.Contains(data, []byte("private first prompt")) {
+				t.Error("history leaked across providers")
+			}
+		}
+
+		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}],"usage":{"prompt_tokens":138,"completion_tokens":1}}`)
+	}))
+	defer server.Close()
+
+	c := testChat(t)
+	for _, name := range []string{"first", "second"} {
+		c.cfg.Models[name] = agent.Model{Provider: name, URL: server.URL + "/" + name, ID: "same-id", NoAuth: true}
+	}
+
+	for _, name := range []string{"first", "second"} {
+		c.setInput("/model " + name)
+		c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+		if c.session.HasTurns() || !strings.Contains(c.status(), name+"/same-id") {
+			t.Fatal(c.status())
+		}
+
+		if _, err := c.agent.Turn(t.Context(), "private "+name+" prompt"); err != nil {
+			t.Fatal(err)
+		}
+
+		if !strings.Contains(c.status(), "ctx 139 tok") {
+			t.Fatal(c.status())
+		}
+	}
+
+	c.session.Close()
+}
+
+func TestCatalogContextLimits(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", home)
+
+	var requests atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+
+		if r.URL.Path != "/models" {
+			t.Error(r.URL.Path)
+		}
+
+		_, _ = io.WriteString(w, `{"data":[{"id":"a","context_length":512000,"ignored":"do-not-save"},{"id":"b","context_window":128000},{"id":"c","context_window":"oops"},{"id":"d","context_window":9999}]}`)
+	}))
+	defer server.Close()
+
+	cfg := configFile{Providers: map[string]provider{"fixture": {BaseURL: server.URL, Discovery: true, Auth: "none", Models: map[string]agent.Model{"d": {ContextWindow: 2048}}}}, Aliases: map[string]string{"main": "fixture/a"}}
+	if err := cfg.prepare(); err != nil {
+		t.Fatal(err)
+	}
+
+	p := cfg.Providers["fixture"]
+	if _, err := p.listModels(t.Context(), "fixture", true, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+
+	path, err := p.cachePath("fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if data, err := os.ReadFile(path); err != nil || bytes.Contains(data, []byte("do-not-save")) {
+		t.Fatal("wrong cached metadata", err)
+	}
+
+	cfg.loadCatalogs()
+
+	for name, want := range map[string]int{"main": 512000, "fixture/a": 512000, "fixture/b": 128000, "fixture/c": 0, "fixture/d": 2048} {
+		if got := cfg.Models[name].ContextWindow; got != want {
+			t.Errorf("%s: %d != %d", name, got, want)
+		}
+	}
+
+	stale := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(path, stale, stale); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg.loadCatalogs()
+
+	if cfg.Models["main"].ContextWindow != 0 || requests.Load() != 1 {
+		t.Fatal("stale window or extra API request")
 	}
 }

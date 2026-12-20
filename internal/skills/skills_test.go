@@ -21,6 +21,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/danilrwx/toki/internal/mcp"
 )
 
 func repository(t *testing.T, unsafe bool) string {
@@ -85,12 +87,12 @@ func TestInstall(t *testing.T) {
 		t.Fatal(names, err)
 	}
 
-	text, err := Instructions(root, []string{"first"})
+	text, err := (Workspace{Root: root}).Instructions([]string{"first"})
 	if err != nil || !strings.Contains(text, "instructions for first") {
 		t.Fatal(text, err)
 	}
 
-	if _, err := Instructions(root, []string{"../first"}); err == nil {
+	if _, err := (Workspace{Root: root}).Instructions([]string{"../first"}); err == nil {
 		t.Fatal("accepted traversal")
 	}
 }
@@ -140,7 +142,7 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal(after, err)
 	}
 
-	text, err := Instructions(root, []string{"first", "second"})
+	text, err := (Workspace{Root: root}).Instructions([]string{"first", "second"})
 	if err != nil || !strings.Contains(text, "new first") || !strings.Contains(text, "instructions for second") {
 		t.Fatal(text, err)
 	}
@@ -228,25 +230,25 @@ func TestPluginLifecycle(t *testing.T) {
 	}
 	commit(`{"mcpServers":{"loop":{"url":"https://loop.example/mcp"}}}`)
 
-	if _, err := InstallPlugin(t.Context(), plugins, repo, "shared", false); err != nil {
+	if _, err := InstallPlugin(t.Context(), plugins, repo, "shared", false, mcp.StagePlugin); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := InstallPlugin(t.Context(), plugins, repo, "duplicate", false); err == nil {
+	if _, err := InstallPlugin(t.Context(), plugins, repo, "duplicate", false, mcp.StagePlugin); err == nil {
 		t.Fatal("accepted duplicate MCP server")
 	}
 
-	if list, err := Available(skills); err != nil || !slices.Equal(list, []string{"first", "second"}) {
+	if list, err := (Workspace{Root: skills}).Available(); err != nil || !slices.Equal(list, []string{"first", "second"}) {
 		t.Fatal(list, err)
 	}
 
-	if text, err := Instructions(skills, []string{"shared:first"}); err != nil || !strings.Contains(text, "instructions for first") {
+	if text, err := (Workspace{Root: skills}).Instructions([]string{"shared:first"}); err != nil || !strings.Contains(text, "instructions for first") {
 		t.Fatal(text, err)
 	}
 
 	commit(`{"mcpServers":{"bad":{"url":"file:///tmp"}}}`)
 
-	if _, err := InstallPlugin(t.Context(), plugins, "", "shared", true); err == nil {
+	if _, err := InstallPlugin(t.Context(), plugins, "", "shared", true, mcp.StagePlugin); err == nil {
 		t.Fatal("invalid update")
 	}
 
@@ -256,7 +258,7 @@ func TestPluginLifecycle(t *testing.T) {
 
 	commit(`{"mcpServers":{"outline":{"url":"https://example.test/mcp"}}}`)
 
-	if _, err := InstallPlugin(t.Context(), plugins, "", "shared", true); err != nil {
+	if _, err := InstallPlugin(t.Context(), plugins, "", "shared", true, mcp.StagePlugin); err != nil {
 		t.Fatal(err)
 	}
 
@@ -264,11 +266,11 @@ func TestPluginLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if list, err := Available(skills); err != nil || len(list) != 0 {
+	if list, err := (Workspace{Root: skills}).Available(); err != nil || len(list) != 0 {
 		t.Fatal(list, err)
 	}
 
-	if _, err := InstallPlugin(t.Context(), plugins, repository(t, true), "unsafe", false); err == nil {
+	if _, err := InstallPlugin(t.Context(), plugins, repository(t, true), "unsafe", false, mcp.StagePlugin); err == nil {
 		t.Fatal("accepted symlink")
 	}
 }

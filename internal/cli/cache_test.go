@@ -35,7 +35,7 @@ func TestIdleCacheRefresh(t *testing.T) {
 
 	c := testChat(t)
 	rate := 0.1
-	c.agent = agent.New(agent.Model{ID: "test", URL: srv.URL, NoAuth: true, Provider: "openai-api", Responses: true, Prices: &agent.Prices{Input: 1, Output: 4, Cached: &rate}}, io.Discard, "")
+	c.agent = agent.New(agent.Model{ID: "test", URL: srv.URL, NoAuth: true, Provider: "openai-api", Responses: true, Prices: &agent.Prices{Input: 1, Output: 4, Cached: &rate}}, nil, "")
 	on := true
 	c.agent.SetCachePolicy(agent.CachePolicy{Retention: "24h", Keepalive: &on})
 	c.session = c.agent.Session()
@@ -56,13 +56,13 @@ func TestIdleCacheRefresh(t *testing.T) {
 	c.setInput("")
 
 	cmd := c.refreshIdle(now)
-	if cmd == nil || !c.refreshing || c.refreshIdle(now) != nil {
+	if cmd == nil || c.operation != refreshingCache || c.refreshIdle(now) != nil {
 		t.Fatal("missing or overlapping refresh")
 	}
 
 	c.Update(cmd())
 
-	if c.refreshing || c.cancel != nil || c.refreshIdle(now.Add(23*time.Hour)) != nil {
+	if c.operation == refreshingCache || c.cancel != nil || c.refreshIdle(now.Add(23*time.Hour)) != nil {
 		t.Fatal("rearmed refresh")
 	}
 

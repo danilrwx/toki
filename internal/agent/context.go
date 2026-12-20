@@ -20,11 +20,15 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/danilrwx/toki/internal/mcp"
 )
 
-func (a *Agent) SetServers(servers mcp.Servers) { a.remote = mcp.New(servers) }
+func (a *Agent) SetServers(servers mcp.Servers) {
+	a.newTools = func() tools { return mcp.New(servers) }
+	a.remote = a.newTools()
+}
 
 func (a *Agent) config() Model {
 	p := a.provider
@@ -71,7 +75,7 @@ func requestHistory(messages []message) []message {
 		previous := last[m.Command]
 
 		last[m.Command] = m.Content
-		if len(m.Content) < 1024 || !strings.HasPrefix(m.Content, "exit 0\n") || previous != m.Content {
+		if len(m.Content) < 1024 || !m.BashOK || previous != m.Content {
 			continue
 		}
 
@@ -94,24 +98,102 @@ func (a *Agent) resetUsage() {
 	a.alerts = nil
 }
 
-func (a *Agent) request(ctx context.Context, history []message, mode requestMode, extra ...map[string]any) (message, error) {
-	reply, err := a.complete(ctx, history, mode, extra...)
-	if err == nil || reply.measured {
+func (a *Agent) request(ctx context.Context, history []message, mode requestMode, extra []mcp.Definition) (completion, error) {
+	reply, err := a.complete(ctx, history, mode, extra)
+	if err == nil {
 		a.record(reply)
+	} else if reply.reported() {
+		// A rejected reply was billed but never joined the working context.
+		a.usageMu.Lock()
+		a.account(reply)
+		a.usageMu.Unlock()
 	}
 
 	return reply, err
 }
 
-func (a *Agent) record(reply message) {
+// LastInput is the most recent request, not the sum of all steps in a turn.
+func (a *Agent) LastInput() int {
 	a.usageMu.Lock()
 	defer a.usageMu.Unlock()
 
+	return a.session.PromptTokens
+}
+
+// Estimate only the tail not yet accounted for in provider usage. As in Pi,
+// four text characters or a fraction thereof count as one token. Images are
+// estimated per attachment, never by the length of their base64 encoding.
+func estimateTokens(messages []message) int {
+	total := 0
+
+	for _, m := range messages {
+		chars := utf8.RuneCountInString(m.Content)
+		for _, call := range m.Calls {
+			chars += utf8.RuneCountInString(call.Function.Name) + utf8.RuneCountInString(call.Function.Arguments)
+		}
+
+		total += (chars+3)/4 + 1200*len(m.Images)
+	}
+
+	return total
+}
+
+func (a *Agent) projectContext(tail []message) {
+	extra := estimateTokens(tail)
+
+	a.usageMu.Lock()
+	defer a.usageMu.Unlock()
+
+	a.projected = a.session.contextSize() + extra
+}
+
+// Older journals have only the last cache sample.
+func (s *Session) contextSize() int {
+	if s.ContextTokens > 0 {
+		return s.ContextTokens
+	}
+
+	if s.PromptTokens > 0 && s.Cache.Input == s.PromptTokens {
+		return s.PromptTokens + s.Cache.Output
+	}
+
+	return s.PromptTokens
+}
+
+func (a *Agent) ContextSize() (int, bool) {
+	a.usageMu.Lock()
+	defer a.usageMu.Unlock()
+
+	if a.projected > 0 {
+		return a.projected, true
+	}
+
+	n := a.session.contextSize()
+
+	return n, n > 0 && a.session.PromptTokens == 0
+}
+
+// Caller holds usageMu.
+func (a *Agent) account(reply completion) {
 	u := measure(reply, a.model.Prices)
 	a.observeCache(reply, &u)
 	a.usage.add(u)
 	a.session.Total.add(u)
+}
+
+func (a *Agent) record(reply completion) {
+	a.usageMu.Lock()
+	defer a.usageMu.Unlock()
+
+	a.account(reply)
 	a.session.PromptTokens = reply.promptTokens
+
+	a.session.ContextTokens = reply.promptTokens + reply.completionTokens
+	if reply.promptTokens == 0 {
+		a.session.ContextTokens = a.projected + estimateTokens([]message{reply.message})
+	}
+
+	a.projected = 0
 }
 
 // Retain only digests of the previous wire prefix, never request bodies.
@@ -121,7 +203,10 @@ type prefixState struct {
 }
 
 func digest(v any) [32]byte { data, _ := json.Marshal(v); return sha256.Sum256(data) }
-func (s *Session) trace(body map[string]any, history []message) {
+
+type PrefixReport struct{ Known, First, Model, Tools, Instructions, Key, AppendOnly bool }
+
+func trace(prev prefixState, body map[string]any, history []message) (prefixState, PrefixReport) {
 	field := "messages"
 	if body["input"] != nil {
 		field = "input"
@@ -129,7 +214,7 @@ func (s *Session) trace(body map[string]any, history []message) {
 
 	data, err := json.Marshal(body[field])
 	if err != nil || len(data) < 2 {
-		return
+		return prev, PrefixReport{}
 	}
 
 	body[field] = json.RawMessage(data)
@@ -143,27 +228,62 @@ func (s *Session) trace(body map[string]any, history []message) {
 		}
 	}
 
-	prev := s.prefix
 	next := prefixState{model: digest([]any{body["model"], body["reasoning"], body["reasoning_effort"]}), tools: digest(body["tools"]), instructions: digest(instructions), key: digest(body["prompt_cache_key"]), history: sha256.Sum256(data), size: len(data)}
 
-	s.prefix = next
-	if prev.size == 0 {
-		s.PrefixReport = "Prefix · first request in this process"
-		return
-	}
+	return next, PrefixReport{Known: true, First: prev.size == 0, Model: prev.model == next.model, Tools: prev.tools == next.tools, Instructions: prev.instructions == next.instructions, Key: prev.key == next.key, AppendOnly: len(data) >= prev.size && sha256.Sum256(data[:prev.size]) == prev.history}
+}
 
-	state := func(same bool) string {
-		if same {
-			return "stable"
+// ContextStats measures projected history, not tokenizer output. Image URLs
+// and encrypted reasoning are opaque; their byte sizes are not token costs.
+type ContextStats struct {
+	User, Assistant, Instructions, Tools, Calls, Reasoning, Images int
+	Prompts, Results, Attachments, Repeats, SavedBytes             int
+}
+
+// ContextStats is only requested by the idle UI. Never expose message text.
+func (a *Agent) ContextStats() ContextStats {
+	var stats ContextStats
+
+	for i, m := range a.context("") {
+		switch m.Role {
+		case "system":
+			stats.Instructions += len(m.Content)
+		case "user":
+			stats.Prompts++
+			stats.User += len(m.Content)
+
+			stats.Attachments += len(m.Images)
+			for _, url := range m.Images {
+				stats.Images += len(url)
+			}
+		case "tool":
+			stats.Results++
+
+			stats.Tools += len(m.Content)
+			if saved := len(a.session.Messages[i].Content) - len(m.Content); saved > 0 {
+				stats.Repeats++
+				stats.SavedBytes += saved
+			}
+		case "assistant":
+			stats.Assistant += len(m.Content)
+			for _, call := range m.Calls {
+				stats.Calls += len(call.Function.Arguments)
+			}
+
+			if a.provider.Responses {
+				for _, raw := range m.Items {
+					var item struct{ Type string }
+					if json.Unmarshal(raw, &item) == nil && item.Type == "reasoning" {
+						stats.Reasoning += len(raw)
+					}
+				}
+			}
 		}
-
-		return "changed"
 	}
 
-	mode := "changed"
-	if len(data) >= prev.size && sha256.Sum256(data[:prev.size]) == prev.history {
-		mode = "append-only"
+	for _, skill := range a.pendingSkills {
+		stats.Instructions += len(skill)
 	}
 
-	s.PrefixReport = "Prefix · model " + state(prev.model == next.model) + " · instructions " + state(prev.instructions == next.instructions) + " · tools " + state(prev.tools == next.tools) + " · key " + state(prev.key == next.key) + " · history " + mode
+	return stats
 }

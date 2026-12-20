@@ -27,11 +27,11 @@ import (
 // Reference exports only the selected chat's visible text, never system
 // instructions, tool calls or tool results. The model can search it via Bash.
 func (s *Session) Reference(id string) (string, error) {
-	if !validID(id) || s.ID() == id {
+	if s.dir == "" || s.root == "" || !validID(id) || s.ID() == id {
 		return "", errors.New("invalid thread reference")
 	}
 
-	source := Session{dir: filepath.Join(filepath.Dir(s.dir), id)}
+	source := Session{dir: filepath.Join(s.root, id)}
 	if err := source.load(); err != nil {
 		return "", err
 	}
@@ -80,6 +80,8 @@ func (a *Agent) EditBranch(index int) (*Session, *Agent, error) {
 	next.Parent = s.ID()
 
 	next.Messages = slices.Clone(s.Messages[:index])
+
+	next.ContextTokens = estimateTokens(requestHistory(next.Messages))
 	if err := copyOutputs(a.outputDir, child.outputDir); err != nil {
 		next.Close()
 		_ = os.RemoveAll(next.dir)

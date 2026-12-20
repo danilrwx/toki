@@ -37,7 +37,7 @@ func (c *chat) warnIdle(now time.Time) {
 		return
 	}
 
-	last := c.session.Cache
+	last := c.agent.Stats().Cache
 
 	after := 5 * time.Minute
 	if c.agent.Retention() == "24h" {
@@ -59,13 +59,13 @@ func (c *chat) warnIdle(now time.Time) {
 	c.warned = last.At
 	_, plan := c.agent.CachePlan(now)
 
-	reason, _, _ := strings.Cut(plan, " · ")
-	if c.hasDraft() && (reason == "refresh window passed" || strings.HasPrefix(reason, "next in")) {
+	reason := planStatus(plan, now)
+	if c.hasDraft() && (plan.Reason == agent.CacheLate || plan.Reason == agent.CacheScheduled) {
 		reason = "draft pending"
 	}
 
 	status := "keepalive skipped: " + reason
-	if strings.HasPrefix(reason, "next in") {
+	if plan.Reason == agent.CacheScheduled && !c.hasDraft() {
 		status = "keepalive " + reason
 	}
 
@@ -86,8 +86,8 @@ func (c *chat) cacheAlerts() {
 }
 
 func (c *chat) cacheReport() string {
-	s := c.session.Cache
-	u := c.session.Total
+	stats := c.agent.Stats()
+	s, u := stats.Cache, stats.Total
 
 	last := "Last request · cache data unavailable"
 	if s.Input > 0 {
@@ -111,15 +111,22 @@ func (c *chat) cacheReport() string {
 	}
 
 	_, plan := c.agent.CachePlan(now)
-	if status, estimate, ok := strings.Cut(plan, " · "); ok && strings.HasPrefix(estimate, "~") {
-		plan = status + "\n" + estimate
+
+	info := planStatus(plan, now)
+	if plan.Total > 0 {
+		info += fmt.Sprintf("\n~%d total · ~%d without cache read · ", plan.Total, plan.Uncached)
+		if plan.USD {
+			info += fmt.Sprintf("~$%.6f next · $%.6f spent / $%.6f budget", plan.Cost, plan.Spent, plan.Budget)
+		} else {
+			info += fmt.Sprintf("%d spent / %d budget", int(plan.Spent), int(plan.Budget))
+		}
 	}
 
-	lines := []string{"Retention · " + retention, "Keepalive · " + plan, last, "Age · " + age(s.At) + " · last hit · " + age(c.session.LastHit)}
+	lines := []string{"Retention · " + retention, "Keepalive · " + info, last, "Age · " + age(s.At) + " · last hit · " + age(stats.LastHit)}
 	for _, row := range []struct {
 		name  string
 		usage agent.Usage
-	}{{"Session", u}, {"Of which refreshes", c.session.Refreshes}} {
+	}{{"Session", u}, {"Of which refreshes", stats.Refreshes}} {
 		v := row.usage
 		if v.Requests == 0 {
 			continue
@@ -142,7 +149,7 @@ func (c *chat) cacheReport() string {
 		lines = append(lines, text)
 	}
 
-	lines = append(lines, fmt.Sprintf("Session alerts · %d misses · %d drops", u.Misses, u.Drops), c.session.PrefixReport)
+	lines = append(lines, fmt.Sprintf("Session alerts · %d misses · %d drops", u.Misses, u.Drops), prefixLabel(stats.Prefix))
 
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
@@ -165,14 +172,9 @@ func (c *chat) refreshIdle(now time.Time) tea.Cmd {
 		return nil
 	}
 
-	ctx, cancel := context.WithCancel(c.ctx)
-	c.cancel = cancel
-	c.stopping = false
-	c.refreshing = true
-	c.startPrompt = c.session.PromptTokens
-	c.started = now
+	a := c.agent
 
-	return func() tea.Msg { u, err := c.agent.RefreshCache(ctx); return refreshResult{u, err} }
+	return c.begin(refreshingCache, func(ctx context.Context) tea.Msg { u, err := a.RefreshCache(ctx); return refreshResult{u, err} })
 }
 
 func (m refreshResult) label() string {
@@ -189,4 +191,64 @@ func (m refreshResult) label() string {
 	default:
 		return fmt.Sprintf("Cache refresh · %.1f%% hit", 100*float64(u.Cached)/float64(u.Input)) + tokenStats(u)
 	}
+}
+
+func planStatus(plan agent.CacheDecision, now time.Time) string {
+	switch plan.Reason {
+	case agent.CacheScheduled:
+		return fmt.Sprintf("next in %s", max(0, plan.Next.Sub(now)).Round(time.Second))
+	case agent.CacheIdleLimit:
+		return "idle limit · " + plan.Limit.String()
+	case agent.CacheOff:
+		return "off"
+	case agent.CacheUnsupported:
+		return "unsupported provider"
+	case agent.CacheWaiting:
+		return "waiting for a new turn"
+	case agent.CacheSkills:
+		return "pending skill changes"
+	case agent.CacheNoHit:
+		return "no substantial cache hit"
+	case agent.CacheUnpriced:
+		return "missing API prices"
+	case agent.CacheExpensive:
+		return "not economical"
+	case agent.CacheLate:
+		return "refresh window passed"
+	case agent.CacheCancelled:
+		return "cancelled"
+	case agent.CacheFailed:
+		return "refresh failed"
+	case agent.CacheUnknown:
+		return "missing refresh counters"
+	case agent.CacheMissed:
+		return "refresh missed"
+	default:
+		return "unknown"
+	}
+}
+
+func prefixLabel(p agent.PrefixReport) string {
+	if !p.Known {
+		return ""
+	}
+
+	if p.First {
+		return "Prefix · first request in this process"
+	}
+
+	state := func(same bool) string {
+		if same {
+			return "stable"
+		}
+
+		return "changed"
+	}
+
+	mode := "changed"
+	if p.AppendOnly {
+		mode = "append-only"
+	}
+
+	return "Prefix · model " + state(p.Model) + " · instructions " + state(p.Instructions) + " · tools " + state(p.Tools) + " · key " + state(p.Key) + " · history " + mode
 }

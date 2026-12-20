@@ -15,6 +15,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,13 @@ import (
 	"github.com/danilrwx/toki/internal/mcp"
 )
 
+type tools interface {
+	Definitions() []mcp.Definition
+	Known(string) bool
+	Call(context.Context, string, string) (string, error)
+	Close()
+}
+
 type invocation struct {
 	call
 	command string
@@ -30,7 +38,7 @@ type invocation struct {
 
 var errArguments = errors.New("invalid Bash arguments")
 
-func commands(calls []call, remote *mcp.Tools) ([]invocation, error) {
+func commands(calls []call, remote tools) ([]invocation, error) {
 	seen := make(map[string]bool)
 
 	var result []invocation
@@ -56,21 +64,30 @@ func commands(calls []call, remote *mcp.Tools) ([]invocation, error) {
 			continue
 		}
 
-		var (
-			args    map[string]json.RawMessage
-			command string
-		)
-		switch {
-		case json.Unmarshal([]byte(c.Function.Arguments), &args) != nil:
-			return nil, fmt.Errorf("%w: expected a JSON object", errArguments)
-		case len(args) != 1 || args["command"] == nil:
-			return nil, fmt.Errorf("%w: expected only the command field", errArguments)
-		case json.Unmarshal(args["command"], &command) != nil || strings.TrimSpace(command) == "" || strings.ContainsRune(command, 0):
-			return nil, fmt.Errorf("%w: command must be a non-empty string without NUL", errArguments)
+		command, err := parseBash(c.Function.Arguments)
+		if err != nil {
+			return nil, err
 		}
 
 		result = append(result, invocation{call: c, command: command})
 	}
 
 	return result, nil
+}
+
+func parseBash(arguments string) (string, error) {
+	var (
+		args    map[string]json.RawMessage
+		command string
+	)
+	switch {
+	case json.Unmarshal([]byte(arguments), &args) != nil:
+		return "", fmt.Errorf("%w: expected a JSON object", errArguments)
+	case len(args) != 1 || args["command"] == nil:
+		return "", fmt.Errorf("%w: expected only the command field", errArguments)
+	case json.Unmarshal(args["command"], &command) != nil || strings.TrimSpace(command) == "" || strings.ContainsRune(command, 0):
+		return "", fmt.Errorf("%w: command must be a non-empty string without NUL", errArguments)
+	}
+
+	return command, nil
 }

@@ -61,7 +61,7 @@ func BenchmarkToolPayload(b *testing.B) {
 				text = strings.Replace(text, name, "1234567890.log", 1)
 			}
 
-			m := message{Role: "tool", Command: tc.command, Content: "exit 0\n" + text}
+			m := message{Role: "tool", BashOK: true, Command: tc.command, Content: "exit 0\n" + text}
 
 			input := []message{m}
 			if tc.repeat {

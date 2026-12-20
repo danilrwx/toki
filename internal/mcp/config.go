@@ -205,3 +205,23 @@ func WithPlugin(root, name string, staged Servers) (Servers, error) {
 
 	return result, nil
 }
+
+// StagePlugin checks conflicts before the snapshot is published.
+func StagePlugin(root, name, clone, stage string) (bool, error) {
+	servers, file, err := Plugin(clone)
+	if err != nil {
+		return false, err
+	}
+
+	if _, err := WithPlugin(root, name, servers); err != nil {
+		return false, err
+	}
+
+	if file != "" {
+		if err := os.Rename(filepath.Join(clone, file), filepath.Join(stage, file)); err != nil {
+			return false, err
+		}
+	}
+
+	return len(servers) > 0, nil
+}

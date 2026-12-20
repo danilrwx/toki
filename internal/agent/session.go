@@ -18,7 +18,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,31 +28,45 @@ import (
 
 // Session owns the transcript and its durable accounting.
 type Session struct {
-	Title        string `json:"title,omitempty"`
-	Offset       int64  `json:"journal_bytes,omitempty"`
-	Running      bool   `json:"running,omitempty"`
-	Active       string `json:"active_call,omitempty"`
-	stored       int
-	cacheKey     string
-	prefix       prefixState
-	Refreshes    Usage       `json:"cache_refresh,omitzero"`
-	LastHit      time.Time   `json:"last_hit,omitzero"`
-	PrefixReport string      `json:"-"`
-	Parent       string      `json:"parent,omitempty"`
-	Cache        CacheSample `json:"last_cache,omitzero"`
-	Total        Usage       `json:"usage"`
-	Effort       *string     `json:"effort,omitempty"`
-	PromptTokens int         `json:"prompt_tokens,omitempty"`
-	ModelID      string      `json:"model_id,omitempty"`
-	Alias        string      `json:"alias"`
-	Endpoint     string      `json:"endpoint_hash"`
-	Messages     []message   `json:"messages,omitempty"`
-	dir          string
-	lock         *os.File
+	paths         projectPaths
+	store         sessionStore
+	Title         string `json:"title,omitempty"`
+	Offset        int64  `json:"journal_bytes,omitempty"`
+	Running       bool   `json:"running,omitempty"`
+	Active        string `json:"active_call,omitempty"`
+	stored        int
+	cacheKey      string
+	Refreshes     Usage       `json:"cache_refresh,omitzero"`
+	LastHit       time.Time   `json:"last_hit,omitzero"`
+	Parent        string      `json:"parent,omitempty"`
+	Cache         CacheSample `json:"last_cache,omitzero"`
+	Total         Usage       `json:"usage"`
+	Effort        *string     `json:"effort,omitempty"`
+	ContextTokens int         `json:"context_tokens,omitempty"`
+	PromptTokens  int         `json:"prompt_tokens,omitempty"`
+	ModelID       string      `json:"model_id,omitempty"`
+	Alias         string      `json:"alias"`
+	Endpoint      string      `json:"endpoint_hash"`
+	Messages      []message   `json:"messages,omitempty"`
+	root          string      // Fixed to the canonical working directory at OpenSession.
+	dir           string
+	lock          *os.File
 }
+
+type projectPaths struct{ cwd, home string }
 
 func OpenSession(home string, resume bool) (*Session, error) {
 	cwd, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+
+	return OpenSessionAt(home, cwd, resume)
+}
+
+// OpenSessionAt binds a session to a project without changing process cwd.
+func OpenSessionAt(home, cwd string, resume bool) (*Session, error) {
+	cwd, err := filepath.Abs(cwd)
 	if err != nil {
 		return nil, err
 	}
@@ -64,8 +77,10 @@ func OpenSession(home string, resume bool) (*Session, error) {
 	}
 
 	root := filepath.Join(home, ".local", "share", "toki", "sessions", fmt.Sprintf("%x", sha256.Sum256([]byte(cwd))))
+
+	base := &Session{root: root, paths: projectPaths{cwd: cwd, home: home}}
 	if !resume {
-		return &Session{dir: root}, nil
+		return base, nil
 	}
 
 	latest, err := os.ReadFile(filepath.Join(root, "latest"))
@@ -77,7 +92,7 @@ func OpenSession(home string, resume bool) (*Session, error) {
 		return nil, err
 	}
 
-	return openSaved(root, string(latest), nil)
+	return base.OpenSaved(string(latest))
 }
 
 func OpenSessionID(home, id string) (*Session, error) {
@@ -86,7 +101,7 @@ func OpenSessionID(home, id string) (*Session, error) {
 		return nil, err
 	}
 
-	return openSaved(base.dir, id, nil)
+	return base.OpenSaved(id)
 }
 
 func validID(id string) bool {
@@ -95,27 +110,43 @@ func validID(id string) bool {
 }
 
 func (s *Session) Saved() bool {
+	if s.dir == "" {
+		return false
+	}
+
 	info, err := os.Lstat(filepath.Join(s.dir, "session.json"))
+
 	return err == nil && info.Mode().IsRegular()
 }
 
 func (s *Session) ID() string { return filepath.Base(s.dir) }
 
-func (s *Session) OpenSaved(name string) (*Session, error) {
-	return openSaved(filepath.Dir(s.dir), name, s)
+// NewChat keeps the same project even if the caller changed cwd or HOME.
+func (s *Session) NewChat() (*Session, error) {
+	if s.root == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
+		}
+
+		return OpenSession(home, false)
+	}
+
+	return &Session{root: s.root, store: s.store, paths: s.paths}, nil
 }
 
-func openSaved(root, name string, current *Session) (*Session, error) {
-	if !validID(name) {
+func (current *Session) OpenSaved(name string) (*Session, error) {
+	root := current.root
+	if root == "" || !validID(name) {
 		return nil, errors.New("invalid session ID")
 	}
 
 	dir := filepath.Join(root, name)
-	if current != nil && current.dir == dir {
+	if current.dir == dir {
 		return current, nil
 	}
 
-	s := &Session{dir: dir}
+	s := &Session{root: root, dir: dir, store: current.store, paths: current.paths}
 	if err := s.acquire(); err != nil {
 		return nil, err
 	}
@@ -139,14 +170,22 @@ func openSaved(root, name string, current *Session) (*Session, error) {
 			clear(calls)
 
 			for _, c := range m.Calls {
-				if batch, err := commands([]call{c}, nil); err == nil {
-					calls[c.ID] = batch[0].command
+				if c.Function.Name != "bash" {
+					continue
+				}
+
+				if command, err := parseBash(c.Function.Arguments); err == nil {
+					calls[c.ID] = command
 				}
 			}
 		}
 
 		if m.Role == "tool" && strings.HasPrefix(m.Content, "exit ") {
 			s.Messages[i].Command = calls[m.CallID]
+			// Journals before bash_ok encoded the outcome only in the preview.
+			if !m.BashOK {
+				s.Messages[i].BashOK = strings.HasPrefix(m.Content, "exit 0\n")
+			}
 		}
 	}
 
@@ -176,8 +215,8 @@ func (s *Session) Close() {
 	}
 }
 
-func (s *Session) Start(model Model, alias string, log io.Writer, instructions string) (*Agent, error) {
-	a := New(model, log, instructions)
+func (s *Session) Start(model Model, alias string, emit Emit, instructions string) (*Agent, error) {
+	a := newAgent(model, emit, instructions, s.paths)
 
 	scope := model.URL
 	if model.Provider != "" {
@@ -206,11 +245,11 @@ func (s *Session) Start(model Model, alias string, log io.Writer, instructions s
 		a.session = s
 		a.AddSkill(instructions)
 	} else {
-		if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		if err := os.MkdirAll(s.root, 0o700); err != nil {
 			return nil, err
 		}
 
-		dir, err := os.MkdirTemp(s.dir, "chat-")
+		dir, err := os.MkdirTemp(s.root, "chat-")
 		if err != nil {
 			return nil, err
 		}
@@ -224,7 +263,12 @@ func (s *Session) Start(model Model, alias string, log io.Writer, instructions s
 		}
 	}
 
+	if s.HasTurns() && s.contextSize() == 0 {
+		s.ContextTokens = estimateTokens(requestHistory(s.Messages))
+	}
+
 	if s.ModelID != model.ID {
+		s.ContextTokens = s.contextSize()
 		s.PromptTokens = 0
 		s.Cache = CacheSample{}
 		s.LastHit = time.Time{}
@@ -243,7 +287,63 @@ func (s *Session) Start(model Model, alias string, log io.Writer, instructions s
 		return nil, err
 	}
 
+	// Selecting an existing chat is enough to resume it next time. A new
+	// draft must not displace the last saved chat until its first checkpoint.
+	if s.HasTurns() {
+		if err := s.activate(); err != nil {
+			return nil, err
+		}
+	}
+
 	return a, nil
+}
+
+func (s *Session) MessageCount() int { return len(s.Messages) }
+
+// Inputs and transcript entries expose no mutable journal or wire data.
+func (s *Session) Input(index int) (Input, bool) {
+	if index < 0 || index >= len(s.Messages) || s.Messages[index].Role != "user" {
+		return Input{}, false
+	}
+
+	m := s.Messages[index]
+
+	return Input{Text: m.Content, Images: slices.Clone(m.Images)}, true
+}
+
+type EntryKind uint8
+
+const (
+	UserEntry EntryKind = iota
+	AnswerEntry
+	CommandEntry
+)
+
+type Entry struct {
+	Kind   EntryKind
+	Text   string
+	Images int
+}
+
+func (s *Session) Transcript(yield func(Entry) bool) {
+	for _, m := range s.Messages {
+		var e Entry
+
+		switch {
+		case m.Role == "user":
+			e = Entry{UserEntry, m.Content, len(m.Images)}
+		case m.Role == "assistant" && m.Content != "":
+			e = Entry{AnswerEntry, m.Content, 0}
+		case m.Role == "tool" && m.Command != "":
+			e = Entry{CommandEntry, m.Command, 0}
+		default:
+			continue
+		}
+
+		if !yield(e) {
+			return
+		}
+	}
 }
 
 func (s *Session) Last() (string, string) {
@@ -271,25 +371,42 @@ func writePrivate(dir, name string, data []byte) error {
 	return os.Rename(f.Name(), filepath.Join(dir, name))
 }
 
+// SameConnection includes the protocol and credential source, not just the URL.
+func (a *Agent) SameConnection(model Model) bool { return model.provider() == a.provider }
+
 // SwitchModel retains history but never transfers it to another endpoint.
 func (a *Agent) SwitchModel(alias string, model Model) error {
-	s := a.session
-	if model.provider() != a.provider {
+	if !a.SameConnection(model) {
 		return errors.New("start a new chat to change endpoints")
 	}
 
-	if a.model.ID != model.ID {
-		s.PromptTokens = 0
-		s.Cache = CacheSample{}
-		s.LastHit = time.Time{}
+	s := a.session
+	if s.Alias == alias && s.ModelID == model.ID {
+		return nil
 	}
 
-	s.Effort = nil
-	s.ModelID = model.ID
+	next := *s
+	if a.model.ID != model.ID {
+		next.ContextTokens = s.contextSize()
+		next.PromptTokens = 0
+		next.Cache = CacheSample{}
+		next.LastHit = time.Time{}
+	}
+
+	next.Effort = nil
+	next.ModelID = model.ID
+	next.Alias = alias
+	// An existing session must remember the choice even if the user exits
+	// before sending another prompt. Never publish an empty chat or edit draft.
+	if s.stored > 0 || s.Saved() {
+		if err := next.save(); err != nil {
+			return fmt.Errorf("save model selection: %w", err)
+		}
+	}
+
+	*s = next
 	a.idle = idleBudget{}
-	a.provider = model.provider()
 	a.model = model.generation()
-	s.Alias = alias
 
 	return nil
 }
@@ -325,9 +442,13 @@ func (summary Summary) Prompts() []string {
 }
 
 func (s *Session) List() ([]Summary, error) {
-	root := filepath.Dir(s.dir)
+	root := s.root
 
 	dirs, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -365,10 +486,21 @@ func (s *Session) List() ([]Summary, error) {
 	return list, nil
 }
 
-func (a *Agent) SetEffort(effort string) {
+func (a *Agent) SetEffort(effort string) error {
+	next := *a.session
+
+	next.Effort = &effort
+	if next.stored > 0 || next.Saved() {
+		if err := next.save(); err != nil {
+			return fmt.Errorf("save reasoning effort: %w", err)
+		}
+	}
+
+	*a.session = next
 	a.idle = idleBudget{}
-	a.session.Effort = &effort
 	a.model.Reasoning = effort
+
+	return nil
 }
 
 // Branch never replays shell commands. A fork needs independent copies of
@@ -379,9 +511,9 @@ func (a *Agent) Branch(fork bool, instructions string) (*Session, *Agent, error)
 		return nil, nil, errors.New("no completed turn to fork")
 	}
 
-	next := &Session{dir: filepath.Dir(s.dir)}
+	next := &Session{root: s.root, store: s.store, paths: s.paths}
 
-	child, err := next.Start(a.config(), s.Alias, a.log, instructions)
+	child, err := next.Start(a.config(), s.Alias, a.emit, instructions)
 	if err != nil {
 		next.Close()
 		return nil, nil, err
@@ -389,7 +521,11 @@ func (a *Agent) Branch(fork bool, instructions string) (*Session, *Agent, error)
 
 	next.Effort = s.Effort
 
-	child.remote = a.remote.Fresh()
+	child.backend = a.backend
+	child.shell = a.shell
+	child.now = a.now
+	child.newTools = a.newTools
+	child.remote = a.newTools()
 
 	child.bashEnv = a.bashEnv
 
@@ -403,6 +539,8 @@ func (a *Agent) Branch(fork bool, instructions string) (*Session, *Agent, error)
 	child.pendingSkills = slices.Clone(a.pendingSkills)
 
 	next.PromptTokens = s.PromptTokens
+
+	next.ContextTokens = s.contextSize()
 	if err := copyOutputs(a.outputDir, child.outputDir); err != nil {
 		next.Close()
 		_ = os.RemoveAll(next.dir)
@@ -410,7 +548,7 @@ func (a *Agent) Branch(fork bool, instructions string) (*Session, *Agent, error)
 		return nil, nil, err
 	}
 
-	if err := next.save(); err != nil {
+	if err := next.saveTurn(); err != nil {
 		next.Close()
 		return nil, nil, err
 	}
@@ -445,4 +583,14 @@ func copyOutputs(src, dst string) error {
 	}
 
 	return nil
+}
+
+// HandoffBranch records ancestry only after the user has a usable brief.
+func (a *Agent) HandoffBranch(instructions string) (*Session, *Agent, error) {
+	s, child, err := a.Branch(false, instructions)
+	if err == nil {
+		s.Parent = a.session.ID()
+	}
+
+	return s, child, err
 }

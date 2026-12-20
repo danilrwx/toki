@@ -25,6 +25,7 @@ import (
 
 type transcript struct {
 	cleared  int
+	padding  int
 	view     viewport.Model
 	drag     *selection
 	thread   []entry
@@ -49,16 +50,19 @@ func (c *transcript) clearScreen() tea.Cmd {
 	c.cleared = len(c.thread)
 	c.expanded = false
 	c.reflow()
+	c.view.GotoBottom()
 
-	return tea.ClearScreen
+	return nil
 }
 
-func (c *transcript) visibleThread() []entry {
-	if c.expanded {
-		return c.thread
+// Blank rows below the last message let the viewport scroll all the way
+// to the prompt. They belong to scrollback geometry, not the editor layout.
+func (c *transcript) visibleRows() int {
+	if len(c.thread) == 0 {
+		return 0
 	}
 
-	return c.thread[c.cleared:]
+	return min(c.view.Height, max(0, c.view.TotalLineCount()-c.padding-c.view.YOffset))
 }
 
 func (c *transcript) toggleBash() {
@@ -67,7 +71,7 @@ func (c *transcript) toggleBash() {
 }
 
 func (c *transcript) reflow() {
-	thread := c.visibleThread()
+	thread := c.thread
 
 	blocks := make([]string, 0, len(thread))
 	for i := range thread {
@@ -119,7 +123,24 @@ func (c *transcript) reflow() {
 	}
 
 	follow := c.view.AtBottom()
-	c.view.SetContent(strings.Join(blocks, "\n\n"))
+	content := strings.Join(blocks, "\n\n")
+
+	c.padding = 0
+	if c.cleared > 0 && !c.expanded {
+		tail := 0
+		for i := c.cleared; i < len(blocks) && tail < c.view.Height; i++ {
+			if i > c.cleared {
+				tail++
+			}
+
+			tail += 1 + strings.Count(blocks[i], "\n")
+		}
+
+		c.padding = max(0, c.view.Height-tail)
+		content += strings.Repeat("\n", c.padding)
+	}
+
+	c.view.SetContent(content)
 
 	c.view.SetYOffset(c.view.YOffset)
 

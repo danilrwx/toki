@@ -51,7 +51,7 @@ func (m generation) chatBody(history []message) map[string]any {
 	return body
 }
 
-func parseChat(raw []byte, allowBash bool) (message, error) {
+func parseChat(raw []byte, allowBash bool) (completion, error) {
 	var response struct {
 		Usage struct {
 			Details struct {
@@ -65,12 +65,20 @@ func parseChat(raw []byte, allowBash bool) (message, error) {
 			Finish  string      `json:"finish_reason"`
 		} `json:"choices"`
 	}
-	if err := json.Unmarshal(raw, &response); err != nil {
-		return message{}, err
+
+	err := json.Unmarshal(raw, &response)
+
+	var result completion
+
+	usage := response.Usage
+	result.setUsage(usage.PromptTokens, usage.CompletionTokens, usage.Details.Cached)
+
+	if err != nil {
+		return result, err
 	}
 
 	if len(response.Choices) != 1 {
-		return message{}, errors.New("expected one choice")
+		return result, errors.New("expected one choice")
 	}
 
 	choice := response.Choices[0]
@@ -81,11 +89,10 @@ func parseChat(raw []byte, allowBash bool) (message, error) {
 
 	usingTools := allowBash && choice.Finish == "tool_calls" && len(reply.Calls) > 0
 	if reply.Role != "assistant" || (!finished && !usingTools) {
-		return message{}, errors.New("invalid or incomplete provider response")
+		return result, errors.New("invalid or incomplete provider response")
 	}
 
-	usage := response.Usage
-	reply.setUsage(usage.PromptTokens, usage.CompletionTokens, usage.Details.Cached)
+	result.message = reply
 
-	return reply, nil
+	return result, nil
 }

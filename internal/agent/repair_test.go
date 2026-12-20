@@ -57,19 +57,19 @@ func TestRepairArguments(t *testing.T) {
 			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"bash","arguments":"{\"command\":\"echo ok\"}"}}]}}]}`))
 		}))
 
-		var log strings.Builder
+		var calls []string
 
-		a := New(Model{ID: "test", URL: server.URL, KeyEnv: "TEST_KEY"}, &log, "")
+		a := New(Model{ID: "test", URL: server.URL, KeyEnv: "TEST_KEY"}, func(e ToolEvent) { calls = append(calls, e.Command) }, "")
 		answer, err := a.Turn(t.Context(), "test")
 
 		server.Close()
 
 		if fail {
-			if !errors.Is(err, errArguments) || count.Load() != 3 || len(a.session.Messages) != 5 || a.session.Messages[3].Role != "tool" || log.String() != "$ \"echo ok\"\n" {
-				t.Fatal(err, log.String())
+			if !errors.Is(err, errArguments) || count.Load() != 3 || len(a.session.Messages) != 5 || a.session.Messages[3].Role != "tool" || strings.Join(calls, ",") != "echo ok" {
+				t.Fatal(err, calls)
 			}
-		} else if err != nil || answer != "done" || len(a.session.Messages) != 7 || log.String() != strings.Repeat("$ \"echo ok\"\n", 2) {
-			t.Fatal(err, answer, log.String())
+		} else if err != nil || answer != "done" || len(a.session.Messages) != 7 || strings.Join(calls, ",") != "echo ok,echo ok" {
+			t.Fatal(err, answer, calls)
 		}
 	}
 }

@@ -57,7 +57,7 @@ func (m generation) responsesBody(history []message) map[string]any {
 }
 
 // Only the completed event authorizes a batch. Never act on argument deltas.
-func parseResponses(raw io.Reader, allowBash bool) (message, error) {
+func (a *Limits) parseResponses(raw io.Reader, allowBash bool) (completion, error) {
 	scan := bufio.NewScanner(raw)
 	scan.Buffer(nil, 8<<20+1)
 
@@ -72,30 +72,30 @@ func parseResponses(raw io.Reader, allowBash bool) (message, error) {
 			Response json.RawMessage
 		}
 		if json.Unmarshal(data, &event) != nil {
-			return message{}, errors.New("malformed Responses event")
+			return completion{}, errors.New("malformed Responses event")
 		}
 
 		switch event.Type {
+		case "codex.rate_limits":
+			a.limitEvent(data)
 		case "response.completed":
 			return completed(event.Response, allowBash)
-		case "response.incomplete":
+		case "error", "response.failed", "response.incomplete":
 			partial, _ := completed(event.Response, false)
-			partial.Calls = nil
+			partial.message = message{}
 
-			return partial, errors.New("incomplete model response")
-		case "error", "response.failed":
-			return message{}, fmt.Errorf("OpenAI Responses: %s", event.Type)
+			return partial, fmt.Errorf("OpenAI Responses: %s", event.Type)
 		}
 	}
 
 	if err := scan.Err(); err != nil {
-		return message{}, err
+		return completion{}, err
 	}
 
-	return message{}, errors.New("incomplete Responses stream")
+	return completion{}, errors.New("incomplete Responses stream")
 }
 
-func completed(data []byte, allowBash bool) (message, error) {
+func completed(data []byte, allowBash bool) (completion, error) {
 	var r struct {
 		Status string
 		Output []json.RawMessage
@@ -107,15 +107,17 @@ func completed(data []byte, allowBash bool) (message, error) {
 			} `json:"input_tokens_details"`
 		}
 	}
-	if json.Unmarshal(data, &r) != nil {
-		return message{}, errors.New("incomplete model response")
+
+	decodeErr := json.Unmarshal(data, &r)
+
+	var result completion
+	result.setUsage(r.Usage.Input, r.Usage.Output, r.Usage.Details.Cached)
+
+	if decodeErr != nil || r.Status != "completed" {
+		return result, errors.New("incomplete model response")
 	}
 
 	msg := message{Role: "assistant", Items: r.Output}
-	if r.Status != "completed" {
-		msg.setUsage(r.Usage.Input, r.Usage.Output, r.Usage.Details.Cached)
-		return msg, errors.New("incomplete model response")
-	}
 
 	var text strings.Builder
 
@@ -126,14 +128,14 @@ func completed(data []byte, allowBash bool) (message, error) {
 			Content                             []struct{ Type, Text, Refusal string }
 		}
 		if json.Unmarshal(raw, &item) != nil || item.Status != "" && item.Status != "completed" {
-			return message{}, errors.New("invalid Responses item")
+			return result, errors.New("invalid Responses item")
 		}
 
 		switch item.Type {
 		case "reasoning":
 		case "message":
 			if item.Role != "assistant" {
-				return message{}, errors.New("unexpected response role")
+				return result, errors.New("unexpected response role")
 			}
 
 			for _, part := range item.Content {
@@ -143,12 +145,12 @@ func completed(data []byte, allowBash bool) (message, error) {
 				case "refusal":
 					text.WriteString(part.Refusal)
 				default:
-					return message{}, errors.New("unexpected response content")
+					return result, errors.New("unexpected response content")
 				}
 			}
 		case "function_call":
 			if !allowBash {
-				return message{}, errors.New("unexpected tool call")
+				return result, errors.New("unexpected tool call")
 			}
 
 			c := call{ID: item.CallID, Type: "function"}
@@ -156,16 +158,16 @@ func completed(data []byte, allowBash bool) (message, error) {
 			c.Function.Arguments = item.Arguments
 			msg.Calls = append(msg.Calls, c)
 		default:
-			return message{}, fmt.Errorf("unexpected Responses item: %q", item.Type)
+			return result, fmt.Errorf("unexpected Responses item: %q", item.Type)
 		}
 	}
 
 	msg.Content = text.String()
 	if msg.Content == "" && len(msg.Calls) == 0 {
-		return message{}, errors.New("empty response")
+		return result, errors.New("empty response")
 	}
 
-	msg.setUsage(r.Usage.Input, r.Usage.Output, r.Usage.Details.Cached)
+	result.message = msg
 
-	return msg, nil
+	return result, nil
 }

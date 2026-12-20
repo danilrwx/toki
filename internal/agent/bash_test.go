@@ -34,7 +34,7 @@ func TestBashSSHAgent(t *testing.T) {
 			want = "absent"
 		}
 
-		if err != nil || got != "exit 0\n"+want {
+		if err != nil || got.String() != "exit 0\n"+want {
 			t.Fatal("unexpected Bash environment", err)
 		}
 	}
@@ -72,7 +72,7 @@ func TestBashEnvIsolation(t *testing.T) {
 	a.SetBashEnv(BashEnv{Inherit: "none", Allow: []string{"TEST_ALLOWED"}})
 
 	got, err := a.bash(t.Context(), `test -z "${TEST_PRIVATE+x}" && printf '%s:%s' "$TEST_ALLOWED" "$TOKI_OUTPUT"`)
-	if err != nil || got != "exit 0\nok:"+a.outputDir {
+	if err != nil || got.String() != "exit 0\nok:"+a.outputDir {
 		t.Fatal("wrong Bash environment", err)
 	}
 }

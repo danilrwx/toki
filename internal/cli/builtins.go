@@ -18,6 +18,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/auth"
 )
 
@@ -69,4 +70,35 @@ func (p provider) status(name string) string {
 	}
 
 	return ""
+}
+
+// Reference windows for exact model IDs, never enforced as request limits.
+// Pi 1.10.0 catalog, except ChatGPT's extended max_context_window from
+// the Codex CLI 0.179 catalog. Nothing is read from other agents at runtime.
+func referenceWindow(m agent.Model) (int, string) {
+	if m.ChatGPT {
+		switch m.ID {
+		case "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna":
+			return 872000, "Codex maximum, estimated"
+		}
+	}
+
+	switch m.ID {
+	case "gpt-5.3-codex", "gpt-5.4-mini":
+		return 400000, "Pi preset"
+	case "gpt-5.4", "gpt-5.5", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra":
+		return 272000, "Pi preset"
+	case "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-sonnet-4-6", "anthropic/claude-sonnet-5.5", "deepseek-flash", "deepseek-v4-pro", "glm-5.3", "glm-5.3-flash", "MiniMax-M4", "MiniMax-M3.1-Flash", "z-ai/glm-5.3-flash", "zai-org/GLM-5.3":
+		return 1000000, "Pi preset"
+	case "gemini-flash-latest", "gemini-pro-latest", "gemini-4-argon", "gemini-4-neon", "deepseek/deepseek-v4.1-flash", "google/gemini-3.5-flash", "mistral-large-latest", "deepseek-ai/DeepSeek-V4.1-Flash", "moonshotai/Kimi-K3", "accounts/fireworks/models/deepseek-v4p1-flash", "moonshotai/kimi-k3.1-pro", "Qwen/Qwen4-35B-A3B":
+		return 1048576, "Pi preset"
+	case "grok-4.7", "grok-4.6":
+		return 500000, "Pi preset"
+	case "codestral-latest":
+		return 256000, "Pi preset"
+	case "openai/gpt-oss-120b", "openai/gpt-oss-20b", "gpt-oss-120b", "qwen-3.8-27b":
+		return 131072, "Pi preset"
+	}
+
+	return 0, ""
 }

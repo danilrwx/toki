@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -47,13 +48,59 @@ func (o *limitedOutput) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (a *Agent) bash(parent context.Context, command string) (string, error) {
+type shell interface {
+	Run(context.Context, string, []string) (shellOutput, error)
+}
+type (
+	systemShell struct{ dir string }
+	shellOutput struct {
+		Text              string
+		ExitCode          int
+		Limited, TimedOut bool
+	}
+)
+
+func (o shellOutput) success() bool { return o.ExitCode == 0 && !o.Limited && !o.TimedOut }
+
+func (o shellOutput) String() string {
+	note := ""
+	if o.Limited {
+		note = " (output limited)"
+	} else if o.TimedOut {
+		note = " (timeout)"
+	}
+
+	return fmt.Sprintf("exit %d%s\n%s", o.ExitCode, note, o.Text)
+}
+
+func (a *Agent) bash(ctx context.Context, command string) (shellOutput, error) {
+	executor := a.shell
+	if executor == nil {
+		executor = systemShell{}
+	}
+
+	parent := os.Environ()
+	if a.session != nil && a.session.paths.home != "" {
+		parent = slices.DeleteFunc(parent, func(pair string) bool { return strings.HasPrefix(pair, "HOME=") })
+		parent = append(parent, "HOME="+a.session.paths.home)
+	}
+
+	result, err := executor.Run(ctx, command, a.bashEnv.build(parent, a.outputDir))
+	if err == nil && result.success() {
+		result.Text = a.preview(command, result.Text)
+	}
+
+	return result, err
+}
+
+func (sh systemShell) Run(parent context.Context, command string, env []string) (shellOutput, error) {
 	ctx, cancel := context.WithTimeout(parent, time.Minute)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "bash", "--noprofile", "--norc", "-c", command)
 
-	cmd.Env = a.bashEnv.build(os.Environ(), a.outputDir)
+	cmd.Dir = sh.dir
+	cmd.Env = env
 
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -63,27 +110,19 @@ func (a *Agent) bash(parent context.Context, command string) (string, error) {
 	err := cmd.Run()
 
 	if parent.Err() != nil {
-		return "", parent.Err()
+		return shellOutput{}, parent.Err()
 	}
 
-	var (
-		exit *exec.ExitError
-		note string
-	)
+	timeout := errors.Is(ctx.Err(), context.DeadlineExceeded)
 
-	switch {
-	case out.limited:
-		note = " (output limited)"
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		note = " (timeout)"
-	case err != nil && !errors.As(err, &exit):
-		return "", err
+	var exit *exec.ExitError
+	if err != nil && !timeout && !out.limited && !errors.As(err, &exit) {
+		return shellOutput{}, err
 	}
 
-	text := strings.ToValidUTF8(out.buf.String(), "�")
-	if err == nil && note == "" {
-		text = a.preview(command, text)
+	if cmd.ProcessState == nil {
+		return shellOutput{}, err
 	}
 
-	return fmt.Sprintf("exit %d%s\n%s", cmd.ProcessState.ExitCode(), note, text), nil
+	return shellOutput{Text: strings.ToValidUTF8(out.buf.String(), "�"), ExitCode: cmd.ProcessState.ExitCode(), Limited: out.limited, TimedOut: timeout}, nil
 }

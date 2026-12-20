@@ -18,7 +18,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/danilrwx/toki/internal/agent"
@@ -36,24 +35,17 @@ func (c *chat) startHandoff(goal string) tea.Cmd {
 		return nil
 	}
 
-	ctx, cancel := context.WithCancel(c.ctx)
-	c.startPrompt = c.session.PromptTokens
-	c.cancel = cancel
-	c.stopping = false
-	c.generating = true
-	c.started = time.Now()
+	a := c.agent
 
-	return func() tea.Msg {
-		brief, usage, err := c.agent.Handoff(ctx, goal)
+	return c.begin(generatingBrief, func(ctx context.Context) tea.Msg {
+		brief, usage, err := a.Handoff(ctx, goal)
 		return handoffResult{goal, brief, usage, err}
-	}
+	})
 }
 
 func (c *chat) finishHandoff(m handoffResult) {
-	c.cancel()
-	c.cancel = nil
+	c.finish()
 
-	c.generating = false
 	if c.stopping || errors.Is(m.err, context.Canceled) {
 		c.add("Handoff cancelled")
 		return
@@ -70,13 +62,19 @@ func (c *chat) finishHandoff(m handoffResult) {
 		return
 	}
 
-	parent := c.session.ID()
-	if err := c.branch(false); err != nil {
+	instructions, err := c.workspace.Startup(c.startupSkills)
+	if err != nil {
 		c.add("! " + err.Error())
 		return
 	}
 
-	c.session.Parent = parent
+	next, child, err := c.agent.HandoffBranch(instructions)
+	if err != nil {
+		c.add("! " + err.Error())
+		return
+	}
+
+	c.open(next, child)
 
 	c.add("Handoff · review and edit before sending" + tokenStats(m.usage))
 	c.setInput(draft)

@@ -14,7 +14,9 @@
 
 package agent
 
-// Usage covers completed responses. A missing counter is not a measured zero.
+import "time"
+
+// Usage includes counters reported on rejected responses. A missing counter is not a measured zero.
 type Usage struct {
 	Misses, Drops                   int
 	Requests, Input, Output, Cached int
@@ -22,7 +24,7 @@ type Usage struct {
 	Cost                            float64
 }
 
-func measure(m message, p *Prices) Usage {
+func measure(m completion, p *Prices) Usage {
 	u := Usage{Requests: 1, Input: m.promptTokens, Output: m.completionTokens, Complete: m.measured}
 	if m.cached != nil {
 		u.CacheKnown = true
@@ -32,7 +34,7 @@ func measure(m message, p *Prices) Usage {
 	if p != nil && u.Complete && u.CacheKnown && p.Input > 0 && p.Output > 0 && (u.Cached == 0 || p.Cached != nil && *p.Cached >= 0) {
 		u.Cost = float64(u.Input-u.Cached)*p.Input + float64(u.Output)*p.Output
 		if u.Cached > 0 {
-			u.Cost += float64(u.Cached) * *p.Cached
+			u.Cost += float64(u.Cached) * (*p.Cached)
 		}
 
 		u.Cost /= 1e6
@@ -63,3 +65,22 @@ func (u *Usage) add(v Usage) {
 	u.CacheKnown = u.CacheKnown && v.CacheKnown
 	u.CostKnown = u.CostKnown && v.CostKnown
 }
+
+// Stats is a small read-only snapshot, independent of the journal representation.
+type Stats struct {
+	Last, Total, Refreshes Usage
+	Cache                  CacheSample
+	LastHit                time.Time
+	Prefix                 PrefixReport
+}
+
+func (a *Agent) Stats() Stats {
+	a.usageMu.Lock()
+	defer a.usageMu.Unlock()
+
+	s := a.session
+
+	return Stats{Last: a.usage, Total: s.Total, Refreshes: s.Refreshes, Cache: s.Cache, LastHit: s.LastHit, Prefix: a.report}
+}
+
+func (a *Agent) Effort() string { return a.model.Reasoning }

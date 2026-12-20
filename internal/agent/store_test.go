@@ -29,7 +29,7 @@ func TestSessionIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := Session{dir: dir}
+	s := Session{root: filepath.Dir(dir), dir: dir}
 	write := func(name, text string) {
 		t.Helper()
 

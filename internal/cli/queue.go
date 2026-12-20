@@ -23,7 +23,7 @@ import (
 )
 
 func (c *chat) enqueue(text string) {
-	if c.cancel == nil || c.stopping || c.generating {
+	if c.cancel == nil || c.stopping || c.operation == generatingBrief {
 		return
 	}
 
@@ -63,7 +63,7 @@ func (c *chat) continueWork(ok bool) tea.Cmd {
 	}
 
 	if first, ok := c.steer.Next(); ok {
-		cmd := c.runTurn(first.Text, first.Images...)
+		cmd := c.runTurn(first)
 		c.showDelivered()
 
 		return cmd
@@ -76,7 +76,7 @@ func (c *chat) continueWork(ok bool) tea.Cmd {
 	c.pos = len(c.history)
 	c.message(inputPrompt, imageLabel(len(next.Images))+previewPrompt(next.Text))
 
-	return c.runTurn(next.Text, next.Images...)
+	return c.runTurn(next)
 }
 
 // Bubble Tea v1 exposes unrecognized CSI sequences as a printable byte list.

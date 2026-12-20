@@ -23,10 +23,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/danilrwx/toki/internal/auth"
+	"github.com/danilrwx/toki/internal/mcp"
 )
 
 // Model is the flat YAML configuration. The runtime keeps endpoint and
@@ -54,17 +56,14 @@ type Prices struct {
 }
 
 type message struct {
-	Images           []string          `json:"images,omitempty"`
-	Items            []json.RawMessage `json:"response_items,omitempty"`
-	Command          string            `json:"-"`
-	cached           *int
-	promptTokens     int // Local usage metadata, never sent back to the provider.
-	completionTokens int
-	measured         bool
-	Role             string `json:"role"`
-	Content          string `json:"content"`
-	Calls            []call `json:"tool_calls,omitempty"`
-	CallID           string `json:"tool_call_id,omitempty"`
+	BashOK  bool              `json:"bash_ok,omitempty"`
+	Images  []string          `json:"images,omitempty"`
+	Items   []json.RawMessage `json:"response_items,omitempty"`
+	Command string            `json:"-"`
+	Role    string            `json:"role"`
+	Content string            `json:"content"`
+	Calls   []call            `json:"tool_calls,omitempty"`
+	CallID  string            `json:"tool_call_id,omitempty"`
 }
 
 type call struct {
@@ -81,7 +80,62 @@ const (
 	bashTool     = `{"type":"function","function":` + bashFunction + `}`
 )
 
-var client = &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+// A rejected completion may still carry billable counters, never executable calls.
+type completion struct {
+	message
+	cached           *int
+	promptTokens     int // Local usage metadata, never sent back to the provider.
+	completionTokens int
+	measured         bool
+
+	limits Limits
+	prefix prefixState
+	report PrefixReport
+}
+
+func (r completion) reported() bool {
+	return r.measured || r.promptTokens > 0 || r.completionTokens > 0 || r.cached != nil
+}
+
+type modelRequest struct {
+	model               generation
+	history             []message
+	mode                requestMode
+	tools               []mcp.Definition
+	retention, cacheKey string
+	prefix              prefixState
+}
+
+type completer interface {
+	Complete(context.Context, modelRequest) (completion, error)
+}
+type tokenSource interface {
+	Token(context.Context) (string, error)
+}
+
+type httpModel struct {
+	provider provider
+	client   *http.Client
+	auth     tokenSource
+}
+
+func newHTTPModel(m provider, home string) *httpModel {
+	var authDir string
+	if home != "" {
+		authDir = filepath.Join(home, ".config", "toki", "auth")
+	}
+
+	base := strings.TrimSuffix(m.URL, "/chat/completions")
+	if m.Responses {
+		base = strings.TrimSuffix(m.URL, "/responses")
+	}
+
+	return &httpModel{
+		provider: m,
+		client:   &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		auth:     auth.Profile{Dir: authDir, Name: m.Provider, Base: base, Env: m.KeyEnv, ChatGPT: m.ChatGPT},
+	}
+}
 
 type provider struct {
 	URL, Provider, KeyEnv      string
@@ -107,65 +161,82 @@ const (
 	cacheRefresh
 )
 
-func (a *Agent) complete(ctx context.Context, history []message, mode requestMode, extra ...map[string]any) (message, error) {
-	m := a.provider
+func (a *Agent) complete(ctx context.Context, history []message, mode requestMode, defs []mcp.Definition) (completion, error) {
+	req := modelRequest{model: a.model, history: history, mode: mode, tools: defs, retention: a.Retention(), cacheKey: a.session.cacheKey, prefix: a.prefix}
+
+	reply, err := a.backend.Complete(ctx, req)
+	if reply.report.Known {
+		a.usageMu.Lock()
+		a.prefix = reply.prefix
+		a.report = reply.report
+		a.usageMu.Unlock()
+	}
+
+	if a.provider.ChatGPT {
+		a.mergeLimits(reply.limits)
+	}
+
+	return reply, err
+}
+
+func (h *httpModel) token(ctx context.Context) (string, error) {
+	m := h.provider
 
 	u, err := url.Parse(m.URL)
 	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && (u.Scheme != "http" || u.Hostname() != "127.0.0.1")) {
-		return message{}, errors.New("expected HTTPS endpoint or loopback HTTP")
-	}
-
-	base := strings.TrimSuffix(m.URL, "/chat/completions")
-	if m.Responses {
-		base = strings.TrimSuffix(m.URL, "/responses")
+		return "", errors.New("expected HTTPS endpoint or loopback HTTP")
 	}
 
 	if m.ChatGPT && (!m.Responses || m.URL != auth.OpenAI+"/responses") {
-		return message{}, errors.New("invalid ChatGPT endpoint")
+		return "", errors.New("invalid ChatGPT endpoint")
 	}
-
-	profile := auth.Profile{Name: m.Provider, Base: base, Env: m.KeyEnv, ChatGPT: m.ChatGPT}
 
 	var key string
 	if !m.NoAuth {
-		key, err = profile.Token(ctx)
+		key, err = h.auth.Token(ctx)
 		if err != nil {
-			return message{}, err
+			return "", err
 		}
 	}
 
 	if m.NoAuth && u.Hostname() != "127.0.0.1" {
-		return message{}, errors.New("no-auth requires loopback")
+		return "", errors.New("no-auth requires loopback")
 	}
 
 	if !m.NoAuth && key == "" {
 		if m.ChatGPT {
-			return message{}, fmt.Errorf("sign in first: /login %s", m.Provider)
+			return "", fmt.Errorf("sign in first: /login %s", m.Provider)
 		}
 
 		if m.Provider != "" {
-			return message{}, fmt.Errorf("missing API key: %s (or use /login %s)", m.KeyEnv, m.Provider)
+			return "", fmt.Errorf("missing API key: %s (or use /login %s)", m.KeyEnv, m.Provider)
 		}
 
-		return message{}, fmt.Errorf("missing API key: %s", m.KeyEnv)
+		return "", fmt.Errorf("missing API key: %s", m.KeyEnv)
 	}
+
+	return key, nil
+}
+
+func (input modelRequest) body(m provider) map[string]any {
+	history, mode := input.history, input.mode
 
 	var body map[string]any
 	// Use the same session identity for prompt caching and HTTP routing.
-	retention := a.Retention()
+	retention := input.retention
 
-	useAffinity := retention != "" && a.session.cacheKey != ""
+	useAffinity := retention != "" && input.cacheKey != ""
 	if m.Responses {
-		body = a.model.responsesBody(history)
+		body = input.model.responsesBody(history)
 		if retention != "" && retention != "auto" {
 			body["prompt_cache_retention"] = retention
 		}
 
 		if useAffinity {
-			body["prompt_cache_key"] = a.session.cacheKey
+			body["prompt_cache_key"] = input.cacheKey
 		}
 	} else {
-		body = a.model.chatBody(history)
+		body = input.model.chatBody(history)
 	}
 
 	if mode != textOnly {
@@ -176,7 +247,8 @@ func (a *Agent) complete(ctx context.Context, history []message, mode requestMod
 
 		defs := []any{json.RawMessage(bash)}
 
-		for _, fn := range extra {
+		for _, tool := range input.tools {
+			fn := map[string]any{"name": tool.Name, "description": tool.Description, "parameters": tool.Parameters}
 			if m.Responses {
 				fn["type"] = "function"
 				fn["strict"] = false
@@ -192,68 +264,122 @@ func (a *Agent) complete(ctx context.Context, history []message, mode requestMod
 	if mode == cacheRefresh {
 		body["tool_choice"] = "none"
 		body["max_output_tokens"] = refreshOutput
-	} else {
-		a.session.trace(body, history)
+	}
+
+	return body
+}
+
+func (h *httpModel) Complete(ctx context.Context, input modelRequest) (out completion, err error) {
+	m := h.provider
+	mode := input.mode
+	history := input.history
+
+	key, err := h.token(ctx)
+	if err != nil {
+		return completion{}, err
+	}
+
+	body := input.body(m)
+	if mode != cacheRefresh {
+		prefix, report := trace(input.prefix, body, history)
+		defer func() { out.prefix = prefix; out.report = report }()
 	}
 
 	data, err := json.Marshal(body)
 	if err != nil {
-		return message{}, err
+		return completion{}, err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.URL, bytes.NewReader(data))
 	if err != nil {
-		return message{}, err
+		return completion{}, err
 	}
 
 	req.Header.Set("Content-Type", "application/json")
 
-	if useAffinity {
-		req.Header.Set("Session-Id", a.session.cacheKey)
-		req.Header.Set("X-Client-Request-Id", a.session.cacheKey)
+	if input.retention != "" && input.cacheKey != "" {
+		req.Header.Set("Session-Id", input.cacheKey)
+		req.Header.Set("X-Client-Request-Id", input.cacheKey)
 	}
 
 	if !m.NoAuth {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
 
-	res, err := client.Do(req)
+	res, err := h.client.Do(req)
 	if err != nil {
-		return message{}, err
+		return completion{}, err
 	}
 	defer func() { _ = res.Body.Close() }()
 
-	if res.StatusCode == http.StatusBadRequest && (mode == cacheRefresh || body["prompt_cache_retention"] != nil) {
-		// Never print provider bodies: they may echo private request data.
-		var failure struct {
+	var limits Limits
+	if m.ChatGPT {
+		limits.limitHeaders(res.Header)
+		defer func() { out.limits = limits }()
+	}
+
+	if res.StatusCode != http.StatusOK {
+		return rejectedHTTP(res, body)
+	}
+
+	return decodeHTTP(res.Body, m.Responses, mode == withTools, &limits)
+}
+
+func rejectedHTTP(res *http.Response, body map[string]any) (completion, error) {
+	// Read only a bounded error envelope. Never return the body or execute calls.
+	var (
+		failure struct {
 			Error struct{ Param, Message string }
+			Usage struct {
+				Input      *int `json:"input_tokens"`
+				Output     *int `json:"output_tokens"`
+				Prompt     *int `json:"prompt_tokens"`
+				Completion *int `json:"completion_tokens"`
+				Chat       struct {
+					Cached *int `json:"cached_tokens"`
+				} `json:"prompt_tokens_details"`
+				Responses struct {
+					Cached *int `json:"cached_tokens"`
+				} `json:"input_tokens_details"`
+			}
 		}
-		if json.NewDecoder(io.LimitReader(res.Body, 16<<10)).Decode(&failure) == nil {
+		result completion
+	)
+
+	if json.NewDecoder(io.LimitReader(res.Body, 16<<10)).Decode(&failure) == nil {
+		u := failure.Usage
+		if u.Input != nil || u.Output != nil {
+			result.setUsage(u.Input, u.Output, u.Responses.Cached)
+		} else {
+			result.setUsage(u.Prompt, u.Completion, u.Chat.Cached)
+		}
+
+		if res.StatusCode == http.StatusBadRequest {
 			for _, field := range []string{"prompt_cache_retention", "max_output_tokens", "tool_choice"} {
 				if body[field] == nil || (failure.Error.Param != field && !strings.Contains(failure.Error.Message, field)) {
 					continue
 				}
 
 				if field == "prompt_cache_retention" {
-					return message{}, errors.New("provider HTTP 400 (prompt_cache_retention): set cache.retention to auto")
+					return result, errors.New("provider HTTP 400 (prompt_cache_retention): set cache.retention to auto")
 				}
 
-				return message{}, fmt.Errorf("provider HTTP 400 (%s): set cache.keepalive to false", field)
+				return result, fmt.Errorf("provider HTTP 400 (%s): set cache.keepalive to false", field)
 			}
 		}
 	}
 
-	if res.StatusCode != http.StatusOK {
-		return message{}, fmt.Errorf("provider HTTP %d", res.StatusCode)
-	}
+	return result, fmt.Errorf("provider HTTP %d", res.StatusCode)
+}
 
+func decodeHTTP(body io.Reader, responses, allowTools bool, limits *Limits) (completion, error) {
 	const limit = 8 << 20
 
-	bodyReader := &io.LimitedReader{R: res.Body, N: limit + 1}
-	if m.Responses {
-		msg, err := parseResponses(bodyReader, mode == withTools)
+	bodyReader := &io.LimitedReader{R: body, N: limit + 1}
+	if responses {
+		msg, err := limits.parseResponses(bodyReader, allowTools)
 		if bodyReader.N == 0 {
-			return message{}, errors.New("provider response exceeds 8 MiB")
+			return completion{}, errors.New("provider response exceeds 8 MiB")
 		}
 
 		return msg, err
@@ -261,26 +387,26 @@ func (a *Agent) complete(ctx context.Context, history []message, mode requestMod
 
 	raw, err := io.ReadAll(bodyReader)
 	if err != nil {
-		return message{}, err
+		return completion{}, err
 	}
 
 	if len(raw) > limit {
-		return message{}, errors.New("provider response exceeds 8 MiB")
+		return completion{}, errors.New("provider response exceeds 8 MiB")
 	}
 
-	return parseChat(raw, mode == withTools)
+	return parseChat(raw, allowTools)
 }
 
-func (reply *message) setUsage(input, output, cached *int) {
+func (reply *completion) setUsage(input, output, cached *int) {
 	if input != nil && *input >= 0 {
 		reply.promptTokens = *input
 		if cached != nil && *cached >= 0 && *cached <= *input {
 			reply.cached = cached
 		}
+	}
 
-		if output != nil && *output >= 0 {
-			reply.completionTokens = *output
-			reply.measured = true
-		}
+	if output != nil && *output >= 0 {
+		reply.completionTokens = *output
+		reply.measured = input != nil && *input >= 0
 	}
 }

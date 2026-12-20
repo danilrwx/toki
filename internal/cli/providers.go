@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 	"unicode"
 
@@ -99,6 +98,10 @@ func (p *provider) validate() error {
 	}
 
 	for id, m := range p.Models {
+		if m.ContextWindow < 0 {
+			return fmt.Errorf("negative context_window for %q", id)
+		}
+
 		if !validModelID(id) || m.URL != "" || m.KeyEnv != "" || m.ID != "" {
 			return fmt.Errorf("invalid model metadata for %q: use a model ID as the key and set connection fields on the provider", id)
 		}
@@ -120,17 +123,6 @@ func (cfg configFile) resolve(ref string) (agent.Model, error) {
 
 func (p provider) model(name, id string) agent.Model {
 	m := p.Models[id]
-	if p.Auth == "chatgpt" && m.ContextWindow == 0 {
-		switch id {
-		case "gpt-5.3-codex", "gpt-5.4-mini":
-			m.ContextWindow = 400000
-		default:
-			if slices.Contains(p.starters, id) {
-				m.ContextWindow = 272000
-			}
-		}
-	}
-
 	m.ID = id
 	m.Provider = name
 
@@ -154,7 +146,11 @@ func (cfg *configFile) prepare() error {
 
 	legacy := map[string]bool{}
 
-	for alias := range cfg.Models {
+	for alias, model := range cfg.Models {
+		if model.ContextWindow < 0 {
+			return fmt.Errorf("negative context_window for %q", alias)
+		}
+
 		name, _, slash := strings.Cut(alias, "/")
 		if slash {
 			legacy[name] = true

@@ -22,8 +22,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/danilrwx/toki/internal/mcp"
 )
 
 func Plugins(root string) ([]string, error) {
@@ -43,7 +41,9 @@ func Plugins(root string) ([]string, error) {
 	return names, nil
 }
 
-func available(root string) (map[string]string, error) {
+func (w Workspace) available() (map[string]string, error) {
+	root := w.Root
+
 	names, err := List(root)
 	if err != nil {
 		return nil, err
@@ -81,15 +81,23 @@ func available(root string) (map[string]string, error) {
 		}
 	}
 
+	if err := w.localSkills(paths); err != nil {
+		return nil, err
+	}
+
 	return paths, nil
 }
 
-func Available(root string) ([]string, error) {
-	paths, err := available(root)
+func (w Workspace) Available() ([]string, error) {
+	paths, err := w.available()
 	if err != nil {
 		return nil, err
 	}
 
+	return visibleNames(paths), nil
+}
+
+func visibleNames(paths map[string]string) []string {
 	for name, path := range paths {
 		_, short, qualified := strings.Cut(name, ":")
 		if path == "" || qualified && paths[short] == path {
@@ -97,10 +105,14 @@ func Available(root string) ([]string, error) {
 		}
 	}
 
-	return slices.Sorted(maps.Keys(paths)), nil
+	return slices.Sorted(maps.Keys(paths))
 }
 
-func InstallPlugin(ctx context.Context, root, repo, name string, update bool) (string, error) {
+// StageExtra validates and moves an optional companion manifest into a
+// snapshot before the snapshot becomes visible. The caller owns its format.
+type StageExtra func(root, name, clone, stage string) (bool, error)
+
+func InstallPlugin(ctx context.Context, root, repo, name string, update bool, stageExtra StageExtra) (string, error) {
 	if update {
 		meta, err := checked(root, name)
 		if err != nil {
@@ -153,15 +165,9 @@ func InstallPlugin(ctx context.Context, root, repo, name string, update bool) (s
 		return "", err
 	}
 
-	servers, file, err := mcp.Plugin(clone)
+	hasExtra, err := stageExtra(filepath.Dir(root), name, clone, stage)
 	if err != nil {
 		return "", err
-	}
-
-	if file != "" {
-		if err := os.Rename(filepath.Join(clone, file), filepath.Join(stage, file)); err != nil {
-			return "", err
-		}
 	}
 
 	src := filepath.Join(clone, "skills")
@@ -184,12 +190,8 @@ func InstallPlugin(ctx context.Context, root, repo, name string, update bool) (s
 		return "", err
 	}
 
-	if len(names)+len(servers) == 0 {
+	if len(names) == 0 && !hasExtra {
 		return "", fmt.Errorf("no skills or MCP servers found")
-	}
-
-	if _, err := mcp.WithPlugin(filepath.Dir(root), name, servers); err != nil {
-		return "", err
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -206,8 +208,8 @@ func InstallPlugin(ctx context.Context, root, repo, name string, update bool) (s
 }
 
 // SkillInfo returns the commit of the owning snapshot, also for plugin skills.
-func SkillInfo(root, name string) (Metadata, error) {
-	paths, err := available(root)
+func (w Workspace) SkillInfo(name string) (Metadata, error) {
+	paths, err := w.available()
 	if err != nil {
 		return Metadata{}, err
 	}
@@ -218,11 +220,14 @@ func SkillInfo(root, name string) (Metadata, error) {
 	}
 
 	base := filepath.Dir(filepath.Dir(path))
-	if base == root {
-		return Info(root, name)
+	if base == w.Root {
+		return Info(w.Root, name)
 	}
 
 	plugin := filepath.Dir(base)
+	if filepath.Dir(plugin) != filepath.Join(filepath.Dir(w.Root), "plugins") {
+		return Metadata{Source: path}, nil
+	}
 
 	return Info(filepath.Dir(plugin), filepath.Base(plugin))
 }

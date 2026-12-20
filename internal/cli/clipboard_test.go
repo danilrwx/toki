@@ -105,7 +105,7 @@ case "$*" in *image/png*|*AppKit*) exec /bin/cat shot;; *) exit 1;; esac
 			}
 			defer s.Close()
 
-			c.agent, err = s.Start(m, "main", io.Discard, "")
+			c.agent, err = s.Start(m, "main", nil, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -153,7 +153,7 @@ case "$*" in *image/png*|*AppKit*) exec /bin/cat shot;; *) exit 1;; esac
 			}
 			defer saved.Close()
 
-			a, err := saved.Start(m, "main", io.Discard, "")
+			a, err := saved.Start(m, "main", nil, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -271,11 +271,11 @@ func TestImagesWhileWorking(t *testing.T) {
 			}))
 			defer server.Close()
 
-			c.agent = agent.New(agent.Model{ID: "vision", URL: server.URL, Responses: responses, NoAuth: true}, io.Discard, "")
+			c.agent = agent.New(agent.Model{ID: "vision", URL: server.URL, Responses: responses, NoAuth: true}, nil, "")
 			c.session = c.agent.Session()
 			c.session.Alias = "main"
 
-			start := c.runTurn("start")
+			start := c.runTurn(agent.Input{Text: "start"})
 			defer c.cancel()
 
 			done := make(chan tea.Msg, 1)
