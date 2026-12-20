@@ -31,23 +31,17 @@ import (
 	"github.com/danilrwx/toki/internal/terminal"
 )
 
-func login(ctx context.Context, cfg config.File, args []string, in *os.File, out io.Writer) error {
-	if len(args) == 1 {
+func login(ctx context.Context, cfg config.File, action, name string, in *os.File, out io.Writer) error {
+	if name == "" {
 		for _, name := range slices.Sorted(maps.Keys(cfg.Providers)) {
 			p := cfg.Providers[name]
 			if p.Auth != "none" {
-				fmt.Fprintf(out, "tk %s %s\t%s\n", args[0], name, p.LoginLabel(name))
+				fmt.Fprintf(out, "tk %s %s\t%s\n", action, name, p.LoginLabel(name))
 			}
 		}
 
 		return nil
 	}
-
-	if len(args) != 2 {
-		return errors.New("usage: tk login|logout PROVIDER (never pass a key as an argument)")
-	}
-
-	name := args[1]
 
 	p, ok := cfg.Providers[name]
 	if !ok || p.Auth == "none" {
@@ -55,7 +49,7 @@ func login(ctx context.Context, cfg config.File, args []string, in *os.File, out
 	}
 
 	profile := p.Profile(name)
-	if args[0] == "logout" {
+	if action == "logout" {
 		if err := profile.Logout(); err != nil {
 			return err
 		}

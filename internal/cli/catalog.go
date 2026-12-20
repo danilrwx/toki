@@ -26,40 +26,27 @@ import (
 	"github.com/danilrwx/toki/internal/config"
 )
 
-func catalog(ctx context.Context, cfg config.File, args []string, out, log io.Writer) error {
-	if args[0] == "providers" {
-		if len(args) != 1 {
-			return errors.New("usage: tk providers")
-		}
-
-		if len(cfg.Providers) == 0 {
-			fmt.Fprintln(log, "No named providers. Use tk models for legacy entries or add providers: to your config.")
-		}
-
-		for _, name := range slices.Sorted(maps.Keys(cfg.Providers)) {
-			p := cfg.Providers[name]
-			fmt.Fprintln(out, strings.TrimSpace(fmt.Sprintf("%s\t%s\t%s\t%s", name, p.API, p.Auth, p.Status(name))))
-		}
-
-		return nil
+func providers(cfg config.File, out, log io.Writer) error {
+	if len(cfg.Providers) == 0 {
+		fmt.Fprintln(log, "No named providers. Use tk models for legacy entries or add providers: to your config.")
 	}
 
-	refresh := args[len(args)-1] == "--refresh"
-	if refresh {
-		args = args[:len(args)-1]
+	for _, name := range slices.Sorted(maps.Keys(cfg.Providers)) {
+		p := cfg.Providers[name]
+		fmt.Fprintln(out, strings.TrimSpace(fmt.Sprintf("%s\t%s\t%s\t%s", name, p.API, p.Auth, p.Status(name))))
 	}
 
-	if len(args) > 2 || refresh && len(args) != 2 {
-		return errors.New("usage: tk models [provider [--refresh]]")
-	}
+	return nil
+}
 
-	name := ""
+func models(ctx context.Context, cfg config.File, name string, refresh bool, out, log io.Writer) error {
+	if name == "" {
+		if refresh {
+			return errors.New("--refresh requires a provider")
+		}
 
-	if len(args) == 1 {
 		cfg.LoadCatalogs()
 	} else {
-		name = args[1]
-
 		if err := cfg.LoadProvider(ctx, name, refresh, log); err != nil {
 			return err
 		}

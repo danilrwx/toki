@@ -434,3 +434,32 @@ func readConfig(file string) (config.File, error) {
 
 	return paths.Read(file)
 }
+
+func TestValidateBeforeCommandActions(t *testing.T) {
+	dir := t.TempDir()
+	paths := appPaths{config.Paths{Home: dir, Project: dir, Config: dir, Cache: dir}}
+
+	for _, args := range [][]string{
+		{"doctor", "extra"},
+		{"whoami", "extra"},
+		{"providers", "extra"},
+		{"login", "openai", "extra"},
+		{"models", "a", "b"},
+		{"skills", "info"},
+		{"plugins", "remove", "a", "b"},
+		{"mcp", "tools"},
+		{"sessions", "export"},
+		{"config", "edit", "extra"},
+		{"config", "show", "--model", "extra"},
+		{"doctor", "-p"},
+	} {
+		var out bytes.Buffer
+		if err := paths.run(t.Context(), args, "dev", nil, &out, io.Discard); err == nil || out.Len() != 0 {
+			t.Errorf("%q: %v %q", args, err, out.String())
+		}
+	}
+
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) > 0 {
+		t.Fatal("invalid arguments changed user files", entries, err)
+	}
+}

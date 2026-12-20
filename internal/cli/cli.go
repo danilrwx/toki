@@ -29,6 +29,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/term"
+	command "github.com/urfave/cli/v3"
 
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/config"
@@ -37,36 +38,6 @@ import (
 	"github.com/danilrwx/toki/internal/terminal"
 	"github.com/danilrwx/toki/internal/tui"
 )
-
-const usage = `usage: tk [-r | --session ID] [-p] [--model alias|provider/id] [--config file] [--skill name]... [prompt]
-       tk login|logout [provider]
-       tk providers
-       tk models [provider [--refresh]]
-       tk plugins install REPO [NAME]
-       tk plugins list|update [NAME ...]
-       tk plugins remove NAME
-       tk mcp list
-       tk mcp tools|login|logout SERVER
-       tk skills install REPO [NAME ...]
-       tk skills list
-       tk skills info NAME
-       tk skills update [NAME ...]
-       tk skills remove NAME ...
-       tk update
-       tk doctor | whoami
-       tk config show|validate|edit
-       tk sessions list|export|remove|prune
-       tk usage [--period today|week|month|all] [--all-projects] [--json]
-       tk completion bash|zsh|fish
-       tk --no-color
-       tk --version
-
--r, --resume, -c, --continue  continue the last session in this directory
---session ID  continue an exact saved session in this directory
--p, --print   read optional stdin, print the answer and exit
---skill       add an available skill to this conversation
-Chat: / commands · Tab complete · Ctrl+P models · Esc cancel
-Bash and MCP run without confirmation or sandbox`
 
 type appPaths struct{ config.Paths }
 
@@ -79,27 +50,28 @@ func Run(ctx context.Context, args []string, version string, in *os.File, out, l
 	return (appPaths{paths}).run(ctx, args, version, in, out, log)
 }
 
-func (paths appPaths) conversation(ctx context.Context, opts options, args []string, version string, in *os.File, out, log io.Writer) error {
+func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *os.File) error {
 	home, cwd, root := paths.Home, paths.Project, paths.Config
-	print, resume := opts.print, opts.resume
-	alias, sessionID, names := opts.alias, opts.sessionID, opts.names
+	out, log := c.Writer, c.ErrWriter
+	print, resume := c.Bool("print"), c.Bool("resume")
+	alias, sessionID, names := c.String("model"), c.String("session"), c.StringSlice("skill")
 
-	if len(args) > 1 {
+	if c.NArg() > 1 {
 		return errors.New("expected one prompt; quote prompts with spaces")
 	}
 
-	if opts.sessionSet && sessionID == "" {
+	if c.IsSet("session") && sessionID == "" {
 		return errors.New("missing session ID")
 	}
 
-	customConfig := opts.config
+	customConfig := c.String("config")
 
 	cfg, err := paths.Read(paths.ConfigPath(customConfig))
 	if err != nil {
 		return err
 	}
 
-	cfg.NoColor = opts.noColor || os.Getenv("NO_COLOR") != ""
+	cfg.NoColor = c.Bool("no-color") || os.Getenv("NO_COLOR") != ""
 	workspace := skills.Discover(filepath.Join(root, "skills"), home, cwd)
 
 	info, err := in.Stat()
@@ -109,13 +81,10 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 
 	isTerminal := info.Mode()&os.ModeCharDevice != 0
 	if !print && !isTerminal {
-		return errors.New(usage)
+		return errors.New("stdin is not a terminal; use --print to read a prompt from stdin or --help for usage")
 	}
 
-	input := ""
-	if len(args) > 0 {
-		input = args[0]
-	}
+	input := c.Args().First()
 
 	if print && !isTerminal {
 		const limit = 1 << 20
@@ -169,7 +138,7 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 	onExit := func(s *agent.Session) { printResume(log, s, customConfig) }
 
 	if interactive {
-		cfg.Version = version
+		cfg.Version = c.Version
 		cfg.LoadCatalogs()
 	}
 
@@ -269,7 +238,7 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 	}
 }
 
-func manage(ctx context.Context, workspace skills.Workspace, args []string, out io.Writer) error {
+func manage(ctx context.Context, workspace skills.Workspace, action string, args command.Args, out io.Writer) error {
 	dir := workspace.Root
 
 	var (
@@ -277,12 +246,9 @@ func manage(ctx context.Context, workspace skills.Workspace, args []string, out 
 		err   error
 	)
 
-	switch {
-	case len(args) == 0 || len(args) == 1 && (args[0] == "--help" || args[0] == "-h"):
-		fmt.Fprintln(out, "Toki (Токи) — coding agent\n\n"+usage)
-		return nil
-	case len(args) == 2 && args[0] == "info":
-		meta, err := workspace.SkillInfo(args[1])
+	switch action {
+	case "info":
+		meta, err := workspace.SkillInfo(args.First())
 		if err != nil {
 			return err
 		}
@@ -294,16 +260,16 @@ func manage(ctx context.Context, workspace skills.Workspace, args []string, out 
 		}
 
 		return nil
-	case len(args) > 0 && args[0] == "update":
-		names, err = (skills.Installer{}).Update(ctx, dir, args[1:])
-	case len(args) > 1 && args[0] == "remove":
-		names, err = skills.Remove(dir, args[1:])
-	case len(args) == 1 && args[0] == "list":
+	case "update":
+		names, err = (skills.Installer{}).Update(ctx, dir, args.Slice())
+	case "remove":
+		names, err = skills.Remove(dir, args.Slice())
+	case "list":
 		names, err = workspace.Available()
-	case len(args) >= 2 && args[0] == "install":
-		names, err = (skills.Installer{}).Install(ctx, dir, args[1], args[2:])
+	case "install":
+		names, err = (skills.Installer{}).Install(ctx, dir, args.First(), args.Tail())
 	default:
-		return errors.New(usage)
+		return fmt.Errorf("unknown skills command %q", action)
 	}
 
 	for _, name := range names {

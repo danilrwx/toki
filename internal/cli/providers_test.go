@@ -269,7 +269,7 @@ func TestLocalProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := catalog(t.Context(), cfg, []string{"models", "local"}, io.Discard, io.Discard); err != nil {
+	if err := models(t.Context(), cfg, "local", false, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 
@@ -286,7 +286,7 @@ func TestListOnePreset(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if err := catalog(t.Context(), cfg, []string{"models", "openai"}, &out, io.Discard); err != nil {
+	if err := models(t.Context(), cfg, "openai", false, &out, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 

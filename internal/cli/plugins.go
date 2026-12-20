@@ -16,7 +16,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -24,38 +23,26 @@ import (
 	"slices"
 	"strings"
 
+	command "github.com/urfave/cli/v3"
+
 	"github.com/danilrwx/toki/internal/mcp"
 	"github.com/danilrwx/toki/internal/skills"
 	"github.com/danilrwx/toki/internal/terminal"
 )
 
-func plugins(ctx context.Context, root string, args []string, out io.Writer) error {
+func plugins(ctx context.Context, root, action string, args command.Args, out io.Writer) error {
 	dir := filepath.Join(root, "plugins")
 
-	if len(args) == 0 || args[0] == "--help" {
-		fmt.Fprintln(out, usage)
-		return nil
-	}
-
-	switch args[0] {
+	switch action {
 	case "install":
-		if len(args) != 2 && len(args) != 3 {
-			return errors.New("usage: tk plugins install REPO [NAME]")
-		}
-
-		name := ""
-		if len(args) == 3 {
-			name = args[2]
-		}
-
-		name, err := (skills.Installer{}).InstallPlugin(ctx, dir, args[1], name, false, mcp.StagePlugin)
+		name, err := (skills.Installer{}).InstallPlugin(ctx, dir, args.First(), args.Get(1), false, mcp.StagePlugin)
 		if err != nil {
 			return err
 		}
 
 		return pluginSummary(dir, name, out)
 	case "list", "update":
-		names := args[1:]
+		names := args.Slice()
 		if len(names) == 0 {
 			var err error
 
@@ -66,7 +53,7 @@ func plugins(ctx context.Context, root string, args []string, out io.Writer) err
 		}
 
 		for _, name := range names {
-			if args[0] == "update" {
+			if action == "update" {
 				if _, err := (skills.Installer{}).InstallPlugin(ctx, dir, "", name, true, mcp.StagePlugin); err != nil {
 					return err
 				}
@@ -79,13 +66,11 @@ func plugins(ctx context.Context, root string, args []string, out io.Writer) err
 
 		return nil
 	case "remove":
-		if len(args) == 2 {
-			_, err := skills.Remove(dir, args[1:])
-			return err
-		}
+		_, err := skills.Remove(dir, args.Slice())
+		return err
 	}
 
-	return errors.New(usage)
+	return fmt.Errorf("unknown plugins command %q", action)
 }
 
 func pluginSummary(dir, name string, out io.Writer) error {
@@ -111,13 +96,13 @@ func pluginSummary(dir, name string, out io.Writer) error {
 	return nil
 }
 
-func mcpCommand(ctx context.Context, root string, args []string, out io.Writer) error {
+func mcpCommand(ctx context.Context, root, action, name string, out io.Writer) error {
 	servers, err := mcp.Load(root)
 	if err != nil {
 		return err
 	}
 
-	if len(args) == 0 || len(args) == 1 && args[0] == "list" {
+	if action == "list" {
 		for _, name := range slices.Sorted(maps.Keys(servers)) {
 			s := servers[name]
 
@@ -137,18 +122,12 @@ func mcpCommand(ctx context.Context, root string, args []string, out io.Writer) 
 		return nil
 	}
 
-	if len(args) != 2 {
-		return errors.New("usage: tk mcp list | tk mcp tools|login|logout SERVER")
-	}
-
-	name := args[1]
-
 	s, ok := servers[name]
 	if !ok {
 		return fmt.Errorf("unknown MCP server: %q", name)
 	}
 
-	switch args[0] {
+	switch action {
 	case "tools":
 		return terminal.ListTools(ctx, servers, name, out)
 	case "login":
@@ -163,5 +142,5 @@ func mcpCommand(ctx context.Context, root string, args []string, out io.Writer) 
 		return s.Logout(name)
 	}
 
-	return errors.New(usage)
+	return fmt.Errorf("unknown MCP command %q", action)
 }

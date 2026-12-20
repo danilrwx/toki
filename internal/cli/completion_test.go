@@ -90,6 +90,7 @@ func TestBashCandidates(t *testing.T) {
 	check("local", "skills", "remove", "l")
 	check("fixture", "mcp", "tools", "fi")
 	check("fast", "--config", filepath.Join(paths.Config, "custom.yaml"), "--model", "fa")
+	check("--model=fast", "--config="+filepath.Join(paths.Config, "custom.yaml"), "--model=fa")
 
 	s, err := agent.OpenSessionAt(root, root, false)
 	if err != nil {
@@ -245,5 +246,47 @@ words=(tk --skill demo:f ignored); CURRENT=3; _tk`)
 	var out bytes.Buffer
 	if err := paths.run(t.Context(), []string{"--model=openai/gpt", completionFlag}, "dev", nil, &out, io.Discard); err != nil || !strings.Contains(out.String(), "--model=openai/gpt") {
 		t.Fatal(err, out.String())
+	}
+}
+
+func TestCompletionUsesCommandFlagsWithoutRunningActions(t *testing.T) {
+	dir := t.TempDir()
+	paths := appPaths{config.Paths{Home: dir, Project: dir, Config: dir, Cache: dir}}
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"sessions", "export"}, "--json"},
+		{[]string{"sessions", "prune"}, "--apply"},
+		{[]string{"plugins", "remove", "demo"}, ""},
+		{[]string{"config", "edit"}, "--help"},
+		{[]string{"login"}, "openai"},
+		{[]string{"--config"}, ""},
+		{[]string{"--", "login"}, ""},
+		{[]string{"--version"}, ""},
+	} {
+		var out bytes.Buffer
+		if err := paths.run(t.Context(), append(tc.args, completionFlag), "dev", nil, &out, io.Discard); err != nil {
+			t.Fatal(tc.args, err)
+		}
+
+		words := strings.Fields(out.String())
+		if tc.want == "" && len(words) != 0 || tc.want != "" && !slices.Contains(words, tc.want) || slices.Contains(words, "--model") {
+			t.Errorf("%q: %q", tc.args, words)
+		}
+	}
+
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) > 0 {
+		t.Fatal("completion changed user files", entries, err)
+	}
+}
+
+func TestCompletionRejectsChangedTemplates(t *testing.T) {
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		var out bytes.Buffer
+		if err := writeCompletion(&out, shell, "tk "+completionFlag); err == nil || out.Len() != 0 {
+			t.Errorf("%s: emitted an unrecognized template", shell)
+		}
 	}
 }
