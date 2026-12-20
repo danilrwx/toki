@@ -70,6 +70,7 @@ type inputState struct {
 	menu          []choice
 }
 type chat struct {
+	notices    notificationState
 	lastEscape time.Time
 	statsPanel *statsPanel
 	lastAnswer string
@@ -132,7 +133,11 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 	c.expanded = cfg.UI.ShowBash
 	c.view.MouseWheelEnabled = cfg.UI.Mouse == nil || *cfg.UI.Mouse
 
-	opts := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithAltScreen(), tea.WithoutSignalHandler()}
+	c.notices.program = os.Getenv("TERM_PROGRAM")
+	c.notices.kitty = os.Getenv("KITTY_WINDOW_ID") != ""
+	c.notices.tmux = os.Getenv("TMUX") != ""
+
+	opts := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithAltScreen(), tea.WithReportFocus(), tea.WithoutSignalHandler()}
 	if c.view.MouseWheelEnabled {
 		opts = append(opts, tea.WithMouseCellMotion())
 	}
@@ -299,6 +304,12 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	switch m := msg.(type) {
+	case tea.FocusMsg:
+		c.notices.focusKnown = true
+		c.notices.focused = true
+	case tea.BlurMsg:
+		c.notices.focusKnown = true
+		c.notices.focused = false
 	case gitStatus:
 		c.git, c.checkingGit = m, false
 	case *subscriptionResult:
@@ -418,6 +429,8 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		cmd = c.continueWork(m.err == nil)
+		c.notify(m)
+
 		if m.err == nil {
 			cmd = tea.Batch(cmd, c.pollLimits(time.Now(), time.Minute))
 		}

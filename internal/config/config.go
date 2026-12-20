@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -68,6 +69,11 @@ type File struct {
 		Welcome             *bool      `yaml:"welcome"`
 		SubscriptionRefresh *bool      `yaml:"subscription_refresh"`
 		Statusline          Statusline `yaml:"statusline"`
+		Notifications       struct {
+			Enabled       *bool          `yaml:"enabled"`
+			After         *time.Duration `yaml:"after"`
+			OnlyUnfocused *bool          `yaml:"only_unfocused"`
+		} `yaml:"notifications"`
 	} `yaml:"ui"`
 	Update struct {
 		Automatic *bool `yaml:"automatic"`
