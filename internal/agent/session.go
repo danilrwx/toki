@@ -73,7 +73,7 @@ type Session struct {
 	root                string      // Fixed to the canonical working directory at OpenSession.
 	dir                 string
 	lock                *os.File
-	pendingActivity     time.Time // Consumed by the first durable turn checkpoint.
+	pendingActivity     activity // Consumed by the first durable turn checkpoint.
 }
 
 type projectPaths struct{ cwd, home string }
@@ -314,7 +314,7 @@ func (s *Session) SelectOpened() error {
 		return nil
 	}
 
-	return s.activate()
+	return s.activateAt(time.Now())
 }
 
 // Only the Responses prompt key follows the branch. Transport session headers

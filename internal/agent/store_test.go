@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSessionIndex(t *testing.T) {
@@ -185,5 +186,33 @@ func TestReopenClosedSessionRequiresLock(t *testing.T) {
 
 	if err := next.Rename("Reopened"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestActivityOrderSurvivesClockSkewAndPointerLoss(t *testing.T) {
+	home := t.TempDir()
+
+	a, b := persistedAgent(t, home).session, persistedAgent(t, home).session
+	if a.ID() > b.ID() {
+		a, b = b, a
+	}
+
+	now := time.Now()
+	for _, at := range []time.Time{now, now.Add(-time.Hour)} {
+		if err := a.activateAt(now); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := b.activateAt(at); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.Remove(filepath.Join(a.root, "latest")); err != nil {
+			t.Fatal(err)
+		}
+
+		if got, err := latestID(a.root); err != nil || got != b.ID() {
+			t.Fatal(got, err)
+		}
 	}
 }

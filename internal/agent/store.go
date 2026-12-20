@@ -17,12 +17,10 @@ package agent
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -30,7 +28,7 @@ import (
 // A failed metadata write leaves the old journal offset authoritative.
 type sessionStore interface {
 	commit(*Session) error
-	activate(*Session, time.Time) error
+	activate(*Session, activity) error
 }
 
 type fileStore struct{}
@@ -43,40 +41,37 @@ func (s *Session) save() error {
 	return fileStore{}.commit(s)
 }
 
-func (s *Session) activate() error { return s.activateAt(time.Now()) }
-
-func (s *Session) activateAt(at time.Time) error {
-	if s.dir != "" && s.lock == nil {
-		return errors.New("session not locked")
+// A diagnostic from a rolled-back prompt selects only a new conversation.
+func (s *Session) saveDiagnostic(cause error) error {
+	if s.Title == "" && !s.HasTurns() {
+		s.Title = "Failed request"
 	}
 
-	if s.store != nil {
-		return s.store.activate(s, at)
+	s.noteFailure("", cause)
+
+	if s.stored > 0 || s.Saved() {
+		return s.save()
 	}
 
-	if s.dir == "" {
-		return nil
-	}
-
-	return fileStore{}.activate(s, at)
+	return s.saveTurn()
 }
 
-// Publish activity once, never on a later tool checkpoint or background save.
+// Publish only the first durable checkpoint of a turn.
 func (s *Session) saveTurn() error {
 	first := s.stored == 0 && !s.Saved()
 	if err := s.save(); err != nil {
 		return err
 	}
 
-	if !s.pendingActivity.IsZero() {
-		at := s.pendingActivity
-		s.pendingActivity = time.Time{}
+	if s.pendingActivity.order != 0 {
+		activity := s.pendingActivity
+		s.finishActivity()
 
-		return s.activateAt(at)
+		return s.publish(activity)
 	}
 
 	if first {
-		return s.activate()
+		return s.activateAt(time.Now())
 	}
 
 	return nil
@@ -297,62 +292,6 @@ func (fileStore) commit(s *Session) error {
 	return nil
 }
 
-func (fileStore) activate(s *Session, at time.Time) error {
-	// Serialize only marker publication across windows, not the turn itself.
-	root, err := os.Open(s.root)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-
-	if err := syscall.Flock(int(root.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
-	defer func() { _ = syscall.Flock(int(root.Fd()), syscall.LOCK_UN) }()
-
-	id, err := latestID(s.root)
-	if err != nil && !errors.Is(err, ErrNoSession) {
-		return err
-	}
-
-	newer := false
-
-	if id != "" {
-		marker, err := os.Lstat(filepath.Join(s.root, id, "selected"))
-
-		newer = err == nil && marker.ModTime().After(at)
-		if newer && id == s.ID() {
-			return nil
-		}
-	}
-
-	// An independent user-activity marker survives a lost index. Never use
-	// the journal mtime for ordering once a marker is available: idle writes
-	// are not user selections.
-	markerErr := writePrivate(s.dir, "selected", nil)
-	if markerErr == nil {
-		// Creation timestamps may be rounded to an entire filesystem clock tick.
-		markerErr = os.Chtimes(filepath.Join(s.dir, "selected"), at, at)
-	}
-
-	if newer {
-		return markerErr
-	}
-
-	err = writePrivate(s.root, "latest", []byte(s.ID()))
-	if err == nil {
-		return nil
-	}
-
-	if markerErr == nil {
-		if id, _ := latestID(s.root); id == s.ID() {
-			return nil
-		}
-	}
-
-	return fmt.Errorf("chat %s saved, but selection failed: %w", s.ID(), errors.Join(err, markerErr))
-}
-
 func (s *Session) appendJournal() (int64, error) {
 	f, err := os.OpenFile(filepath.Join(s.dir, "messages.jsonl"), os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -407,6 +346,7 @@ func latestID(root string) (string, error) {
 
 	var (
 		best, legacy       string
+		order              uint64
 		selected, modified time.Time
 	)
 
@@ -423,13 +363,18 @@ func latestID(root string) (string, error) {
 		}
 
 		mark, err := os.Lstat(filepath.Join(dir, "selected"))
-		if err == nil && mark.Mode().IsRegular() && mark.ModTime().After(selected) {
-			best, selected = entry.Name(), mark.ModTime()
+		if err == nil && mark.Mode().IsRegular() {
+			n, _ := readOrder(filepath.Join(dir, "selected"))
+			if n > order || n == order && mark.ModTime().After(selected) {
+				best, order, selected = entry.Name(), n, mark.ModTime()
+			}
+
+			continue
 		}
 
 		// Only pre-marker conversations participate in legacy recovery.
 		legacyCandidate := Session{dir: dir}
-		if meta.ModTime().After(modified) && legacyCandidate.loadMeta() == nil && !legacyCandidate.DraftOnly {
+		if best == "" && meta.ModTime().After(modified) && legacyCandidate.loadMeta() == nil && !legacyCandidate.DraftOnly {
 			legacy, modified = entry.Name(), meta.ModTime()
 		}
 	}

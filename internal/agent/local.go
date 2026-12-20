@@ -53,5 +53,5 @@ func (a *Agent) IncludeLocal(command, output string) error {
 	a.retry = nil
 	a.idle = idleBudget{}
 
-	return s.activate()
+	return s.activateAt(a.clock())
 }

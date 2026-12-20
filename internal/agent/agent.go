@@ -153,8 +153,10 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 		return "", err
 	}
 
-	s.pendingActivity = time.Now()
-	defer func() { s.pendingActivity = time.Time{} }()
+	if err := s.beginActivity(ctx, started); err != nil {
+		return "", err
+	}
+	defer s.finishActivity()
 
 	a.retry = nil
 	failedRequest := false
@@ -210,18 +212,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 				}
 
 				if !errors.Is(turnErr, context.Canceled) {
-					if s.Title == "" && !s.HasTurns() {
-						s.Title = "Failed request"
-					}
-
-					s.noteFailure("", turnErr)
-					// A first diagnostic makes a new chat resumable. A rolled-back
-					// prompt in an existing chat must not change the selection.
-					if s.stored > 0 || s.Saved() {
-						s.pendingActivity = time.Time{}
-					}
-
-					if err := s.saveTurn(); err != nil {
+					if err := s.saveDiagnostic(turnErr); err != nil {
 						turnErr = errors.Join(turnErr, fmt.Errorf("save diagnostic: %w", err))
 					}
 				}

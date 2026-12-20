@@ -1,0 +1,168 @@
+// Copyright 2026 Daniil Antoshin
+// SPDX-License-Identifier: Apache-2.0
+
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/danilrwx/toki/internal/filelock"
+)
+
+// The clock is for display, not ordering across windows. Reserving an order
+// does not select a chat. Gaps after cancellations or crashes are intentional.
+type activity struct {
+	order uint64
+	at    time.Time
+}
+
+func readOrder(path string) (uint64, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+
+	if err != nil {
+		return 0, err
+	}
+
+	if !info.Mode().IsRegular() || info.Size() > 20 {
+		return 0, errors.New("invalid activity marker")
+	}
+
+	// Empty markers predate ordered selection.
+	if info.Size() == 0 {
+		return 0, nil
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+
+	return strconv.ParseUint(string(raw), 10, 64)
+}
+
+// Caller holds the project directory lock.
+func nextOrder(root string) (uint64, error) {
+	n, err := readOrder(filepath.Join(root, "activity-seq"))
+	if err != nil {
+		return 0, err
+	}
+
+	if n == 0 {
+		id, err := latestID(root)
+		if err != nil && !errors.Is(err, ErrNoSession) {
+			return 0, err
+		}
+
+		if id != "" {
+			n, err = readOrder(filepath.Join(root, id, "selected"))
+			if err != nil {
+				return 0, err
+			}
+		}
+	}
+
+	if n == ^uint64(0) {
+		return 0, errors.New("session activity counter exhausted")
+	}
+
+	n++
+
+	return n, writePrivate(root, "activity-seq", []byte(strconv.FormatUint(n, 10)))
+}
+
+func (s *Session) beginActivity(ctx context.Context, at time.Time) error {
+	if s.dir == "" {
+		return nil
+	}
+
+	if s.lock == nil {
+		return errors.New("session not locked")
+	}
+
+	return filelock.WithDir(ctx, s.root, func() error {
+		order, err := nextOrder(s.root)
+		if err == nil {
+			s.pendingActivity = activity{order, at}
+		}
+
+		return err
+	})
+}
+
+func (s *Session) finishActivity()               { s.pendingActivity = activity{} }
+func (s *Session) activateAt(at time.Time) error { return s.publish(activity{at: at}) }
+func (s *Session) publish(a activity) error {
+	if s.dir == "" {
+		return nil
+	}
+
+	if s.lock == nil {
+		return errors.New("session not locked")
+	}
+
+	if s.store != nil {
+		return s.store.activate(s, a)
+	}
+
+	return fileStore{}.activate(s, a)
+}
+
+func (fileStore) activate(s *Session, a activity) error {
+	// A committed turn may outlive its request context. Lock waits stay bounded.
+	return filelock.WithDir(context.Background(), s.root, func() error {
+		if a.order == 0 {
+			var err error
+
+			a.order, err = nextOrder(s.root)
+			if err != nil {
+				return err
+			}
+		}
+
+		id, err := latestID(s.root)
+		if err != nil && !errors.Is(err, ErrNoSession) {
+			return err
+		}
+
+		var last uint64
+		if id != "" {
+			last, err = readOrder(filepath.Join(s.root, id, "selected"))
+			if err != nil {
+				return err
+			}
+		}
+
+		if last > a.order && id == s.ID() {
+			return nil
+		}
+
+		if err := writePrivate(s.dir, "selected", []byte(strconv.FormatUint(a.order, 10))); err != nil {
+			return err
+		}
+
+		if err := os.Chtimes(filepath.Join(s.dir, "selected"), a.at, a.at); err != nil {
+			return err
+		}
+
+		if last > a.order {
+			return nil
+		}
+
+		if err := writePrivate(s.root, "latest", []byte(s.ID())); err != nil {
+			if id, _ := latestID(s.root); id != s.ID() {
+				return fmt.Errorf("chat %s saved, but selection failed: %w", s.ID(), err)
+			}
+		}
+
+		return nil
+	})
+}
