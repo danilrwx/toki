@@ -23,7 +23,29 @@ import (
 	"strings"
 )
 
-var errContextFull = errors.New("context limit exceeded")
+// RequestIssue carries only local or allowlisted diagnostic text. The client
+// chooses how to explain corrective actions for its interface.
+type RequestIssue struct {
+	Kind     IssueKind
+	Detail   string
+	Provider string
+}
+
+type IssueKind uint8
+
+const (
+	ContextFull IssueKind = iota + 1
+	ContextSuspected
+	ExtendedDisabled
+	RateLimited
+	LoginRequired
+	RetentionRejected
+	KeepaliveRejected
+)
+
+func (e RequestIssue) Error() string { return e.Detail }
+
+var errContextFull = RequestIssue{Kind: ContextFull, Detail: "context limit exceeded"}
 
 type providerFailure struct{ Code, Type, Param, Message string }
 
@@ -33,18 +55,18 @@ func (e providerFailure) diagnostic() error {
 	for _, code := range []string{e.Code, e.Type} {
 		switch code {
 		case "context_length_exceeded", "context_window_exceeded", "input_too_long", "max_context_length_exceeded":
-			return fmt.Errorf("%s: %w · try /context compact or /new", code, errContextFull)
+			return fmt.Errorf("%s: %w", code, errContextFull)
 		case "rate_limit_exceeded", "rate_limit_error", "insufficient_quota", "usage_limit_reached", "usage_limit_exceeded", "too_many_requests":
-			return fmt.Errorf("%s · check /status", code)
+			return RequestIssue{Kind: RateLimited, Detail: code}
 		case "invalid_api_key", "authentication_error", "invalid_token", "token_expired":
-			return fmt.Errorf("%s · check /login", code)
+			return RequestIssue{Kind: LoginRequired, Detail: code}
 		case "invalid_prompt", "invalid_image", "invalid_value", "invalid_encrypted_content", "model_not_found", "unsupported_parameter", "server_error", "server_is_overloaded", "internal_error", "max_output_tokens", "content_filter", "safety_violation", "invalid_tool_call", "invalid_previous_response_id", "request_too_large", "invalid_request_error", "bad_request", "overloaded_error":
 			return errors.New(code)
 		}
 	}
 
 	if strings.Contains(strings.ToLower(e.Message), "context length") || strings.Contains(strings.ToLower(e.Message), "context window") {
-		return errors.New("possible context limit · check /context")
+		return RequestIssue{Kind: ContextSuspected, Detail: "possible context limit"}
 	}
 
 	return nil

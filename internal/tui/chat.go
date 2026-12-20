@@ -403,7 +403,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if c.stopping || errors.Is(m.err, context.Canceled) {
 			c.add("Side question cancelled")
 		} else if m.err != nil {
-			c.add("! " + m.err.Error())
+			c.add("! " + terminal.RequestError(m.err).Error())
 		} else {
 			c.message("", m.answer)
 			c.message("stats", "Side answer · not in context"+tokenStats(m.usage))
@@ -415,7 +415,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case errors.Is(m.err, context.Canceled):
 			c.add("Compaction cancelled")
 		case m.err != nil:
-			c.add("! " + m.err.Error())
+			c.add("! " + terminal.RequestError(m.err).Error())
 		default:
 			after, _ := c.agent.ContextSize()
 			c.add(fmt.Sprintf("Context summarized · %d → ~%d tokens · /context restore to undo", m.before, after) + tokenStats(m.usage))
@@ -461,7 +461,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				suffix += " · /retry Try again · /model Change model"
 			}
 
-			c.add("! " + m.err.Error() + suffix)
+			c.add("! " + terminal.RequestError(m.err).Error() + suffix)
 		} else {
 			c.lastAnswer = m.answer
 			c.message("", m.answer)

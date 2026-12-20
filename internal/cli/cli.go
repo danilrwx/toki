@@ -282,7 +282,7 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 
 			answer, err := a.Turn(ctx, input)
 			if err != nil {
-				return err
+				return terminal.RequestError(err)
 			}
 
 			if _, err := fmt.Fprintln(out, strings.Map(terminal.Clean, answer)); err != nil {

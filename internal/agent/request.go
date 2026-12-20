@@ -76,7 +76,7 @@ func (a *Agent) complete(ctx context.Context, history []message, mode requestMod
 		}
 
 		if a.contextPolicy.exceedsStandard(max(used, estimateTokens(history))) {
-			return completion{}, diagnosticError{fmt.Errorf("extended context disabled · near %d input tokens · try /compact or /new", a.contextPolicy.StandardLimit)}
+			return completion{}, diagnosticError{RequestIssue{Kind: ExtendedDisabled, Detail: fmt.Sprintf("extended context disabled · near %d input tokens", a.contextPolicy.StandardLimit)}}
 		}
 	}
 
@@ -89,7 +89,7 @@ func (a *Agent) complete(ctx context.Context, history []message, mode requestMod
 	reply, err := a.backend.Complete(ctx, req)
 
 	reply.refresh = mode == cacheRefresh
-	if a.provider.ChatGPT {
+	if reply.limits != (Limits{}) {
 		a.mergeLimits(reply.limits)
 	}
 

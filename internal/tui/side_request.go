@@ -54,7 +54,7 @@ func (c *chat) finishHandoff(m handoffResult) {
 	}
 
 	if m.err != nil {
-		c.add("! " + m.err.Error())
+		c.add("! " + terminal.RequestError(m.err).Error())
 		return
 	}
 

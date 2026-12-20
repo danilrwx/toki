@@ -16,6 +16,7 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -159,7 +160,9 @@ func TestRetentionCompatibility(t *testing.T) {
 	a.SetCachePolicy(CachePolicy{Retention: "24h"})
 
 	_, err := a.Turn(t.Context(), "task")
-	if err == nil || !strings.Contains(err.Error(), "auto") || strings.Contains(err.Error(), "private fixture") || calls.Load() != 2 {
+
+	var issue RequestIssue
+	if !errors.As(err, &issue) || issue.Kind != RetentionRejected || strings.Contains(err.Error(), "private fixture") || calls.Load() != 2 {
 		t.Fatal("expected safe diagnostic without retry")
 	}
 }

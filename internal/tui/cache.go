@@ -241,7 +241,7 @@ func (m refreshResult) label() string {
 	case errors.Is(m.err, context.Canceled):
 		return "Cache refresh cancelled"
 	case m.err != nil:
-		return "Cache refresh failed · " + m.err.Error() + tokenStats(u)
+		return "Cache refresh failed · " + terminal.RequestError(m.err).Error() + tokenStats(u)
 	case !u.Complete || !u.CacheKnown || u.Input == 0:
 		return "Cache refresh · incomplete counters · stopped" + tokenStats(u)
 	case u.Cached == 0:

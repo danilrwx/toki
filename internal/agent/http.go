@@ -91,11 +91,11 @@ func (h *httpModel) token(ctx context.Context) (string, error) {
 
 	if !m.NoAuth && key == "" {
 		if m.ChatGPT {
-			return "", fmt.Errorf("sign in first: /login %s", m.Provider)
+			return "", RequestIssue{Kind: LoginRequired, Detail: "sign in first", Provider: m.Provider}
 		}
 
 		if m.Provider != "" {
-			return "", fmt.Errorf("missing API key: %s (or use /login %s)", m.KeyEnv, m.Provider)
+			return "", RequestIssue{Kind: LoginRequired, Detail: "missing API key: " + m.KeyEnv, Provider: m.Provider}
 		}
 
 		return "", fmt.Errorf("missing API key: %s", m.KeyEnv)
@@ -227,7 +227,10 @@ func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]
 		if res.StatusCode != http.StatusOK {
 			out, err = rejectedHTTP(res, body, m.Anthropic)
 			_ = res.Body.Close()
-			out.limits = limits
+
+			if m.ChatGPT {
+				out.limits = limits
+			}
 
 			delay, ok := retryDelay(res, attempt, time.Now())
 			if !ok || mode == cacheRefresh || out.reported() || out.permanent {
@@ -260,7 +263,10 @@ func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]
 
 		out, err = decodeHTTP(res.Body, m, mode == withTools, &limits, input.preview, sse)
 		_ = res.Body.Close()
-		out.limits = limits
+
+		if m.ChatGPT {
+			out.limits = limits
+		}
 
 		// EOF can race cancellation. Keep reported usage, but don't offer a
 		// retry for an answer the caller deliberately stopped.
@@ -323,10 +329,10 @@ func httpFailure(res *http.Response, body map[string]any, anthropic bool) (compl
 				}
 
 				if field == "prompt_cache_retention" {
-					return result, errors.New("provider HTTP 400 (prompt_cache_retention): set cache.retention to auto")
+					return result, RequestIssue{Kind: RetentionRejected, Detail: "provider HTTP 400 (prompt_cache_retention)"}
 				}
 
-				return result, fmt.Errorf("provider HTTP 400 (%s): set cache.keepalive to false", field)
+				return result, RequestIssue{Kind: KeepaliveRejected, Detail: fmt.Sprintf("provider HTTP 400 (%s)", field)}
 			}
 		}
 

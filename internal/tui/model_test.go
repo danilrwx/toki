@@ -73,7 +73,10 @@ func TestLoginPicker(t *testing.T) {
 		t.Fatal(c.View())
 	}
 
-	if _, err := c.agent.Turn(t.Context(), "task"); err == nil || !strings.Contains(err.Error(), "/login openai") {
+	_, err := c.agent.Turn(t.Context(), "task")
+	c.Update(result{err: err})
+
+	if err == nil || !strings.Contains(c.content, "/login openai") {
 		t.Fatal(err)
 	}
 }
