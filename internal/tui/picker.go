@@ -325,7 +325,7 @@ func sessionTree(list []agent.Summary, query string) []choice {
 			title += " · Draft"
 		}
 
-		rows = append(rows, choice{"/resume " + s.ID, connector + title + "  ·  #" + shortSessionID(s.ID)})
+		rows = append(rows, choice{"/resume " + s.ID, connector + title})
 
 		// Keep the nearest ancestor guides visible on deeply nested branches.
 		if utf8.RuneCountInString(indent) > 18 {

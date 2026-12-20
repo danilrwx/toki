@@ -1821,3 +1821,31 @@ func TestResumeTreeBranches(t *testing.T) {
 		t.Fatal(c.menu)
 	}
 }
+
+func TestTreeTitleAndIDFit(t *testing.T) {
+	c := testChat(t)
+	c.sessions = []agent.Summary{{ID: "session12345", Title: strings.Repeat("界", 30) + " конец"}}
+	c.resumeTree = true
+	c.setInput("/resume ")
+
+	for _, width := range []int{32, 48, 96, 120} {
+		c.Update(tea.WindowSizeMsg{Width: width, Height: 16})
+		screen := ansi.Strip(c.View())
+
+		rows := strings.Split(screen, "\n")
+		if len(rows) != 16 || !strings.Contains(rows[2], "#12345") || !strings.Contains(screen, "конец") {
+			t.Fatal(screen)
+		}
+
+		for _, row := range rows {
+			if ansi.StringWidth(row) > width {
+				t.Fatal(row)
+			}
+		}
+	}
+
+	c.statsPanel = &statsPanel{recap: "Preview"}
+	if !strings.Contains(ansi.Strip(c.View()), "#12345") {
+		t.Fatal(c.View())
+	}
+}

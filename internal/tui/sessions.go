@@ -20,6 +20,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/terminal"
@@ -170,8 +171,47 @@ func (c *chat) resumePanel() bool {
 	return c.cancel == nil && c.editIndex == 0 && c.picker == "" && len(c.images) == 0 && c.height >= 8 && c.width >= 32 && strings.HasPrefix(c.editor.Value(), "/resume ")
 }
 
-func (c *chat) resumeView() string {
+// Reserve the ID before truncating a tree label, including in split previews.
+func (c *chat) sessionLabel(item choice, width int) string {
+	text := singleLine(item.detail)
+	if !c.resumeTree {
+		return text
+	}
+
+	id := "#" + shortSessionID(strings.TrimPrefix(item.value, "/resume "))
+
+	gap := width - ansi.StringWidth(id)
+	if gap < 3 {
+		return text
+	}
+
+	text = ansi.Truncate(text, gap-2, "…")
+
+	return text + strings.Repeat(" ", gap-ansi.StringWidth(text)) + id
+}
+
+func (c *chat) treeTitlePreview(s agent.Summary) []string {
+	inner, body := panelSize(c.width, c.height-1)
+	limit := min(3, body-5) // Leave room for the filter, two choices, divider and metadata.
+
+	available := inner - 3 - 2 - ansi.StringWidth("#"+shortSessionID(s.ID))
+	if limit < 1 || ansi.StringWidth(c.menu[c.selected].detail) <= available {
+		return nil
+	}
+
+	lines := strings.Split(ansi.Wrap(singleLine(s.Title), inner, ""), "\n")
+	if len(lines) > limit {
+		lines = lines[:limit]
+		lines[limit-1] = ansi.Truncate(lines[limit-1]+"…", inner, "…")
+	}
+
+	return lines
+}
+
+func (c *chat) resumeDetails() []string {
 	detail := "Filter by title, model or ID"
+
+	var preview []string
 
 	if len(c.menu) > 0 {
 		id := strings.TrimPrefix(c.menu[c.selected].value, "/resume ")
@@ -180,6 +220,8 @@ func (c *chat) resumeView() string {
 				detail = singleLine(s.Alias) + " · #" + s.ID + " " + usageFooter(s.Total) + " " + costLabel(s.Total)
 
 				if c.resumeTree {
+					preview = c.treeTitlePreview(s)
+
 					relation := "Root session"
 					if s.Parent != "" {
 						relation = "Parent: #" + shortSessionID(s.Parent)
@@ -203,6 +245,16 @@ func (c *chat) resumeView() string {
 		detail = c.panelNotice
 	}
 
+	if c.renameID != "" {
+		detail = "New title: " + c.renameText + "▏"
+	}
+
+	return append(preview, detail)
+}
+
+func (c *chat) resumeView() string {
+	inner, _ := panelSize(c.width, c.height-1)
+
 	title, toggle := "Resume session", "Tab Tree"
 	if c.resumeTree {
 		title, toggle = "Resume session · Tree", "Tab List"
@@ -211,11 +263,10 @@ func (c *chat) resumeView() string {
 	hint := toggle + " · Enter Resume · Ctrl+R Preview · Ctrl+F Pin · Ctrl+T Rename · Esc Back"
 
 	if c.renameID != "" {
-		detail = "New title: " + c.renameText + "▏"
 		hint = "Enter Rename · Esc Cancel"
 	}
 
-	return c.choicePanel(title, strings.TrimPrefix(c.editor.Value(), "/resume "), hint, []string{detail}, func(item choice) string { return singleLine(item.detail) })
+	return c.choicePanel(title, strings.TrimPrefix(c.editor.Value(), "/resume "), hint, c.resumeDetails(), func(item choice) string { return c.sessionLabel(item, inner-3) })
 }
 
 func (c *chat) refreshListing(id string, err error) {

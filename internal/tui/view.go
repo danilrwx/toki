@@ -177,6 +177,10 @@ func (c *chat) viewScreen() string {
 
 			if c.picker != "" || strings.HasPrefix(c.mention, "@@") || strings.HasPrefix(item.value, "/resume ") {
 				label = item.detail
+				if c.picker == "" && c.resumeTree && strings.HasPrefix(item.value, "/resume ") {
+					label = c.sessionLabel(item, c.width-3)
+				}
+
 				if c.picker == "search" {
 					label = highlightMatch(label, c.editor.Value())
 				}

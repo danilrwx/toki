@@ -342,7 +342,12 @@ func (s *selection) highlight() string {
 func (c *chat) mouse(m tea.MouseMsg) tea.Cmd {
 	if (c.settingsPanel() || c.resumePanel()) && m.Button != tea.MouseButtonWheelUp && m.Button != tea.MouseButtonWheelDown {
 		if c.view.MouseWheelEnabled && m.Button == tea.MouseButtonLeft && m.Action == tea.MouseActionPress {
-			n := c.choiceCount(1)
+			details := 1
+			if c.resumePanel() {
+				details = len(c.resumeDetails())
+			}
+
+			n := c.choiceCount(details)
 			if row := m.Y - 2; row >= 0 && row < n {
 				c.selected = c.menuStart(n) + row
 			}
