@@ -320,6 +320,8 @@ func (c *chat) activityLabel() string {
 	case answering:
 		if c.stopping {
 			working = "Stopping…"
+		} else if left := time.Until(c.retryWait.Until); left > 0 {
+			working = fmt.Sprintf("HTTP %d · Retry in %ds · Attempt %d/3 · Esc Cancel", c.retryWait.Status, int(math.Ceil(left.Seconds())), c.retryWait.Attempt)
 		} else if c.action != "" {
 			phase := c.action
 			if !c.actionSince.Equal(c.started) {
@@ -410,6 +412,10 @@ func (c *chat) editorHint() string {
 		}
 
 		spacer = terminal.Dim.Render(ansi.Truncate("  "+label, c.width, "…"))
+	}
+
+	if c.toast != nil && len(c.images) == 0 && !c.pasting && c.height >= 8 {
+		return terminal.Accent.Render(ansi.Truncate(c.toast.text, c.width, "…"))
 	}
 
 	return spacer

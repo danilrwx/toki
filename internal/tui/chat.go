@@ -51,6 +51,7 @@ type entry struct {
 const inputPrompt = "┃ "
 
 type inputState struct {
+	toast                    *briefNotice
 	searchFilter, matchPos   int
 	matches                  []int
 	matchQuery               string
@@ -78,6 +79,7 @@ type inputState struct {
 	menu                     []choice
 }
 type chat struct {
+	onRetry       func(agent.RetryWait)
 	recentModels  []string
 	commandUsage  map[string]commandUse
 	lastActive    time.Time
@@ -163,6 +165,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 
 	p := tea.NewProgram(c, opts...)
 
+	c.onRetry = func(wait agent.RetryWait) { p.Send(wait) }
 	c.toolFinished = func(event agent.ToolFinished) { p.Send(event) }
 	c.emit = func(event agent.ToolEvent) { p.Send(event) }
 
@@ -453,7 +456,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.add("Cancelled" + suffix)
 		} else if m.err != nil {
 			if c.agent.CanRetry() {
-				suffix += " · /retry"
+				suffix += " · /retry Try again · /model Change model"
 			}
 
 			c.add("! " + m.err.Error() + suffix)
@@ -490,6 +493,8 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.setInput(m.text)
 			c.pos = len(c.history)
 		}
+	case agent.RetryWait:
+		c.retryWait = m
 	case agent.ToolFinished:
 		c.action = "Waiting for model"
 		c.actionSince = time.Now()
@@ -587,14 +592,27 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if c.flash == m.flash {
 			c.flash = nil
 		}
+	case *briefNotice:
+		if c.toast == m {
+			c.toast = nil
+		}
 	case clipboardCopied:
+		text := "Copied to clipboard"
 		if m.viaTerminal {
-			c.add("Sent to terminal clipboard")
+			text = "Sent to terminal clipboard"
+		}
+
+		if c.statsPanel != nil && c.statsPanel.tools != nil {
+			c.statsPanel.tools.notice = text
 		} else {
-			c.add("Copied to clipboard")
+			cmd = c.showNotice(text)
 		}
 	case pasteError:
-		c.add("! Clipboard: " + m.err.Error())
+		if c.statsPanel != nil && c.statsPanel.tools != nil {
+			c.statsPanel.tools.notice = "Clipboard unavailable"
+		} else {
+			c.add("! Clipboard: " + m.err.Error())
+		}
 	case tea.KeyMsg:
 		c.returnToChat(time.Now())
 		c.flash = nil
@@ -632,4 +650,13 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	c.layout()
 
 	return c, cmd
+}
+
+type briefNotice struct{ text string }
+
+func (c *chat) showNotice(text string) tea.Cmd {
+	notice := &briefNotice{text}
+	c.toast = notice
+
+	return tea.Tick(2*time.Second, func(time.Time) tea.Msg { return notice })
 }

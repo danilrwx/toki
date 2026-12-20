@@ -62,6 +62,7 @@ func (p *replyPreview) snapshot() string {
 }
 
 type runState struct {
+	retryWait         agent.RetryWait
 	action            string
 	actionSince       time.Time
 	stream            *replyPreview
@@ -119,10 +120,13 @@ func (c *chat) runTurn(input agent.Input) tea.Cmd {
 }
 
 func (c *chat) startAnswer(work func(context.Context, func() []agent.Input, func(string)) (string, error)) tea.Cmd {
-	a, finished := c.agent, c.toolFinished
+	a, finished, retry := c.agent, c.toolFinished, c.onRetry
 	stream := new(replyPreview)
 	cmd := c.begin(answering, func(ctx context.Context) tea.Msg {
 		start := time.Now()
+
+		a.OnRetry(retry)
+		defer a.OnRetry(nil)
 
 		a.OnToolFinished(finished)
 		defer a.OnToolFinished(nil)

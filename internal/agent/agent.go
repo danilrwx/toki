@@ -53,7 +53,16 @@ type ToolFinished struct {
 // OnToolFinished installs a per-turn observer before execution starts.
 func (a *Agent) OnToolFinished(fn func(ToolFinished)) { a.toolFinished = fn }
 
+type RetryWait struct {
+	Status, Attempt int
+	Until           time.Time
+}
+
+// OnRetry reports the bounded transport wait, not provider response text.
+func (a *Agent) OnRetry(fn func(RetryWait)) { a.onRetry = fn }
+
 type Agent struct {
+	onRetry       func(RetryWait)
 	toolFinished  func(ToolFinished)
 	retry         *retryPlan
 	contextPolicy ContextPolicy

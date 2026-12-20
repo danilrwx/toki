@@ -234,6 +234,10 @@ func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]
 				return out, err
 			}
 
+			if input.onRetry != nil {
+				input.onRetry(RetryWait{Status: res.StatusCode, Attempt: attempt + 2, Until: time.Now().Add(delay)})
+			}
+
 			select {
 			case <-req.Context().Done():
 				return out, req.Context().Err()

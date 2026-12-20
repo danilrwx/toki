@@ -224,14 +224,13 @@ func (c *chat) saveStatusline() tea.Cmd {
 		}
 
 		c.cfg.UI.Statusline = edit
-		c.add("Status line saved")
 	}
 
 	c.statuslineEdit = nil
 	c.restoreDraft()
 
 	if changed {
-		return c.refreshGit()
+		return tea.Batch(c.refreshGit(), c.showNotice("Status line saved"))
 	}
 
 	return nil

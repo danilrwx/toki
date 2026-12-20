@@ -81,7 +81,18 @@ func TestBackoff(t *testing.T) {
 					return &http.Response{StatusCode: tc.status, Header: header, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 				})
 
-				reply, err := h.Complete(ctx, modelRequest{history: []message{{Role: "user", Content: "test"}}})
+				var waits []RetryWait
+
+				reply, err := h.Complete(ctx, modelRequest{onRetry: func(w RetryWait) { waits = append(waits, w) }, history: []message{{Role: "user", Content: "test"}}})
+
+				if tc.name != "cancel" && len(waits) != tc.attempts-1 {
+					t.Fatal(waits)
+				}
+
+				if tc.name == "rate" && (waits[0].Attempt != 2 || waits[0].Status != 429 || waits[0].Until.Sub(start) != 4*time.Second) {
+					t.Fatal(waits)
+				}
+
 				if err == nil || count != tc.attempts || time.Since(start) != tc.wait || tc.name == "cancel" && !errors.Is(err, context.Canceled) || tc.name == "billed" && reply.promptTokens != 128 {
 					t.Fatal(count, time.Since(start), err)
 				}

@@ -26,6 +26,7 @@ import (
 )
 
 func (c *chat) key(k tea.KeyMsg) tea.Cmd {
+	c.toast = nil
 	c.panelNotice = ""
 	previousEscape := c.lastEscape
 	c.lastEscape = time.Time{}

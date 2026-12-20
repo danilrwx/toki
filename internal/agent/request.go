@@ -42,6 +42,7 @@ func (r completion) reported() bool {
 }
 
 type modelRequest struct {
+	onRetry                        func(RetryWait)
 	preview                        func(string)
 	model                          generation
 	history                        []message
@@ -83,7 +84,7 @@ func (a *Agent) complete(ctx context.Context, history []message, mode requestMod
 		mode = textOnly
 	}
 
-	req := modelRequest{preview: preview, model: a.model, history: a.portableHistory(history), mode: mode, tools: defs, retention: a.Retention(), cacheKey: a.session.cacheKey, promptKey: a.session.promptKey(), prefix: a.prefix}
+	req := modelRequest{onRetry: a.onRetry, preview: preview, model: a.model, history: a.portableHistory(history), mode: mode, tools: defs, retention: a.Retention(), cacheKey: a.session.cacheKey, promptKey: a.session.promptKey(), prefix: a.prefix}
 
 	reply, err := a.backend.Complete(ctx, req)
 

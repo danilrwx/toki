@@ -209,3 +209,30 @@ func TestActionProgress(t *testing.T) {
 		t.Fatal(c.activityLabel())
 	}
 }
+
+func TestRetryAndTemporaryNotices(t *testing.T) {
+	c := testChat(t)
+	c.showNotice("first")
+	first := c.toast
+	c.showNotice("second")
+	c.Update(first)
+
+	if !strings.Contains(c.View(), "second") || len(c.thread) != 0 {
+		t.Fatal(c.View())
+	}
+
+	c.Update(c.toast)
+
+	if c.toast != nil {
+		t.Fatal(c.View())
+	}
+
+	_ = c.send("work")
+	defer c.finish()
+
+	c.Update(agent.RetryWait{Status: 429, Attempt: 2, Until: time.Now().Add(time.Minute)})
+
+	if !strings.Contains(c.View(), "HTTP 429 · Retry") || !strings.Contains(c.View(), "2/3") {
+		t.Fatal(c.View())
+	}
+}
