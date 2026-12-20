@@ -215,7 +215,7 @@ type refreshResult struct {
 }
 
 func (c *chat) hasDraft() bool {
-	return c.statsPanel != nil || c.confirmModel != nil || c.editor.Value() != "" || c.picker != "" || c.editIndex != 0 || c.pasting || len(c.images) > 0 || len(c.queue) > 0 || c.steer.Len() > 0 || c.queueDraft != nil || c.queuePicker != nil
+	return c.statsPanel != nil || c.editor.Value() != "" || c.picker != "" || c.editIndex != 0 || c.pasting || len(c.images) > 0 || len(c.queue) > 0 || c.steer.Len() > 0 || c.queueDraft != nil || c.queuePicker != nil
 }
 
 func (c *chat) refreshIdle(now time.Time) tea.Cmd {

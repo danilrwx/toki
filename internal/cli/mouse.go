@@ -106,7 +106,7 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 			drag.history = &selectionHistory{content: c.content, offset: c.view.YOffset, height: height, width: c.view.Width}
 		}
 
-		if m.Button == tea.MouseButtonLeft && m.Y >= 0 && m.Y < height && c.confirmModel == nil {
+		if m.Button == tea.MouseButtonLeft && m.Y >= 0 && m.Y < height {
 			if button, ok := c.buttons[c.view.YOffset+m.Y]; ok && m.X >= 2+button.start && m.X < 2+button.end {
 				drag.button = &button
 			}
@@ -131,9 +131,6 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 		b := c.drag.button
 
 		c.drag = nil
-		if c.confirmModel != nil {
-			return nil
-		}
 
 		return c.copyClipboard(b.text, true)
 	}
@@ -161,7 +158,7 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 	drag := c.drag
 
 	c.drag = nil
-	if !drag.moved && drag.history != nil && c.confirmModel == nil && (drag.start.Button == tea.MouseButtonLeft || c.picker == "") {
+	if !drag.moved && drag.history != nil && (drag.start.Button == tea.MouseButtonLeft || c.picker == "") {
 		return c.doubleClickLine(drag, time.Now())
 	}
 
@@ -174,7 +171,7 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 	}
 
 	if quote {
-		if c.confirmModel == nil && c.picker == "" {
+		if c.picker == "" {
 			c.quoteDraft(text)
 		}
 

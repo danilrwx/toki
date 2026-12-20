@@ -52,8 +52,7 @@ func (c *chat) branch(fork bool) error {
 func (c *chat) open(a *agent.Agent) {
 	c.agent.Session().Close()
 	c.agent = a
-	c.confirmModel, c.nextModel = nil, nil
-	c.resumeQueue = false
+	c.nextModel = nil
 	c.stopLimits()
 	c.codexLimits = agent.Limits{}
 	c.cfg.configureAgent(a)

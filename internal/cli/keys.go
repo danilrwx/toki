@@ -35,10 +35,6 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 
-	if c.confirmModel != nil && !k.Paste {
-		return c.modelApproval(k.String())
-	}
-
 	if c.operation == generatingBrief || c.operation == askingAside {
 		if k.Type == tea.KeyEsc || k.Type == tea.KeyCtrlC {
 			c.stopping = true
@@ -55,10 +51,6 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	}
 
 	if k.Paste {
-		if c.confirmModel != nil {
-			return nil
-		}
-
 		c.editor.InsertString(c.foldPaste(string(k.Runes)))
 		c.pos = len(c.history)
 		c.suggest()
@@ -109,6 +101,11 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		c.view, cmd = c.view.Update(k)
 
 		return cmd
+	}
+
+	if key == "esc" && c.modelMenu() {
+		c.restoreDraft()
+		return nil
 	}
 
 	if key == "esc" && len(c.images) > 0 {

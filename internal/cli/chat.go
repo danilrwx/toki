@@ -74,10 +74,9 @@ type inputState struct {
 	menu          []choice
 }
 type chat struct {
-	statsPanel              *statsPanel
-	lastAnswer              string
-	confirmModel, nextModel *modelChoice
-	resumeQueue             bool
+	statsPanel *statsPanel
+	lastAnswer string
+	nextModel  *modelChoice
 	terminalActions
 	runState
 	lastLimits     time.Time

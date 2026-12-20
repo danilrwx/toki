@@ -438,7 +438,7 @@ func TestPresetOverrides(t *testing.T) {
 	}
 }
 
-func TestModelPickerSharesHistoryOnlyAfterApproval(t *testing.T) {
+func TestModelPickerSwitchAndShare(t *testing.T) {
 	home := t.TempDir()
 	t.Chdir(home)
 	t.Setenv("HOME", home)
@@ -446,7 +446,7 @@ func TestModelPickerSharesHistoryOnlyAfterApproval(t *testing.T) {
 	received := 0
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/second" {
+		if r.URL.Path == "/chat/completions" {
 			data, _ := io.ReadAll(r.Body)
 			if !bytes.Contains(data, []byte("first prompt")) {
 				t.Error("approved history missing")
@@ -460,9 +460,8 @@ func TestModelPickerSharesHistoryOnlyAfterApproval(t *testing.T) {
 	defer server.Close()
 
 	c := testChat(t)
-	for _, name := range []string{"first", "second"} {
-		c.cfg.Models[name] = agent.Model{Provider: name, URL: server.URL + "/" + name, ID: "same-id", NoAuth: true}
-	}
+	c.cfg.Models["first"] = agent.Model{Provider: "first", URL: server.URL + "/first", ID: "same-id", NoAuth: true}
+	c.cfg.Providers = map[string]provider{"second": {BaseURL: server.URL, Auth: "none"}}
 
 	c.setInput("/model first")
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
@@ -475,25 +474,51 @@ func TestModelPickerSharesHistoryOnlyAfterApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c.setInput("/model second")
-	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+	id := c.agent.Session().ID()
 
-	if c.confirmModel == nil || c.agent.Session().Alias != "first" || received != 0 {
-		t.Fatal("switched without approval")
+	const (
+		command = "/model second/same-id"
+		action  = "Switch & share chat → second/same-id ("
+	)
+
+	c.setInput(command)
+	c.key(tea.KeyMsg{Type: tea.KeyEnter}) // Resolve the unlisted model without sharing.
+
+	if !strings.Contains(c.View(), action) || c.agent.Session().Alias != "first" || received != 0 {
+		t.Fatal(c.View())
 	}
 
 	c.key(tea.KeyMsg{Type: tea.KeyEsc})
 
-	if c.confirmModel != nil || c.agent.Session().Alias != "first" {
-		t.Fatal("cancelled approval switched")
+	if c.modelMenu() || c.agent.Session().Alias != "first" {
+		t.Fatal("cancelled choice switched")
 	}
 
-	c.setInput("/model second")
-	c.key(tea.KeyMsg{Type: tea.KeyEnter})
-	c.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	c.setDraft(agent.Input{Text: "unsent draft", Images: []string{"image"}})
+	c.key(tea.KeyMsg{Type: tea.KeyCtrlP})
+	c.setInput(command)
 
-	if c.agent.Session().Alias != "second" || !c.agent.Session().HasTurns() || received != 0 {
-		t.Fatal(c.status())
+	c.Update(tea.WindowSizeMsg{Width: 20, Height: 20})
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if !c.modelMenu() || c.agent.Session().Alias != "first" || received != 0 {
+		t.Fatal("switched while the share action was clipped")
+	}
+
+	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+
+	if !strings.Contains(c.View(), action) {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.modelMenu() || c.agent.Session().Alias != "second/same-id" || c.agent.Session().ID() != id || !c.agent.Session().HasTurns() || received != 0 {
+		t.Fatal(c.View())
+	}
+
+	if c.editor.Value() != "unsent draft" || len(c.images) != 1 || c.images[0] != "image" {
+		t.Fatal("draft with image was not restored")
 	}
 
 	if _, err := c.agent.Turn(t.Context(), "second prompt"); err != nil {

@@ -218,15 +218,6 @@ func (c *chat) continueWork(ok bool) tea.Cmd {
 		}
 	}
 
-	if c.confirmModel != nil && ok && !c.stopping {
-		c.resumeQueue = c.steer.Len() > 0 || len(c.queue) > 0
-		return nil
-	}
-
-	if !ok {
-		c.resumeQueue = false
-	}
-
 	if c.steer.Len() == 0 && len(c.queue) == 0 {
 		return nil
 	}

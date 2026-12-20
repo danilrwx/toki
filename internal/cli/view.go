@@ -17,6 +17,7 @@ package cli
 import (
 	"fmt"
 	"math"
+	"net/url"
 	"strings"
 	"time"
 
@@ -193,7 +194,15 @@ func (c *chat) viewScreen() string {
 		for i, item := range c.menu[start : start+n] {
 			label := strings.Map(clean, item.value)
 			if c.modelMenu() {
+				alias := strings.TrimPrefix(item.value, "/model ")
 				label = strings.TrimPrefix(label, "/model ")
+
+				if m, ok := c.cfg.Models[alias]; ok && c.sharesChat(m) {
+					label = shareModelAction + label
+					if u, err := url.Parse(m.URL); err == nil && u.Host != "" {
+						label += " (" + strings.Map(clean, u.Host) + ")"
+					}
+				}
 			}
 
 			if strings.HasPrefix(label, settingsPrefix) {
@@ -375,10 +384,6 @@ func (c *chat) activityLabel() string {
 }
 
 func (c *chat) editorHint() string {
-	if c.confirmModel != nil {
-		return dim.Render(ansi.Truncate("Y share → "+c.confirmModel.alias+" · Esc cancel", c.width, "…"))
-	}
-
 	spacer := ""
 
 	if c.cancel != nil {

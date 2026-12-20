@@ -906,16 +906,23 @@ func TestSwitchProviderBeforeQueuedPrompt(t *testing.T) {
 	c.enqueue("next prompt")
 	c.key(tea.KeyMsg{Type: tea.KeyCtrlP})
 	c.setInput("/model remote")
-	c.key(tea.KeyMsg{Type: tea.KeyEnter})
 
-	if c.confirmModel == nil || c.agent.Session().Alias != "main" {
-		t.Fatal("wrong model or no consent")
+	if !strings.Contains(c.View(), "Switch & share chat → remote (elsewhere.test)") {
+		t.Fatal(c.View())
 	}
 
-	c.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
 
-	if c.confirmModel != nil || c.nextModel == nil || c.agent.Session().Alias != "main" {
-		t.Fatal("switched during active turn")
+	if c.stopping || c.modelMenu() || c.nextModel != nil {
+		t.Fatal("closing the picker affected the active turn")
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyCtrlP})
+	c.setInput("/model remote")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.modelMenu() || c.nextModel == nil || !c.nextModel.approved || c.agent.Session().Alias != "main" {
+		t.Fatal("switch not approved and deferred until the turn ends")
 	}
 
 	c.finish()
@@ -1135,14 +1142,15 @@ func TestScaleIbisEngravesOnlyEnlargedPlumage(t *testing.T) {
 func TestCtrlZSuspendPreservesDraft(t *testing.T) {
 	c := testChat(t)
 	c.setInput("unfinished draft")
-	c.confirmModel = &modelChoice{}
+	c.key(tea.KeyMsg{Type: tea.KeyCtrlP})
+	c.setInput("/model remote")
 
 	_, cmd := c.Update(tea.KeyMsg{Type: tea.KeyCtrlZ})
 	if cmd == nil {
 		t.Fatal("Ctrl+Z returned no command")
 	}
 
-	if _, ok := cmd().(tea.SuspendMsg); !ok || c.editor.Value() != "unfinished draft" || c.confirmModel == nil {
-		t.Fatal("Ctrl+Z did not suspend with the draft and dialog intact")
+	if _, ok := cmd().(tea.SuspendMsg); !ok || !c.modelMenu() || c.draft == nil || c.draft.Text != "unfinished draft" {
+		t.Fatal("Ctrl+Z did not suspend with the draft and model picker intact")
 	}
 }
