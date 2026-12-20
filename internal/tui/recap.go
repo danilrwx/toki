@@ -103,11 +103,17 @@ func recapText(r agent.Recap) string {
 }
 
 func (p statsPanel) recapView(width, height int) string {
-	rows := strings.Split(ansi.Wrap(p.recap, width, ""), "\n")
-	n := min(len(rows), height-2)
-	start := min(p.offset, len(rows)-n)
+	inner, n := panelSize(width, height)
+	return panelScreen("Recap", p.recapRows(inner, n), recapHint, width, height)
+}
 
-	return terminal.Accent.Render("Recap") + "\n" + strings.Join(rows[start:start+n], "\n") + "\n" + ansi.Truncate("↑↓ scroll · Ctrl+R/Esc back to sessions", width, "…")
+const recapHint = "↑↓ scroll · Ctrl+R/Esc back to sessions"
+
+func (p statsPanel) recapRows(width, n int) []string {
+	rows := strings.Split(ansi.Wrap(p.recap, width, ""), "\n")
+	start := min(p.offset, max(0, len(rows)-n))
+
+	return rows[start:min(start+n, len(rows))]
 }
 
 const recapAfter = 30 * time.Minute
@@ -146,30 +152,30 @@ func (c *chat) returnToChat(now time.Time) {
 }
 
 func (c *chat) splitRecap() string {
-	w := c.width/2 - 2
-	rows := make([]string, c.height)
-	rows[0] = "Sessions"
-	n := min(len(c.menu), c.height-2)
+	inner, n := panelSize(c.width, c.height)
+	left := (inner - 3) / 2
+	right := c.statsPanel.recapRows(inner-left-3, n-1)
+	rows := make([]string, n)
+	join := func(a, b string) string {
+		a = ansi.Truncate(a, left, "…")
+		return a + strings.Repeat(" ", left-ansi.StringWidth(a)) + terminal.Dim.Render(" │ ") + b
+	}
+	rows[0] = join(terminal.Accent.Render("Sessions"), terminal.Accent.Render("Recap"))
+	count := min(len(c.menu), n-1)
+	start := c.menuStart(count)
 
-	start := c.menuStart(n)
-	for i, item := range c.menu[start : start+n] {
-		prefix := "  "
-		if i+start == c.selected {
-			prefix = "❯ "
+	for i := range n - 1 {
+		var item, detail string
+		if i < count {
+			item = panelSelection(singleLine(c.menu[start+i].detail), start+i == c.selected)
 		}
 
-		rows[i+1] = prefix + singleLine(item.detail)
-	}
-
-	right := strings.Split(c.statsPanel.recapView(c.width-w-3, c.height), "\n")
-	for i, line := range rows {
-		left := ansi.Truncate(line, w, "…")
-
-		rows[i] = left + strings.Repeat(" ", w-ansi.StringWidth(left)) + " │ "
 		if i < len(right) {
-			rows[i] += right[i]
+			detail = right[i]
 		}
+
+		rows[i+1] = join(item, detail)
 	}
 
-	return strings.Join(rows, "\n")
+	return panelScreen("Resume session", rows, recapHint, c.width, c.height)
 }

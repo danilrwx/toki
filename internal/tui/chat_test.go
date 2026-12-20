@@ -1485,8 +1485,13 @@ func TestResumeRecapKeepsSelection(t *testing.T) {
 	panel := c.statsPanel
 	c.Update(recapResult{panel, recapText(agent.Recap{Prompt: "question", Answer: "reply"})})
 
-	if !strings.Contains(c.View(), "question") || !strings.Contains(c.View(), "reply") {
-		t.Fatal(c.View())
+	for _, w := range []int{80, 102} {
+		c.Update(tea.WindowSizeMsg{Width: w, Height: 16})
+
+		screen := ansi.Strip(c.View())
+		if !strings.Contains(screen, "question") || !strings.Contains(screen, "reply") || !strings.HasPrefix(screen, "╭─ Toki") || strings.Contains(screen, "Sessions") != (w >= 96) {
+			t.Fatal(screen)
+		}
 	}
 
 	c.key(tea.KeyMsg{Type: tea.KeyEsc})
