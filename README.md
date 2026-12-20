@@ -5,7 +5,10 @@ SPDX-License-Identifier: Apache-2.0
 
 <h1 align="center">Toki</h1>
 <p align="center">
-  <img src="docs/hidden-terminal.jpg" width="800" alt="Toki, a white crested ibis wearing a &gt;_ headband, spreads his wings over a rain-soaked village">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/hidden-terminal-dark.jpg">
+    <img src="docs/hidden-terminal.jpg" width="800" alt="Toki, a white crested ibis wearing a &gt;_ headband, spreads his wings over a rain-soaked village">
+  </picture>
 </p>
 <p align="center"><em>Toki, a shinobi from the Village Hidden in the Terminal.</em></p>
 
@@ -21,7 +24,10 @@ SPDX-License-Identifier: Apache-2.0
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/terminal-demo.gif" width="720" alt="Toki fixes a Python retry bug, runs the test and shows the diff">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/terminal-demo.gif">
+    <img src="docs/screenshots/terminal-demo-light.gif" width="720" alt="Toki fixes a Python retry bug, runs the test and shows the diff">
+  </picture>
 </p>
 <p align="center"><sub>Fix a retry bug, run the test, and inspect the diff.</sub></p>
 
@@ -101,7 +107,12 @@ While you’re away, Toki can make periodic requests to keep the cache warm. It 
 
 We gave Toki, Pi and Codex CLI the same 131 shell commands across 16 tasks, from a single file lookup to a migration across eight modules. A local mock picked the commands so we could measure how much context each agent sent along the way.
 
-[![Estimated total tokens and tokens excluding simulated cache reads: Toki 696,534 / 106,326; Pi 1,183,645 / 145,437; Codex CLI 2,299,353 / 266,073.](docs/benchmark.svg)](docs/benchmarks.md#results)
+<a href="docs/benchmarks.md#results">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
+    <img src="docs/benchmark.svg" width="900" alt="Estimated total tokens and tokens excluding simulated cache reads: Toki 696,534 / 106,326; Pi 1,183,645 / 145,437; Codex CLI 2,299,353 / 266,073.">
+  </picture>
+</a>
 
 Toki used **41% fewer estimated tokens than Pi** and **70% fewer than Codex CLI**. After subtracting simulated cache reads, the gaps narrowed to **27% and 60%**. Repetitive logs accounted for much of the difference with Pi.
 
