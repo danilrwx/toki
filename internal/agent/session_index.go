@@ -15,7 +15,10 @@
 package agent
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,27 +36,79 @@ type Summary struct {
 	dir                      string
 }
 
-// Prompts is lazy: Ctrl+R stops after collecting enough recent inputs.
-func (summary Summary) Prompts() []string {
+// RecentPrompts walks committed inputs newest first. The caller can stop
+// as soon as the history picker has enough distinct messages.
+func (summary Summary) RecentPrompts(yield func(string) bool) {
 	saved := Session{dir: summary.dir}
 	if saved.loadMeta() != nil {
-		return nil
+		return
 	}
 
-	var prompts []string
-
-	err := saved.scan(func(m message) bool {
-		if m.Role == "user" && !m.LocalBash {
-			prompts = append(prompts, m.Content)
+	if saved.Offset == 0 {
+		for _, m := range slices.Backward(saved.Messages) {
+			if m.Role == "user" && !m.LocalBash && !yield(m.Content) {
+				return
+			}
 		}
 
-		return true
-	})
-	if err != nil {
-		return nil
+		return
 	}
 
-	return prompts
+	f, err := os.Open(filepath.Join(saved.dir, "messages.jsonl"))
+	if err != nil {
+		return
+	}
+
+	defer func() { _ = f.Close() }()
+
+	recentPrompts(f, saved.Offset, yield)
+}
+
+// Read backwards in blocks. Retry a partial first line in the next block;
+// grow the window only if one JSON record spans the entire block.
+func recentPrompts(r io.ReaderAt, end int64, yield func(string) bool) {
+	buf := make([]byte, min(end, 32<<10))
+	for end > 0 {
+		start := max(0, end-int64(len(buf)))
+
+		block := buf[:end-start]
+		if _, err := r.ReadAt(block, start); err != nil {
+			return
+		}
+
+		for len(block) > 0 {
+			i := bytes.LastIndexByte(block, '\n')
+			if i < 0 && start > 0 {
+				break
+			}
+
+			line := bytes.TrimSpace(block[i+1:])
+			block = block[:max(i, 0)]
+
+			if len(line) == 0 {
+				continue
+			}
+
+			var m struct {
+				Role, Content string
+				LocalBash     bool `json:"local_bash"`
+			}
+			if json.Unmarshal(line, &m) != nil {
+				return
+			}
+
+			if m.Role == "user" && !m.LocalBash && !yield(m.Content) {
+				return
+			}
+		}
+
+		next := start + int64(len(block))
+		if next == end {
+			buf = make([]byte, min(end, 2*int64(len(buf))))
+		}
+
+		end = next
+	}
 }
 
 func (s *Session) List() ([]Summary, error) {

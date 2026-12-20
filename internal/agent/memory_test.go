@@ -127,3 +127,20 @@ func BenchmarkArchivedProjection(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkRecentPrompts(b *testing.B) {
+	record := `{"role":"user","content":"question"}` + "\n" + `{"role":"assistant","content":"` + strings.Repeat("a", 1024) + `"}` + "\n"
+	r := strings.NewReader(strings.Repeat(record, 10000))
+
+	b.ReportAllocs()
+
+	for b.Loop() {
+		n := 0
+
+		recentPrompts(r, r.Size(), func(string) bool { n++; return n < 200 })
+
+		if n != 200 {
+			b.Fatal(n)
+		}
+	}
+}

@@ -17,6 +17,7 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -105,7 +106,7 @@ func TestBranchHistoryAndUsage(t *testing.T) {
 	}
 
 	list, err := restored.List()
-	if err != nil || len(list) != 2 || list[0].Title != "before" || list[0].Prompts()[0] != "before" {
+	if err != nil || len(list) != 2 || list[0].Title != "before" || slices.Collect(list[0].RecentPrompts)[0] != "before" {
 		t.Fatal(list, err)
 	}
 }

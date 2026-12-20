@@ -303,7 +303,11 @@ func (c *chat) loadHistory() {
 	var previous []agent.Input
 
 	for _, s := range sessions {
-		for _, q := range slices.Backward(s.Prompts()) {
+		if s.Current {
+			continue
+		}
+
+		for q := range s.RecentPrompts {
 			if !seen[q] && len(q) <= 65536 {
 				seen[q] = true
 				previous = append(previous, agent.Input{Text: q})

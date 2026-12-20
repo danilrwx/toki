@@ -57,14 +57,14 @@ func TestSessionIndex(t *testing.T) {
 	write("messages.jsonl", journal+`{"role":"user","content":"uncommitted"}`)
 	write("session.json", fmt.Sprintf(`{"alias":"test","journal_bytes":%d}`, len(journal)))
 
-	if prompts := check("first line").Prompts(); !slices.Equal(prompts, []string{"first  line", "next"}) {
+	if prompts := slices.Collect(check("first line").RecentPrompts); !slices.Equal(prompts, []string{"next", "first  line"}) {
 		t.Fatal(prompts)
 	}
 
 	write("session.json", fmt.Sprintf(`{"alias":"test","journal_bytes":%d,"title":"first line"}`, len(journal)))
 	write("messages.jsonl", "truncated")
 
-	if check("first line").Prompts() != nil {
+	if slices.Collect(check("first line").RecentPrompts) != nil {
 		t.Fatal("accepted broken journal")
 	}
 
@@ -327,5 +327,22 @@ func TestRestoreBothActivityFiles(t *testing.T) {
 
 	if id, err := latestID(a.root); err != nil || id != a.ID() {
 		t.Fatal("duplicate order", id, err)
+	}
+}
+
+func TestRecentPromptsAcrossBlocks(t *testing.T) {
+	first := `{"role":"user","content":"first"}` + "\n"
+
+	last := `{"role":"user","content":"last"}` + "\n"
+	for _, size := range []int{1, 32768, 100000} {
+		journal := first + `{"role":"user","local_bash":true,"content":"local"}` + "\n" + `{"role":"tool","content":"` + strings.Repeat("w", size) + `"}` + "\n" + last
+
+		var got []string
+
+		recentPrompts(strings.NewReader(journal+last), int64(len(journal)), func(text string) bool { got = append(got, text); return true })
+
+		if !slices.Equal(got, []string{"last", "first"}) {
+			t.Fatal(size, got)
+		}
 	}
 }
