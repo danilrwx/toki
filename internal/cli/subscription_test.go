@@ -171,13 +171,21 @@ func TestStatusCommandAndAlias(t *testing.T) {
 			c.Update(tea.WindowSizeMsg{Width: width, Height: 36})
 
 			screen := ansi.Strip(c.View())
-			for _, want := range []string{"Last turn", "Session", "563,000", "562,537", "463", "563,146", "609", "~$0.018000"} {
+			if lipgloss.Width(screen) > width || lipgloss.Height(screen) != 36 {
+				t.Fatal(screen)
+			}
+
+			c.statsPanel.offset = 12
+			screen += "\n" + ansi.Strip(c.View())
+			c.statsPanel.offset = 0
+
+			for _, want := range []string{"Last turn", "Session", "563K", "562.5K", "463", "563.1K", "609", "~$0.018000"} {
 				if !strings.Contains(screen, want) {
 					t.Fatalf("width %d missing %q:\n%s", width, want, screen)
 				}
 			}
 
-			if lipgloss.Width(screen) > width || lipgloss.Height(screen) != 36 {
+			if lipgloss.Width(screen) > width || lipgloss.Height(screen) != 72 {
 				t.Fatal(screen)
 			}
 		}
@@ -188,7 +196,7 @@ func TestStatusSubscriptionCard(t *testing.T) {
 	now := time.Now()
 	s := statusCard{model: "fixture", at: now, used: 512, window: 1024, source: "ChatGPT", limits: agent.Limits{Weekly: agent.Quota{Remaining: 92, Seen: now, Reset: now.Add(time.Hour)}}}
 
-	text := ansi.Strip(s.render(74))
+	text := ansi.Strip(s.render(74, "Last turn", s.turn))
 	if !strings.Contains(text, "50.0% used") || !strings.Contains(text, "92% left · resets") || strings.Contains(text, "5h") || !strings.Contains(text, "No requests yet") {
 		t.Fatal(text)
 	}
@@ -223,5 +231,108 @@ func TestStatusTabs(t *testing.T) {
 
 	if c.statsPanel != nil || len(c.thread) != 0 {
 		t.Fatal("status leaked into chat")
+	}
+}
+
+func TestStatusKeepsFullModelIDs(t *testing.T) {
+	name := "flant/team/claude-sonnet-4-5-20250929"
+	u := agent.Usage{Requests: 1, Input: 14529663, Output: 12710, Cached: 14147111, Complete: true, CacheKnown: true}
+
+	a := agent.Activity{Total: u, Models: map[string]agent.Usage{name: u}}
+	for _, width := range []int{40, 60, 72, 98} {
+		rows := modelTable(a, width)
+
+		text := strings.Join(rows, "\n")
+		for _, want := range []string{name, "14.5M", "395.3K", "12.7K"} {
+			if !strings.Contains(text, want) {
+				t.Fatal(text)
+			}
+		}
+
+		for _, row := range rows {
+			if ansi.StringWidth(row) > width {
+				t.Fatal(width, row)
+			}
+		}
+
+		if width >= 60 && strings.Index(rows[0], "Total")+len("Total") != strings.Index(rows[len(rows)-1], "14.5M")+len("14.5M") {
+			t.Fatal(text)
+		}
+
+		card := statusCard{model: name, effort: "medium"}
+		if !strings.Contains(ansi.Strip(card.render(width, "Last turn", card.turn)), name) {
+			t.Fatal(card.render(width, "Last turn", card.turn))
+		}
+	}
+}
+
+func TestStatusTabsBackwards(t *testing.T) {
+	for _, pair := range [][2]tea.KeyType{{tea.KeyLeft, tea.KeyRight}, {tea.KeyShiftTab, tea.KeyTab}} {
+		c := testChat(t)
+		c.showStatus()
+
+		initial := ansi.Strip(c.statsPanel.tabs(76))
+		for _, label := range []string{"All time", "30 days", "7 days", "Today", "Session"} {
+			c.Update(tea.KeyMsg{Type: pair[0]})
+
+			tabs := ansi.Strip(c.statsPanel.tabs(76))
+			if !strings.Contains(tabs, "[ "+label+" ]") || strings.Index(initial, label) != strings.Index(tabs, label) {
+				t.Fatal(label, tabs)
+			}
+
+			c.Update(tea.KeyMsg{Type: pair[1]})
+			c.Update(tea.KeyMsg{Type: pair[0]})
+
+			if tabs != ansi.Strip(c.statsPanel.tabs(76)) {
+				t.Fatal("navigation is not reversible")
+			}
+		}
+	}
+}
+
+func TestStatusSharedFrameAndTokenUnits(t *testing.T) {
+	c := testChat(t)
+	c.agent.Session().Total = agent.Usage{Input: 18803170, Cached: 18411011, Output: 1430, Requests: 42, Complete: true, CacheKnown: true}
+	c.showStatus()
+
+	for _, width := range []int{80, 132} {
+		c.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+
+		var top, bottom string
+
+		for period := -1; period < len(periods); period++ {
+			c.statsPanel.period = period
+			screen := ansi.Strip(c.View())
+
+			rows := strings.Split(screen, "\n")
+			if period < 0 {
+				top, bottom = rows[1], rows[18]
+			}
+
+			if rows[1] != top || rows[18] != bottom || !strings.Contains(screen, "392.2K") || !strings.Contains(screen, "18.4M") || lipgloss.Width(screen) > width {
+				t.Fatal(screen)
+			}
+		}
+	}
+}
+
+func TestStatusAboveDraft(t *testing.T) {
+	c := testChat(t)
+	c.Update(tea.WindowSizeMsg{Width: 120, Height: 38})
+	c.message("", strings.Repeat("older\n", 60)+"recent reply")
+	c.setInput("my draft")
+	c.layout()
+	before := ansi.Strip(c.View())
+	c.showStatus()
+
+	rows := strings.Split(ansi.Strip(c.View()), "\n")
+	if len(rows) != 38 || !strings.Contains(rows[36], "my draft") || !strings.Contains(rows[35], "Esc back") || !strings.Contains(strings.Join(rows[:16], "\n"), "recent reply") {
+		t.Fatal(strings.Join(rows, "\n"))
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if ansi.Strip(c.View()) != before {
+		t.Fatal("status moved the transcript")
 	}
 }

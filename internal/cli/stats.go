@@ -66,7 +66,6 @@ func (c *chat) openStatus(arg string) tea.Cmd {
 	c.statsPanel = &statsPanel{card: card, now: card.at, period: i, all: true}
 	if i >= 0 {
 		c.loadActivity()
-		return nil
 	}
 
 	return c.statusLimits()
@@ -104,9 +103,15 @@ func (c *chat) statsKey(key tea.KeyMsg) tea.Cmd {
 		c.statsPanel = nil
 		return nil
 	case "left", "shift+tab":
-		p.period = (p.period+len(periods))%(len(periods)+1) - 1
+		p.period--
+		if p.period < -1 {
+			p.period = len(periods) - 1
+		}
 	case "right", "tab":
-		p.period = (p.period+2)%(len(periods)+1) - 1
+		p.period++
+		if p.period == len(periods) {
+			p.period = -1
+		}
 	case "s":
 		p.period = -1
 	case "d":
@@ -134,10 +139,6 @@ func (c *chat) statsKey(key tea.KeyMsg) tea.Cmd {
 	}
 
 	p.offset = 0
-	if p.period < 0 && p.card.source == "" {
-		return c.statusLimits()
-	}
-
 	if p.period >= 0 && !p.loaded {
 		c.loadActivity()
 	}
@@ -145,9 +146,7 @@ func (c *chat) statsKey(key tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
-func (p statsPanel) lines(width int) []string {
-	a := p.log.Summary(p.now, periods[p.period].days, p.all)
-
+func (p statsPanel) lines(width int, a agent.Activity) []string {
 	scope := "This project"
 	if p.all {
 		scope = "All projects"
@@ -194,55 +193,102 @@ func (p statsPanel) lines(width int) []string {
 		return append(lines, "", "No requests recorded for this period.")
 	}
 
-	lines = append(lines, "", fmt.Sprintf("Requests   %s · %d keepalives", statusNumber(a.Total.Requests), a.Refreshes))
-	if a.Total.CacheKnown && a.Total.Input > 0 && a.Total.Complete {
-		lines = append(lines, fmt.Sprintf("Cache      %.1f%% of input reused", 100*float64(a.Total.Cached)/float64(a.Total.Input)))
-	}
-
-	cols := width - 46
-
-	lines = append(lines, "")
-	if cols >= 14 {
-		lines = append(lines, fmt.Sprintf("%-*s %15s %16s %12s", cols, "Tokens", "Total", "Without reads", "Output"))
-	}
-
-	row := func(label string, u agent.Usage) string {
-		if cols < 14 {
-			return fmt.Sprintf("%s\n  %s total · %s without reads · %s out", label, usageCell(u, "Total"), usageCell(u, "Without reads"), usageCell(u, "Output"))
+	if p.card == nil {
+		lines = append(lines, "", fmt.Sprintf("Requests   %s · %d keepalives", statusNumber(a.Total.Requests), a.Refreshes))
+		if a.Total.CacheKnown && a.Total.Input > 0 && a.Total.Complete {
+			lines = append(lines, fmt.Sprintf("Cache      %.1f%% of input reused", 100*float64(a.Total.Cached)/float64(a.Total.Input)))
 		}
 
-		return fmt.Sprintf("%-*s %15s %16s %12s", cols, ansi.Truncate(label, cols, "…"), usageCell(u, "Total"), usageCell(u, "Without reads"), usageCell(u, "Output"))
-	}
+		lines = append(lines, fmt.Sprintf("Input      %s uncached · %s cached", usageCell(a.Total, "  Uncached"), usageCell(a.Total, "  Cache read")))
+		if a.Total.CacheWrite > 0 {
+			lines = append(lines, "Writes     "+usageCell(a.Total, "  Cache write"))
+		}
 
-	lines = append(lines, row("All models", a.Total), fmt.Sprintf("Input      %s uncached · %s cached", usageCell(a.Total, "  Uncached"), usageCell(a.Total, "  Cache read")))
-	if a.Total.CacheWrite > 0 {
-		lines = append(lines, "Cache writes · "+usageCell(a.Total, "  Cache write"))
-	}
-
-	if a.Total.CostKnown {
-		lines = append(lines, "Est. API equivalent · "+usageCell(a.Total, "Est. cost"))
-	}
-
-	if len(a.Models) > 0 {
-		lines = append(lines, "", "By model · dated requests")
-		names := slices.Sorted(maps.Keys(a.Models))
-		slices.SortStableFunc(names, func(x, y string) int { return cmp.Compare(a.Models[y].Requests, a.Models[x].Requests) })
-
-		for _, name := range names {
-			lines = append(lines, row(strings.Join(strings.Fields(strings.Map(clean, name)), " "), a.Models[name]))
+		if a.Total.CostKnown {
+			lines = append(lines, "Estimate   "+usageCell(a.Total, "Est. cost")+" · API equivalent")
 		}
 	}
+
+	return append(append(lines, ""), modelTable(a, width)...)
+}
+
+// Size numeric columns from the actual counts. A model ID must never lose
+// its suffix: snapshots and gateway variants often differ only at the end.
+func modelTable(a agent.Activity, width int) []string {
+	names := slices.Sorted(maps.Keys(a.Models))
+	slices.SortStableFunc(names, func(x, y string) int { return cmp.Compare(a.Models[y].Requests, a.Models[x].Requests) })
+
+	keys := []string{"Total", "Without reads", "Output"}
+	sizes := make([]int, len(keys))
+	space := width
+
+	for i, k := range keys {
+		sizes[i] = max(len(k), len(usageCell(a.Total, k)))
+		for _, u := range a.Models {
+			sizes[i] = max(sizes[i], len(usageCell(u, k)))
+		}
+
+		space -= sizes[i] + 2
+	}
+
+	var lines []string
+
+	row := func(label string, u agent.Usage, header bool) {
+		if space < 10 {
+			if header {
+				return
+			}
+
+			lines = append(lines, label)
+
+			for _, k := range keys {
+				v := usageCell(u, k)
+				lines = append(lines, "  "+k+strings.Repeat(" ", max(1, width-2-len(k)-len(v)))+v)
+			}
+
+			return
+		}
+
+		if ansi.StringWidth(label) > space {
+			lines = append(lines, label)
+			label = ""
+		}
+
+		line := label + strings.Repeat(" ", space-ansi.StringWidth(label))
+
+		for i, k := range keys {
+			value := k
+			if !header {
+				value = usageCell(u, k)
+			}
+
+			line += fmt.Sprintf("  %*s", sizes[i], value)
+		}
+
+		lines = append(lines, line)
+	}
+	row("Model", agent.Usage{}, true)
+
+	for _, name := range names {
+		row(strings.Join(strings.Fields(strings.Map(clean, name)), " "), a.Models[name], false)
+	}
+
+	if len(names) > 0 {
+		lines = append(lines, strings.Repeat("─", width))
+	}
+
+	row("All models", a.Total, false)
 
 	return lines
 }
 
 func (p statsPanel) tabs(width int) string {
 	tabs := []string{"Session", "Today", "7 days", "30 days", "All time"}
-	if width < 49 {
+	if width < 57 {
 		tabs = []string{"Chat", "1d", "7d", "30d", "All"}
 	}
 
-	if width < 29 {
+	if width < 38 {
 		return accent.Render("‹ " + tabs[p.period+1] + " ›")
 	}
 
@@ -250,64 +296,80 @@ func (p statsPanel) tabs(width int) string {
 		if i == p.period+1 {
 			tabs[i] = marker.Render("[ " + label + " ]")
 		} else {
-			tabs[i] = dim.Render(label)
+			tabs[i] = dim.Render("  " + label + "  ")
 		}
 	}
 
-	return strings.Join(tabs, "  ")
+	return strings.Join(tabs, " ")
 }
 
 func (p statsPanel) view(width, height int) string {
-	w := min(76, width-2)
+	w := min(82, width-2)
 	margin := strings.Repeat(" ", (width-w)/2)
 	hint := "← → tabs · ↑↓ scroll · Esc back"
+	column, comparison := "Last turn", p.card.turn
 
-	var rows []string
+	var activity agent.Activity
 
-	switch {
-	case p.period < 0:
-		rows = strings.Split(p.card.render(w), "\n")
-	case p.loadErr:
-		rows = []string{"Cannot read session counters"}
-	default:
+	if p.period >= 0 {
 		hint = "← → tabs · P project · ↑↓ scroll · Esc back"
+		activity = p.log.Summary(p.now, periods[p.period].days, p.all)
 
+		column = periods[p.period].label
+		if p.all {
+			column += " · All projects"
+		} else {
+			column += " · This project"
+		}
+
+		if w < 68 {
+			column = periods[p.period].label
+		}
+
+		comparison = activity.Total
+	}
+
+	rows := strings.Split(p.card.render(w, column, comparison), "\n")
+	framed := w >= 48 && height >= 7
+	available := height - 2
+
+	var title, bottom string
+	if framed {
+		title, bottom, rows = rows[0], rows[len(rows)-1], rows[1:len(rows)-1]
+		available -= 2
+	}
+
+	if p.period >= 0 {
 		inner := w
-		if w >= 48 {
+		if framed {
 			inner -= 4
 		}
 
-		for i, line := range p.lines(inner) {
-			if i == 0 && w >= 48 {
-				rows = append(rows, dim.Render("╭─ ")+accent.Render(line)+dim.Render(" "+strings.Repeat("─", inner-ansi.StringWidth(line)-1)+"╮"))
-				continue
-			}
+		lines := p.lines(inner, activity)
+		if p.loadErr {
+			lines = []string{"Cannot read session counters"}
+		}
 
-			if i == 1 && w >= 48 {
-				continue
-			}
-
+		for i, line := range lines {
 			if i == 0 || strings.HasPrefix(line, "All models") {
 				line = accent.Render(line)
-			} else if i == 1 || strings.ContainsAny(line, "▁▂▃▄▅▆▇█") {
+			} else if strings.HasPrefix(line, "Model ") || strings.HasPrefix(line, "─") {
+				line = dim.Render(line)
+			} else if strings.ContainsAny(line, "▁▂▃▄▅▆▇█") {
 				line = marker.Render(line)
 			}
 
 			for _, part := range strings.Split(ansi.Hardwrap(line, inner, true), "\n") {
-				if w >= 48 {
+				if framed {
 					part = dim.Render("│ ") + part + strings.Repeat(" ", max(0, inner-ansi.StringWidth(part))) + dim.Render(" │")
 				}
 
 				rows = append(rows, part)
 			}
 		}
-
-		if w >= 48 {
-			rows = append(rows, dim.Render("╰"+strings.Repeat("─", w-2)+"╯"))
-		}
 	}
 
-	n := min(height-3, len(rows))
+	n := min(available, len(rows))
 
 	offset := min(p.offset, len(rows)-n)
 	if offset+n < len(rows) {
@@ -316,9 +378,21 @@ func (p statsPanel) view(width, height int) string {
 
 	tabs := p.tabs(w)
 
-	screen := []string{margin + strings.Repeat(" ", max(0, (w-ansi.StringWidth(tabs))/2)) + tabs, ""}
+	screen := []string{margin + strings.Repeat(" ", max(0, (w-ansi.StringWidth(tabs))/2)) + tabs}
+	if framed {
+		screen = append(screen, margin+title)
+	}
+
 	for _, row := range rows[offset : offset+n] {
 		screen = append(screen, margin+row)
+	}
+
+	if framed {
+		for i := n; i < available; i++ {
+			screen = append(screen, margin+dim.Render("│"+strings.Repeat(" ", w-2)+"│"))
+		}
+
+		screen = append(screen, margin+bottom)
 	}
 
 	for len(screen) < height-1 {
@@ -353,7 +427,7 @@ func (paths appPaths) periodUsage(out io.Writer, period string, all, asJSON bool
 		return json.NewEncoder(out).Encode(log.Summary(panel.now, periods[i].days, all))
 	}
 
-	_, err = fmt.Fprintln(out, strings.Join(panel.lines(76), "\n"))
+	_, err = fmt.Fprintln(out, strings.Join(panel.lines(76, log.Summary(panel.now, periods[i].days, all)), "\n"))
 
 	return err
 }
