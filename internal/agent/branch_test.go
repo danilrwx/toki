@@ -67,6 +67,10 @@ func TestBranchHistoryAndUsage(t *testing.T) {
 	}
 	defer next.Close()
 
+	if next.promptKey() != s.promptKey() || next.cacheKey == s.cacheKey {
+		t.Fatal("fork must share only prompt affinity")
+	}
+
 	if next.Total.Requests != 0 || next.PromptTokens != 100 || b.model.Reasoning != "high" {
 		t.Fatal("bad branch")
 	}
@@ -91,6 +95,10 @@ func TestBranchHistoryAndUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restored.Close()
+
+	if restored.promptKey() != s.promptKey() {
+		t.Fatal("lost saved affinity")
+	}
 
 	if restored.Parent != filepath.Base(s.dir) || restored.dir != next.dir || restored.Effort == nil || *restored.Effort != "high" {
 		t.Fatal("latest not fork")

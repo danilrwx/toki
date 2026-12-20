@@ -51,6 +51,7 @@ type Session struct {
 	cacheKey            string
 	Refreshes           Usage       `json:"cache_refresh,omitzero"`
 	LastHit             time.Time   `json:"last_hit,omitzero"`
+	AffinityRoot        string      `json:"affinity_root,omitempty"`
 	Parent              string      `json:"parent,omitempty"`
 	Cache               CacheSample `json:"last_cache,omitzero"`
 	Total               Usage       `json:"usage"`
@@ -291,4 +292,25 @@ func (s *Session) Start(model Model, alias string, emit Emit, instructions strin
 	}
 
 	return a, nil
+}
+
+// Only the Responses prompt key follows the branch. Transport session headers
+// stay private to each chat, even when two branches run concurrently.
+func (s *Session) promptKey() string {
+	if !validID(s.AffinityRoot) {
+		return s.cacheKey
+	}
+
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(s.Endpoint+"/"+s.AffinityRoot)))
+}
+
+func (s *Session) inheritAffinity(parent *Session) {
+	if s.Endpoint != parent.Endpoint || s.Binding != parent.Binding {
+		return
+	}
+
+	s.AffinityRoot = parent.AffinityRoot
+	if !validID(s.AffinityRoot) {
+		s.AffinityRoot = parent.ID()
+	}
 }
