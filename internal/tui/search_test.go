@@ -89,6 +89,15 @@ func TestSearchSourcesAndRepeat(t *testing.T) {
 	press(tea.KeyEnter)
 	press(tea.KeyTab)
 
+	for _, width := range []int{40, 80} {
+		c.Update(tea.WindowSizeMsg{Width: width, Height: 16})
+
+		screen := c.View()
+		if strings.Contains(screen, "Search · You") != (width >= 48) || strings.Count(screen, "\n") != 15 || !strings.Contains(screen, "other") {
+			t.Fatal(screen)
+		}
+	}
+
 	if len(c.menu) != 2 || !strings.Contains(c.menu[0].detail, "You · needle two") {
 		t.Fatal(c.View())
 	}

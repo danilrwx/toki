@@ -259,7 +259,7 @@ func (c *chat) clearScreen() tea.Cmd {
 }
 
 func (c *chat) inputAreaRows() int {
-	return c.editor.Height() + c.hintRows() + c.statusRows() + c.activityRows() + c.visible() + c.queueHeight()
+	return c.editor.Height() + c.hintRows() + c.statusRows() + c.activityRows() + c.visible() + c.queueHeight() + c.searchBorders()
 }
 
 func (c *chat) layout() {

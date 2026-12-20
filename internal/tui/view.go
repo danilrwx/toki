@@ -153,6 +153,11 @@ func (c *chat) viewScreen() string {
 		rows = make([]string, top)
 	}
 
+	searchFrame := c.searchBorders() > 0
+	if searchFrame {
+		rows = append(rows, panelTop("Search · "+searchKinds[c.searchFilter], c.width))
+	}
+
 	if n := c.visible(); n > 0 {
 		start := c.menuStart(n)
 		for i, item := range c.menu[start : start+n] {
@@ -184,8 +189,16 @@ func (c *chat) viewScreen() string {
 				name = terminal.Marker.Render(" ❯ ") + terminal.Accent.Render(label)
 			}
 
-			rows = append(rows, ansi.Truncate(name+terminal.Dim.Render("  "+item.detail), c.width, "…"))
+			if searchFrame {
+				rows = append(rows, panelRow(name, c.width))
+			} else {
+				rows = append(rows, ansi.Truncate(name+terminal.Dim.Render("  "+item.detail), c.width, "…"))
+			}
 		}
+	}
+
+	if searchFrame {
+		rows = append(rows, panelBottom(c.width))
 	}
 
 	if c.queuePicker != nil {
