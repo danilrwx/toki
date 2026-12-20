@@ -71,6 +71,10 @@ func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(str
 	scan := bufio.NewScanner(raw)
 	scan.Buffer(nil, 8<<20+1)
 
+	// Some gateways omit finalized text from the tool-only completion. Keep
+	// only done events as a display fallback, never deltas or streamed calls.
+	var parts, items strings.Builder
+
 	for scan.Scan() {
 		data, ok := bytes.CutPrefix(scan.Bytes(), []byte("data:"))
 		if !ok {
@@ -80,6 +84,8 @@ func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(str
 		var event struct {
 			Type     string
 			Delta    json.RawMessage
+			Text     string
+			Item     json.RawMessage
 			Response json.RawMessage
 		}
 		if json.Unmarshal(data, &event) != nil {
@@ -92,10 +98,29 @@ func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(str
 			if preview != nil && json.Unmarshal(event.Delta, &text) == nil && text != "" {
 				preview(text)
 			}
+		case "response.output_text.done":
+			parts.WriteString(event.Text)
+		case "response.output_item.done":
+			var item responseItem
+			if json.Unmarshal(event.Item, &item) == nil && item.Type == "message" && item.Role == "assistant" && (item.Status == "" || item.Status == "completed") {
+				for _, part := range item.Content {
+					if part.Type == "output_text" {
+						items.WriteString(part.Text)
+					}
+				}
+			}
 		case "codex.rate_limits":
 			a.limitEvent(data)
 		case "response.completed":
-			return completed(event.Response, allowBash)
+			reply, err := completed(event.Response, allowBash)
+			if err == nil && len(reply.Calls) > 0 && reply.Content == "" {
+				reply.Content = items.String()
+				if reply.Content == "" {
+					reply.Content = parts.String()
+				}
+			}
+
+			return reply, err
 		case "error", "response.failed", "response.incomplete":
 			return streamFailure(event.Type, data, event.Response)
 		}
@@ -106,6 +131,12 @@ func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(str
 	}
 
 	return completion{}, errors.New("incomplete Responses stream")
+}
+
+type responseItem struct {
+	Type, Status, Name, Arguments, Role string
+	CallID                              string `json:"call_id"`
+	Content                             []struct{ Type, Text, Refusal string }
 }
 
 func completed(data []byte, allowBash bool) (completion, error) {
@@ -135,11 +166,7 @@ func completed(data []byte, allowBash bool) (completion, error) {
 	var text strings.Builder
 
 	for _, raw := range r.Output {
-		var item struct {
-			Type, Status, Name, Arguments, Role string
-			CallID                              string `json:"call_id"`
-			Content                             []struct{ Type, Text, Refusal string }
-		}
+		var item responseItem
 		if json.Unmarshal(raw, &item) != nil || item.Status != "" && item.Status != "completed" {
 			return result, errors.New("invalid Responses item")
 		}
