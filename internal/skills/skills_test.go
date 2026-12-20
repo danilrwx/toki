@@ -236,6 +236,18 @@ func TestPluginLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := (Installer{}).InstallPlugin(t.Context(), plugins, repo, "shared", false, mcp.StagePlugin); err == nil || !strings.Contains(err.Error(), "already installed; run tk plugins update shared") {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(plugins, "occupied"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := (Installer{}).InstallPlugin(t.Context(), plugins, repo, "occupied", false, mcp.StagePlugin); err == nil || strings.Contains(err.Error(), "already installed") {
+		t.Fatal(err)
+	}
+
 	if _, err := (Installer{}).InstallPlugin(t.Context(), plugins, repo, "duplicate", false, mcp.StagePlugin); err == nil {
 		t.Fatal("accepted duplicate MCP server")
 	}
