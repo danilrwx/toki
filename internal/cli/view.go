@@ -360,16 +360,16 @@ func usageFooter(u agent.Usage) string {
 }
 
 func (c *chat) activityLabel() string {
-	working := "• Working (" + time.Since(c.started).Truncate(time.Second).String() + ")" + tokenStats(c.live.Request)
+	working := "Working (" + time.Since(c.started).Truncate(time.Second).String() + ")" + tokenStats(c.live.Request)
 
 	switch c.operation {
 	case refreshingCache:
-		working = "• Cache refresh · Esc cancel"
+		working = "Cache refresh · Esc cancel"
 	case generatingBrief:
-		working = "• Handoff · Esc cancel"
+		working = "Handoff · Esc cancel"
 	}
 
-	return dim.Render(ansi.Truncate(working, c.width, "…"))
+	return marker.Render("•") + " " + ansi.Truncate(working, c.width-2, "…")
 }
 
 func (c *chat) editorHint() string {

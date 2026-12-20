@@ -86,7 +86,18 @@ func layoutReply(raw string, width int) (string, []replyButton) {
 
 			button("[ Copy ]", string(n.Lines().Value(d.source)), lead)
 
-			rows = append(rows, strings.Split(ansi.Hardwrap(value, width, true), "\n")...)
+			codeWidth := width
+			gutter := ""
+
+			if width >= 12 {
+				codeWidth -= 2
+				gutter = "  "
+			}
+
+			for _, line := range strings.Split(ansi.Hardwrap(value, codeWidth, true), "\n") {
+				rows = append(rows, gutter+line)
+			}
+
 			rows = append(rows, dim.Render(strings.Repeat("─", width)))
 		default:
 			rows = append(rows, strings.Split(ansi.Hardwrap(value, width, true), "\n")...)

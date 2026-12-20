@@ -35,6 +35,9 @@ var (
 	cream      = color.RGBA{243, 221, 186, 255}
 	gold       = color.RGBA{224, 177, 133, 255}
 	green      = color.RGBA{156, 194, 140, 255}
+	red        = color.RGBA{240, 150, 151, 255}
+	violet     = color.RGBA{198, 168, 231, 255}
+	mint       = color.RGBA{148, 209, 179, 255}
 	muted      = color.RGBA{167, 157, 134, 255}
 )
 
@@ -75,16 +78,10 @@ type frame struct {
 func render(t *testing.T, pane frame) []byte {
 	t.Helper()
 
-	const cellW, cellH, padding = 18, 36, 24
+	const cellW, cellH, padding = 14, 26, 16
 
-	normal, strong := face(t, "", 30), face(t, "-Bold", 30)
-	raw := pane.raw
-	raw = elapsed.ReplaceAllString(raw, "1s (↑")
-	raw = age.ReplaceAllString(raw, "3s ago")
-	raw = next.ReplaceAllString(raw, "next in 3m57s")
-	raw = working.ReplaceAllString(raw, "Working (1s)")
-
-	lines := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")
+	normal, strong := face(t, "", 22), face(t, "-Bold", 22)
+	lines := strings.Split(strings.TrimSuffix(normalizeTimes(pane.raw), "\n"), "\n")
 	if len(lines) < 2 {
 		t.Fatal("empty capture")
 	}
@@ -95,7 +92,7 @@ func render(t *testing.T, pane frame) []byte {
 	}
 	fill(img.Bounds(), background)
 
-	active, fg, dim, inverse := normal, cream, false, false
+	active, fg, dim := normal, cream, false
 
 	for row, line := range lines {
 		x, y := padding, padding+row*cellH
@@ -108,13 +105,7 @@ func render(t *testing.T, pane frame) []byte {
 					ink = muted
 				}
 
-				if inverse {
-					fill(image.Rect(x, y, x+cellW, y+cellH), gold)
-
-					ink = background
-				}
-
-				d := font.Drawer{Dst: img, Src: image.NewUniform(ink), Face: active, Dot: fixed.P(x, y+28)}
+				d := font.Drawer{Dst: img, Src: image.NewUniform(ink), Face: active, Dot: fixed.P(x, y+20)}
 				d.DrawString(string(ch))
 
 				x += cellW
@@ -134,17 +125,25 @@ func render(t *testing.T, pane frame) []byte {
 			for _, code := range strings.Split(codes, ";") {
 				switch code {
 				case "0":
-					active, fg, dim, inverse = normal, cream, false, false
+					active, fg, dim = normal, cream, false
 				case "1":
 					active = strong
 				case "2":
 					dim = true
+				case "31":
+					fg = red
+				case "32":
+					fg = mint
+				case "33":
+					fg = gold
+				case "35":
+					fg = violet
 				case "36":
 					fg = green
 				case "39":
 					fg = cream
 				case "7":
-					inverse = true
+					// Ignore the blinking editor cursor.
 				default:
 					t.Fatalf("unhandled SGR %q", code)
 				}

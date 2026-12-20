@@ -111,7 +111,7 @@ func (c *transcript) reflow() {
 				c.buttons[button.row] = button
 			}
 		case inputPrompt:
-			indent = inputPrompt
+			indent = dim.Render("│") + " "
 		case "!":
 			indent = warning.Render("!") + " "
 		case "•", "·":
@@ -124,7 +124,7 @@ func (c *transcript) reflow() {
 
 		continuation := "  "
 		if prefix == inputPrompt {
-			continuation = inputPrompt
+			continuation = indent
 		}
 
 		text = strings.ReplaceAll(text, "\n", "\n"+continuation)

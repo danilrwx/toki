@@ -15,7 +15,6 @@
 package cli
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,10 +29,7 @@ import (
 	"github.com/yuin/goldmark/util"
 )
 
-var (
-	parser  = goldmark.New(goldmark.WithExtensions(extension.Table, extension.TaskList, extension.Strikethrough)).Parser()
-	keyword = regexp.MustCompile(`\b(func|return|if|else|for|range|switch|case|type|struct|package|import|var|const|let|def|class|async|await|function|echo|then|fi|true|false|null|nil)\b`)
-)
+var parser = goldmark.New(goldmark.WithExtensions(extension.Table, extension.TaskList, extension.Strikethrough)).Parser()
 
 type document struct {
 	source []byte
@@ -121,7 +117,7 @@ func (d document) render(n ast.Node) string {
 		return strings.TrimSuffix(s, "\n")
 	case *ast.FencedCodeBlock, *ast.CodeBlock:
 		code := strings.TrimSuffix(string(n.Lines().Value(d.source)), "\n")
-		return keyword.ReplaceAllStringFunc(code, func(word string) string { return marker.Render(word) })
+		return highlightCode(codeLanguage(n, d.source), code)
 	case *ast.ThematicBreak:
 		return dim.Render(strings.Repeat("─", min(40, d.width)))
 	case *ast.Blockquote:

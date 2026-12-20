@@ -34,8 +34,8 @@ import (
 	"github.com/danilrwx/toki/internal/skills"
 )
 
-// Keep text on the terminal's default foreground and background. Only the
-// markers use terminal palette slots, never fixed RGB values.
+// Keep prose on the terminal default foreground and all surfaces on its
+// background. Accents and syntax use terminal palette slots, not fixed RGB.
 var (
 	accent  = lipgloss.NewStyle().Bold(true)
 	warning = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.ANSIColor(1))
@@ -118,7 +118,7 @@ func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg config
 	}
 	c.editor.ShowLineNumbers = false
 	c.editor.Prompt = inputPrompt
-	c.editor.FocusedStyle = textarea.Style{}
+	c.editor.FocusedStyle = textarea.Style{Prompt: marker}
 	c.editor.BlurredStyle = c.editor.FocusedStyle
 	c.editor.MaxHeight = 0
 	c.editor.MaxWidth = 0
