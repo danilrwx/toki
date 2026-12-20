@@ -108,7 +108,7 @@ Toki stores credentials in private files, **not an encrypted keychain**. Bash ru
 
 Set `TOKI_WELCOME=0` to skip the animated cat in new chats. Typing dismisses it immediately.
 
-Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, Tab to complete and Enter to run. The interface inherits your terminal palette. Markdown styling is display-only; saved responses and `-p` output keep the original Markdown.
+Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, Tab to complete and Enter to run. The interface uses your terminal palette. Code fences with a recognized language tag (such as `go`, `python`, or `diff`) get syntax highlighting. Styling is display-only: the code block’s Copy button copies plain code, and saved responses and `-p` output keep the original Markdown.
 
 | Action | Key or command |
 |---|---|
@@ -431,9 +431,11 @@ make install # build and install ~/.local/bin/tk
 
 ### README screenshots
 
-Run `make screenshots` from the repository root to regenerate the five PNGs in `docs/screenshots/`. Run `make screenshots-check` to capture them again and compare bytes without changing the files. Both build a temporary `tk`, leaving your installed binary alone.
+Run `make screenshots` from the repository root to regenerate the five PNGs and `terminal-demo.cast` in `docs/screenshots/`. Run `make screenshots-check` to compare fresh captures with the saved files. Both commands build a temporary `tk` and leave your installed binary alone.
 
-The [gallery harness](../scripts/gallery/gallery_test.go) uses a private tmux socket, a temporary HOME and a loopback Responses fixture. It waits for visible TUI markers, checks the demo repair, and captures the visible phase of the cursor blink and normalizes elapsed times. The [renderer](../scripts/gallery/render_test.go) draws the tmux cell grid and ANSI styles without artwork or added labels. Edit the scripted key sequences and expected markers when the UI changes, then regenerate and review the images.
+Run `asciinema play docs/screenshots/terminal-demo.cast` to watch the demo. Install Asciinema only if you want to play the recording. The gallery harness does not need it.
+
+The [gallery harness](../scripts/gallery/gallery_test.go) uses a private tmux socket, a temporary HOME and a local mock API. It checks that the repair passes the test before it saves the demo. The PNGs and the recording use the real terminal frames. The harness hides the blinking cursor and normalizes elapsed times. The recording uses fixed playback delays. When the UI changes, update the scripted keys and expected text, then regenerate the gallery.
 
 Reference environment: Linux, tmux, Bash, GNU sed, Python 3 and DejaVu Sans Mono (regular and bold). Set `DEJAVU_DIR` if the TTF files are outside `/usr/share/fonts/truetype/dejavu`. Font versions affect pixel comparisons. Rendering dependencies live in a separate Go module; the first build needs the modules cached or available for download. No provider credentials or model calls are needed.
 

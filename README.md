@@ -105,16 +105,37 @@ Toki used **41% fewer estimated tokens than Pi** and **70% fewer than Codex CLI*
 ## Gallery
 
 <p align="center">
-  <a href="docs/screenshots/terminal-chat.png"><img src="docs/screenshots/terminal-chat.png" width="48%" alt="Toki inspecting a retry loop, fixing an off-by-one error and rerunning the test"></a>
-  <a href="docs/screenshots/terminal-queue.png"><img src="docs/screenshots/terminal-queue.png" width="48%" alt="Toki queue picker showing one steering message and two follow-up tasks"></a>
+  <a href="docs/screenshots/terminal-chat.png"><img src="docs/screenshots/terminal-chat.png" width="720" alt="Toki fixes a retry limit and shows the Python code and diff in color"></a>
+</p>
+
+**Watch the terminal demo:** [download the Asciinema recording](docs/screenshots/terminal-demo.cast), then play it from the repository root:
+
+```sh
+asciinema play docs/screenshots/terminal-demo.cast
+```
+
+The [demo](docs/guide.md#readme-screenshots) runs real shell commands. A local mock supplies the replies, token counts and prices.
+
+<details>
+<summary>More screenshots: queue, cache, settings and usage</summary>
+
+<p align="center">
+  <a href="docs/screenshots/terminal-queue.png"><img src="docs/screenshots/terminal-queue.png" width="720" alt="Queue picker with one steering message and two follow-up tasks"></a>
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/terminal-cache.png"><img src="docs/screenshots/terminal-cache.png" width="48%" alt="Cache reuse and session totals"></a>
-  <a href="docs/screenshots/terminal-settings.png"><img src="docs/screenshots/terminal-settings.png" width="48%" alt="Quick settings in the terminal"></a>
+  <a href="docs/screenshots/terminal-cache.png"><img src="docs/screenshots/terminal-cache.png" width="720" alt="Cache reuse and session totals"></a>
 </p>
 
-<sub>The [demo](docs/guide.md#readme-screenshots) runs real shell commands. A local mock supplies the replies, token counts and prices.</sub>
+<p align="center">
+  <a href="docs/screenshots/terminal-settings.png"><img src="docs/screenshots/terminal-settings.png" width="720" alt="Quick settings in the terminal"></a>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/terminal-status.png"><img src="docs/screenshots/terminal-status.png" width="720" alt="Session usage and last-turn token counts"></a>
+</p>
+
+</details>
 
 ---
 

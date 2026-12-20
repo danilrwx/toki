@@ -34,7 +34,7 @@ import (
 
 var (
 	binary = flag.String("tk", "../../tk", "path to the Toki executable")
-	update = flag.Bool("update", false, "replace gallery images")
+	update = flag.Bool("update", false, "replace gallery files")
 )
 
 func mock(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +67,7 @@ func mock(w http.ResponseWriter, r *http.Request) {
 
 	calls := []string{"cat retry.py", "python3 -B test_retry.py", `sed -i 's/attempt > limit/attempt >= limit/' retry.py`, "python3 -B test_retry.py"}
 
-	const answer = "The retry loop allowed **one extra attempt**.\n\n```diff\n-    return attempt > limit\n+    return attempt >= limit\n```\n\n`test_retry.py` now passes at the limit and on either side."
+	const answer = "The retry loop allowed **one extra attempt**.\n\n```diff\n-    return attempt > limit\n+    return attempt >= limit\n```\n\n```python\n# Check the boundary directly.\nassert exhausted(3, limit=3), \"retry budget spent\"\n```\n\n`test_retry.py` now passes at the limit and on either side."
 
 	item := map[string]any{"type": "message", "role": "assistant", "content": []map[string]string{{"type": "output_text", "text": answer}}}
 
@@ -113,16 +113,21 @@ func TestGallery(t *testing.T) {
 	}
 
 	for _, name := range []string{"chat", "settings", "queue", "cache", "status"} {
-		file := filepath.Join(out, "terminal-"+name+".png")
+		checkArtifact(t, filepath.Join(out, "terminal-"+name+".png"), render(t, frames[name]))
+	}
 
-		data := render(t, frames[name])
-		if *update {
-			if err := os.WriteFile(file, data, 0o644); err != nil {
-				t.Fatal(err)
-			}
-		} else if current, err := os.ReadFile(file); err != nil || !bytes.Equal(data, current) {
-			t.Errorf("%s is stale; run make screenshots", file)
+	checkArtifact(t, filepath.Join(out, "terminal-demo.cast"), renderCast(t, frames))
+}
+
+func checkArtifact(t *testing.T, file string, data []byte) {
+	t.Helper()
+
+	if *update {
+		if err := os.WriteFile(file, data, 0o644); err != nil {
+			t.Fatal(err)
 		}
+	} else if current, err := os.ReadFile(file); err != nil || !bytes.Equal(data, current) {
+		t.Errorf("%s is stale; run make screenshots", file)
 	}
 }
 
@@ -178,8 +183,12 @@ providers:
 
 	defer func() { _ = run("kill-server").Run() }()
 
-	width := 74
-	tmux("new-session", "-d", "-x", strconv.Itoa(width), "-y", "21", "./tk", "--config", "config.yaml")
+	width, height := 90, demoHeight
+	if queue {
+		height = 21
+	}
+
+	tmux("new-session", "-d", "-x", strconv.Itoa(width), "-y", strconv.Itoa(height), "./tk", "--config", "config.yaml")
 
 	resize := func(cols, rows int) {
 		width = cols
@@ -204,8 +213,7 @@ providers:
 				}
 			}
 
-			// The status panel hides the editor cursor.
-			if ok && (strings.Contains(raw, "\x1b[7m") || strings.Contains(text, "← → tabs")) {
+			if ok {
 				return frame{raw, width}
 			}
 		}
@@ -214,9 +222,12 @@ providers:
 
 		return frame{}
 	}
-	wait("gpt-5.4 · medium")
-	keys("Fix the off-by-one error in the retry limit.", "Enter")
-	wait("now passes", "↑560/5K ↓52", "Σ ↑5.7K/17.2K ↓260")
+	ready := wait("gpt-5.4 · medium")
+	const prompt = "Fix the off-by-one error in the retry limit."
+	keys(prompt)
+	draftPrompt := wait("┃ " + prompt)
+	keys("Enter")
+	reply := wait("now passes", "↑560/5K ↓52", "Σ ↑5.7K/17.2K ↓260")
 
 	test := exec.Command("python3", "-B", "test_retry.py")
 	test.Dir = dir
@@ -238,17 +249,26 @@ providers:
 		return
 	}
 
-	resize(74, 25)
-	wait("now passes")
+	frames["ready"], frames["draft"], frames["reply"] = ready, draftPrompt, reply
 
 	const draft = "Add a test for limit = 0. Keep the public API unchanged."
 	keys("C-o", draft)
 	frames["chat"] = wait("sed -i", "Fix the off-by-one", "┃ "+draft, "~$0.008503", "[ Copy ]")
+	plain := ansi.ReplaceAllString(frames["chat"].raw, "")
+	if !strings.Contains(plain, "\n    -    return attempt > limit\n    +    return attempt >= limit\n") {
+		t.Error("the removed and added lines are not aligned")
+	}
+
+	for _, sgr := range []string{"31", "32", "33", "35"} {
+		if !regexp.MustCompile(`\x1b\[(?:[0-9]+;)*` + sgr + `[;m]`).MatchString(frames["chat"].raw) {
+			t.Errorf("chat capture has no syntax color SGR %s", sgr)
+		}
+	}
 
 	keys("Escape")
-	wait("┃  ")
+	wait("┃", "gpt-5.4 · medium")
 	keys("C-o", "C-l")
-	resize(74, 11)
+	resize(90, 11)
 	keys("/settings", "Enter", "Down", "Down", "Down", "Down")
 
 	frames["settings"] = wait("❯ Cache retention", "Keepalive delay")
@@ -260,7 +280,7 @@ providers:
 
 	frames["cache"] = wait("Retention · provider default", "Session alerts", "key stable · history append-only")
 	keys("C-l")
-	resize(80, 22)
+	resize(90, 22)
 	wait("gpt-5.4 · medium")
 	keys("/status", "Enter")
 	frames["status"] = wait("[ Session ]", "retry-demo", "Last turn", "Without reads", "~$0.008503")
