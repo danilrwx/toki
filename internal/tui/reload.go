@@ -23,6 +23,7 @@ import (
 
 	"github.com/danilrwx/toki/internal/mcp"
 	"github.com/danilrwx/toki/internal/skills"
+	"github.com/danilrwx/toki/internal/terminal"
 )
 
 func (c *chat) reload() tea.Cmd {
@@ -59,7 +60,7 @@ func (c *chat) reload() tea.Cmd {
 		}
 
 		if err := c.agent.ReloadModel(model); err != nil {
-			c.add("! " + err.Error())
+			c.add("! " + terminal.RequestError(err).Error())
 			return nil
 		}
 	}

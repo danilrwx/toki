@@ -225,7 +225,7 @@ func (a *Agent) setEffort(override *string, base string) error {
 // model requires the explicit selection and approval path.
 func (a *Agent) ReloadModel(model Model) error {
 	if model.ID != a.model.ID || !a.SameConnection(model) {
-		return errors.New("active model or connection changed · use /model or restart")
+		return RequestIssue{Kind: ModelChanged, Detail: "active model or connection changed"}
 	}
 
 	// Match resume: a new configured baseline supersedes a chat override.

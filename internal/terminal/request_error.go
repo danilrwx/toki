@@ -22,6 +22,10 @@ func RequestError(err error) error {
 	var hint string
 
 	switch issue.Kind {
+	case agent.ModelChanged:
+		hint = "use /model or restart"
+	case agent.SummaryTooLarge:
+		hint = "try /archive first"
 	case agent.ContextFull:
 		hint = "try /context compact or /new"
 	case agent.ExtendedDisabled:

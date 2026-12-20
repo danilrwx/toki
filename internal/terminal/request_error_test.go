@@ -24,3 +24,12 @@ func TestRequestError(t *testing.T) {
 		t.Fatal("parsed a display string")
 	}
 }
+
+func TestLocalRequestGuidance(t *testing.T) {
+	for kind, hint := range map[agent.IssueKind]string{agent.ModelChanged: "/model", agent.SummaryTooLarge: "/archive"} {
+		issue := agent.RequestIssue{Kind: kind, Detail: "reason"}
+		if got := RequestError(issue); !errors.Is(got, issue) || !strings.Contains(got.Error(), hint) {
+			t.Fatal(got)
+		}
+	}
+}

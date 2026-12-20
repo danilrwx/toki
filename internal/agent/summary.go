@@ -157,17 +157,17 @@ func (a *Agent) Summarize(ctx context.Context, focus string) (Usage, error) {
 }
 
 func (a *Agent) summarize(ctx context.Context, focus string, auto bool) (Usage, error) {
-	skip := func(reason string) (Usage, error) {
+	skip := func(reason error) (Usage, error) {
 		if auto {
 			return Usage{}, nil
 		}
 
-		return Usage{}, errors.New(reason)
+		return Usage{}, reason
 	}
 
 	s := a.session
 	if !s.HasTurns() || !s.Saved() {
-		return skip("no saved conversation to summarize")
+		return skip(errors.New("no saved conversation to summarize"))
 	}
 
 	history := s.projection()
@@ -176,7 +176,7 @@ func (a *Agent) summarize(ctx context.Context, focus string, auto bool) (Usage, 
 
 	cut := summaryCut(history, start)
 	if cut == 0 {
-		return skip("no older turns to summarize")
+		return skip(errors.New("no older turns to summarize"))
 	}
 
 	task := summaryTask
@@ -188,11 +188,11 @@ func (a *Agent) summarize(ctx context.Context, focus string, auto bool) (Usage, 
 	cut = a.contextPolicy.fitSummary(history[:cut], instruction)
 
 	if cut <= start {
-		return skip("older turn exceeds summary budget; try /archive first")
+		return skip(RequestIssue{Kind: SummaryTooLarge, Detail: "older turn exceeds summary budget"})
 	}
 
 	if estimateTokens(history[start:cut]) < 64 {
-		return skip("too little older context to summarize")
+		return skip(errors.New("too little older context to summarize"))
 	}
 
 	// Never include uncommitted inputs in the prefix sent for summarization.

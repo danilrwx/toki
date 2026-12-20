@@ -41,6 +41,8 @@ const (
 	LoginRequired
 	RetentionRejected
 	KeepaliveRejected
+	SummaryTooLarge
+	ModelChanged
 )
 
 func (e RequestIssue) Error() string { return e.Detail }
