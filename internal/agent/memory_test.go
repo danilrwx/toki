@@ -104,3 +104,26 @@ func BenchmarkReference(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkArchivedProjection(b *testing.B) {
+	s := Session{}
+	for range 5000 {
+		s.Messages = append(s.Messages, message{Role: "user", Images: []string{"fixture"}}, message{Role: "assistant", Content: "ok"})
+	}
+
+	s.Archived = []checkpointEntry{{Index: 2}, {Index: 9998}}
+
+	for _, name := range []string{"full", "summarized"} {
+		b.Run(name, func(b *testing.B) {
+			if name == "summarized" {
+				s.Summary = &contextSummary{FirstKept: 9900, Text: "prior"}
+			}
+
+			b.ReportAllocs()
+
+			for b.Loop() {
+				_ = s.projection()
+			}
+		})
+	}
+}

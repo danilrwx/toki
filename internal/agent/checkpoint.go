@@ -144,17 +144,29 @@ func (s *Session) projectionCandidate() Session {
 }
 
 func (s *Session) projection() []message {
-	if len(s.Archived) == 0 {
-		return requestHistory(s.summarized(s.Messages))
-	}
+	// A summary already owns its shortened slice. Apply only checkpoints
+	// in the retained suffix, translating their original journal indexes.
+	history := s.summarized(s.Messages)
+	end := s.summaryEnd()
+	shift := len(s.Messages) - len(history)
 
-	history := slices.Clone(s.Messages)
+	copied := s.Summary != nil
 	for _, e := range s.Archived {
-		if e.Index < 0 || e.Index >= len(history) {
+		if e.Index < end || e.Index >= len(s.Messages) {
 			continue
 		}
 
-		m := &history[e.Index]
+		i := e.Index - shift
+		if history[i].Role == "assistant" && len(e.Calls) == 0 && len(history[i].Items) == 0 {
+			continue
+		}
+
+		if !copied {
+			history = slices.Clone(history)
+			copied = true
+		}
+
+		m := &history[i]
 		switch m.Role {
 		case "assistant":
 			e.projectAssistant(m)
@@ -172,7 +184,7 @@ func (s *Session) projection() []message {
 		}
 	}
 
-	return requestHistory(s.summarized(history))
+	return requestHistory(history)
 }
 
 // Only compare a single literal, project-local cat operand. Never evaluate

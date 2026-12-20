@@ -653,3 +653,14 @@ func TestCompactPreviouslyArchivedBatch(t *testing.T) {
 		t.Fatal("latest batch not protected", saved, err)
 	}
 }
+
+func TestProjectionPreservesCheckpointIndexesAfterSummary(t *testing.T) {
+	s := Session{Messages: []message{{Role: "system"}, {Role: "user", Images: []string{"hidden"}}, {Role: "assistant"}, {Role: "system", Content: "skill"}, {Role: "user", Images: []string{"kept"}}, {Role: "assistant"}}}
+	s.Summary = &contextSummary{FirstKept: 4, Text: "prior"}
+	s.Archived = []checkpointEntry{{Index: 1}, {Index: 4}}
+
+	h := s.projection()
+	if len(h) != 5 || h[1].Content != "skill" || len(h[3].Images) != 0 || !strings.Contains(h[3].Content, "earlier images") || len(s.Messages[4].Images) != 1 {
+		t.Fatal("wrong archive target")
+	}
+}
