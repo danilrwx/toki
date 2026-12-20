@@ -132,7 +132,7 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Copy the last answer as Markdown | `/copy` or Alt+C (`/clip` also works) |
 | Quote text in the draft | Right drag and release, or double right-click to quote a whole line |
 | Select text for native copy | Shift+drag, or `/mouse` then drag |
-| Cancel the active turn / quit while idle | Esc / Ctrl+D to save a draft and exit, or `/exit` on empty input |
+| Cancel the active turn / quit while idle | Esc / Ctrl+D to save a draft and exit, or `/exit` or `/q` while idle |
 | Suspend Toki and resume from the shell | Ctrl+Z, then `fg` |
 
 **Model and reasoning.** Type `/` for `/model` and `/reasoning` at the top of the menu. The status line keeps the model and reasoning level ahead of token counts and limits when space is tight.
