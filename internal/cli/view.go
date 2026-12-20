@@ -63,10 +63,11 @@ func (c *chat) View() string {
 		return "tk"
 	}
 
-	var rows []string
 	if c.showMascot() {
-		rows = append(rows, c.mascot())
+		return c.mascot()
 	}
+
+	var rows []string
 
 	if len(c.visibleThread()) > 0 {
 		v := c.view

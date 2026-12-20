@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -25,6 +26,23 @@ import (
 )
 
 type updateNotice string
+type updateReady string
+
+func welcomeUpdateHint() string {
+	if update.CanInstall() {
+		return "Updated · restart tk"
+	}
+	// Only suggest the long command when it resolves to this installation.
+	if alias, err := exec.LookPath("toki"); err == nil {
+		path, _ := os.Executable()
+		a, errA := os.Stat(alias)
+		b, errB := os.Stat(path)
+		if errA == nil && errB == nil && os.SameFile(a, b) {
+			return "toki update"
+		}
+	}
+	return "tk update"
+}
 
 func (cfg configFile) updatesEnabled() bool {
 	return os.Getenv("TOKI_AUTO_UPDATE") != "0" && (cfg.Update.Automatic == nil || *cfg.Update.Automatic)
@@ -68,6 +86,6 @@ func (c *chat) autoUpdate() tea.Cmd {
 			return nil
 		}
 
-		return updateNotice(updateMessage(tag))
+		return updateReady(tag)
 	}
 }
