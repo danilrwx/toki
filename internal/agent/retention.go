@@ -90,6 +90,7 @@ const (
 	CacheSkills
 	CacheNoHit
 	CacheIdleLimit
+	CacheStandardLimit
 	CacheUnpriced
 	CacheExpensive
 	CacheLate
@@ -175,13 +176,17 @@ func (a *Agent) CachePlan(now time.Time) (bool, CacheDecision) {
 		input += s.Output + 32
 	}
 
+	if a.contextPolicy.exceedsStandard(input) {
+		return false, CacheDecision{Reason: CacheStandardLimit}
+	}
+
 	fresh := input - s.Read + refreshOutput
 	reusable := min(first.Read, s.Read)
 	cost, benefit := float64(fresh), float64(reusable)
 	used := float64(spent.Input - spent.Cached + spent.Output)
 	plan := CacheDecision{Total: input + refreshOutput, Uncached: fresh, Next: due}
 
-	if prices := a.model.Prices; prices != nil && !prices.Reference && prices.Cached != nil && *prices.Cached >= 0 && prices.Input > 0 && prices.Output > 0 {
+	if prices := a.model.Prices.rate(input); prices != nil && !prices.Reference && prices.Cached != nil && *prices.Cached >= 0 && prices.Input > 0 && prices.Output > 0 {
 		cachedRate := *prices.Cached
 		cost = (float64(input-s.Read)*prices.Input + float64(s.Read)*cachedRate + refreshOutput*prices.Output) / 1e6
 		benefit = float64(reusable) * (prices.Input - cachedRate) / 1e6

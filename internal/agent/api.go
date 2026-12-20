@@ -179,6 +179,17 @@ const (
 )
 
 func (a *Agent) complete(ctx context.Context, history []message, mode requestMode, defs []mcp.Definition) (completion, error) {
+	if a.contextPolicy.StandardLimit > 0 && !a.contextPolicy.AllowsExtended() {
+		used, _ := a.ContextSize()
+		if len(history) > len(a.session.Messages) {
+			used += estimateTokens(history[len(a.session.Messages):])
+		}
+
+		if a.contextPolicy.exceedsStandard(max(used, estimateTokens(history))) {
+			return completion{}, diagnosticError{fmt.Errorf("extended context disabled · near %d input tokens · try /compact or /new", a.contextPolicy.StandardLimit)}
+		}
+	}
+
 	req := modelRequest{model: a.model, history: a.portableHistory(history), mode: mode, tools: defs, retention: a.Retention(), cacheKey: a.session.cacheKey, prefix: a.prefix}
 
 	reply, err := a.backend.Complete(ctx, req)

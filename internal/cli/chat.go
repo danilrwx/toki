@@ -122,8 +122,15 @@ func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg config
 	c.editor.MaxWidth = 0
 	c.editor.SetHeight(1)
 	c.editor.SetWidth(80)
-	c.view.MouseWheelEnabled = true
-	p := tea.NewProgram(c, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithoutSignalHandler())
+	c.expanded = cfg.UI.ShowBash
+	c.view.MouseWheelEnabled = cfg.UI.Mouse == nil || *cfg.UI.Mouse
+
+	opts := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithAltScreen(), tea.WithoutSignalHandler()}
+	if c.view.MouseWheelEnabled {
+		opts = append(opts, tea.WithMouseCellMotion())
+	}
+
+	p := tea.NewProgram(c, opts...)
 
 	c.emit = func(event agent.ToolEvent) { p.Send(event) }
 

@@ -264,6 +264,8 @@ func planStatus(plan agent.CacheDecision, now time.Time) string {
 		return "pending skill changes"
 	case agent.CacheNoHit:
 		return "no substantial cache hit"
+	case agent.CacheStandardLimit:
+		return "extended context disabled"
 	case agent.CacheUnpriced:
 		return "missing API prices"
 	case agent.CacheExpensive:

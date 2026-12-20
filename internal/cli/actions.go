@@ -114,6 +114,9 @@ func usageReport(total, last agent.Usage) string {
 		}
 
 		lines = append(lines, cache, label+" "+cost)
+		if u.Standard.Requests+u.Extended.Requests > 0 {
+			lines = append(lines, "Standard · "+tierCell(u.Standard)+" · Extended · "+tierCell(u.Extended))
+		}
 	}
 
 	if len(lines) == 0 {
@@ -228,7 +231,7 @@ func (c *chat) open(a *agent.Agent) {
 	c.stopLimits()
 	c.codexLimits = agent.Limits{}
 	c.cfg.configureAgent(a)
-	c.transcript = transcript{view: c.view}
+	c.transcript = transcript{view: c.view, expanded: c.cfg.UI.ShowBash}
 	c.view.SetContent("")
 	c.view.GotoTop()
 	c.inputState = inputState{editor: c.editor}
@@ -273,6 +276,21 @@ func (c *chat) contextReport() string {
 	lines := []string{"Last input · " + input, "Window · " + window, fmt.Sprintf("Context · %s · %d tokens", c.contextLabel(), used)}
 	if sample := c.agent.Stats().Cache; sample.Input > 0 {
 		lines = append(lines, fmt.Sprintf("Last cache sample · %d read + %d uncached = %d input", sample.Read, sample.Input-sample.Read, sample.Input))
+	}
+
+	model := c.cfg.Models[c.agent.Session().Alias]
+	if p := c.cfg.contextPolicy(model); p.StandardLimit > 0 {
+		tier := "Standard"
+		if n > p.StandardLimit {
+			tier = "Extended"
+		} else if n == 0 {
+			tier = "unknown"
+		}
+
+		lines = append(lines, fmt.Sprintf("Extended context · %s · standard through %d input tokens · last input: %s", onOff(p.AllowsExtended()), p.StandardLimit, tier))
+		if rates := referencePrices(model); model.Prices == nil && rates != nil && rates.Long != nil {
+			lines = append(lines, "API equivalent · USD per 1M · uncached / cached / output", fmt.Sprintf("Standard  $%g / $%g / $%g", rates.Input, *rates.Cached, rates.Output), fmt.Sprintf("Extended  $%g / $%g / $%g", rates.Long.Input, *rates.Long.Cached, rates.Long.Output))
+		}
 	}
 
 	s := c.agent.ContextStats()

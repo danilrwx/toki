@@ -241,6 +241,22 @@ func (s *statusCard) render(w int, column string, comparison agent.Usage) string
 			row(key, a, b)
 		}
 
+		if s.total.Standard.Requests+s.total.Extended.Requests+comparison.Standard.Requests+comparison.Extended.Requests > 0 {
+			line("")
+			line(accent.Render("Input tiers · measured requests"))
+
+			for _, tier := range []struct {
+				name        string
+				left, right agent.TierUsage
+			}{{"Standard", s.total.Standard, comparison.Standard}, {"Extended", s.total.Extended, comparison.Extended}} {
+				row(tier.name, tierCell(tier.left), tierCell(tier.right))
+
+				if tier.left.Requests+tier.right.Requests > 0 {
+					row("  Input", tierCount(tier.left), tierCount(tier.right))
+				}
+			}
+		}
+
 		if s.total.ReferenceCost || comparison.ReferenceCost {
 			line(dim.Render("API equivalent · not subscription charges"))
 		}
@@ -295,4 +311,25 @@ func usageCell(u agent.Usage, key string) string {
 	}
 
 	return "—"
+}
+
+func tierCount(t agent.TierUsage) string {
+	if t.Requests == 0 {
+		return "—"
+	}
+
+	return tokenCount(t.Input)
+}
+
+func tierCell(t agent.TierUsage) string {
+	if t.Requests == 0 {
+		return "—"
+	}
+
+	n := statusNumber(t.Requests) + " req"
+	if t.CostKnown {
+		n += fmt.Sprintf(" · ~$%.4f", t.Cost)
+	}
+
+	return n
 }

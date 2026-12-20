@@ -26,7 +26,7 @@ ui:
   welcome: false
 ```
 
-Both default to `true`. `/settings` changes them for the current process only. `TOKI_AUTO_UPDATE=0` and `TOKI_WELCOME=0` take precedence. Disabling checks cancels an outstanding check, not an already completed installation.
+Both default to `true`. `/settings` saves changes to the active configuration file. `TOKI_AUTO_UPDATE=0` and `TOKI_WELCOME=0` take precedence. Disabling checks cancels an outstanding check, not an already completed installation.
 
 ## First run
 
@@ -131,7 +131,7 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Select text for native copy | Shift+drag, or `/mouse` then drag |
 | Cancel the active turn / quit while idle | Esc / Ctrl+D on empty input or `/exit` |
 
-**Quick settings.** `/settings` shows current values. Type to filter, use ↑/↓ and Enter to choose, and Esc to go back. Model and effort use the normal session commands. Mouse and Bash display toggle directly. Retention, keepalive, refresh delay and Bash inheritance apply to this running Toki process, not to `config.yaml`. `keepalive` can incur charges; `environment all` may expose credentials. Existing `allow` and `deny` rules still apply.
+**Quick settings.** `/settings` shows current values. Type to filter, use ↑/↓ and Enter to choose, and Esc to go back. Enter saves the choice to the active configuration file, including a custom `--config` file. For example, `/settings extended off` sets `context.extended: false` immediately and on future launches. Mouse and Bash display use `ui.mouse` and `ui.show_bash`. Effort is saved under `effort` by model alias. Model sets the launch default in `<config>.default-model` without switching the current chat. Use `/model`, `/effort`, `/mouse` or `/bash` for changes that leave these defaults alone. `keepalive` can incur charges; `environment all` may expose credentials. Existing `allow` and `deny` rules still apply.
 
 **Code copy and quotes.** Click `[ Copy ]` in a code block header to copy the original code. Left drag copies the selection. Right drag appends it to the draft as a Markdown quote without sending it. A double-click copies (left) or quotes (right) the whole line and briefly highlights it. You can scroll with the wheel while holding either button; the selection stays anchored to the transcript.
 
@@ -231,6 +231,10 @@ context:
   budget: auto  # auto, off (also 0), or a positive token count
   keep_turns: 2
 ```
+
+**Extended context** is on by default. To avoid the long-input rate on supported OpenAI models, select `/settings extended` → `off`, or set `context: {extended: false}` in YAML. This sets a local 272K input ceiling with a 5% safety margin. After normal compaction, Toki blocks estimates above 258,400 tokens, including handoffs and keepalives. The guard still applies with auto-compaction disabled. Use `/compact` or `/new` if the prompt is too large. No server-side mode is changed: local counts are estimates, not a billing guarantee. Other providers are unaffected.
+
+`/context` shows the last input tier. `/status` splits new requests with tiered rates into Standard and Extended. The provider’s full input count (including cache reads) determines the rate for that request, never the session sum. The estimates are API equivalents, not ChatGPT subscription quota multipliers. Older totals without a tier breakdown are not reclassified.
 
 Before each normal model request, including tool round trips, Toki estimates the next input. In `auto` mode it compares the estimate to the model window displayed by `/context`. From 70% it weighs estimated savings against losing the previous cached prefix. At 85% it prioritizes fitting the request. At 95% it can also shorten older tool calls and archive their successful results inside the protected turns, preserving the latest tool batch and recent images. A fixed budget keeps its 80% cost check and 100% threshold, with the same emergency rule near a known model limit.
 

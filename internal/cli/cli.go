@@ -364,6 +364,8 @@ type configFile struct {
 	paths   appPaths
 	Context agent.ContextPolicy `yaml:"context"`
 	UI      struct {
+		Mouse               *bool `yaml:"mouse"`
+		ShowBash            bool  `yaml:"show_bash"`
 		Welcome             *bool `yaml:"welcome"`
 		SubscriptionRefresh *bool `yaml:"subscription_refresh"`
 	} `yaml:"ui"`
@@ -377,6 +379,7 @@ type configFile struct {
 	Providers map[string]provider    `yaml:"providers"`
 	Aliases   map[string]string      `yaml:"aliases"`
 	Default   string                 `yaml:"default"`
+	Effort    map[string]string      `yaml:"effort"`
 	Models    map[string]agent.Model `yaml:"models"`
 	path      string
 }
@@ -467,6 +470,10 @@ func (cfg configFile) selectModel(alias string) (agent.Model, string, error) {
 		return agent.Model{}, "", fmt.Errorf("unknown model: %q", alias)
 	}
 
+	if effort, ok := cfg.Effort[alias]; ok {
+		model.Reasoning = effort
+	}
+
 	return cfg.priceModel(model), alias, nil
 }
 
@@ -500,15 +507,27 @@ func printResume(w io.Writer, s *agent.Session, config string) {
 }
 
 func (cfg configFile) configureContext(a *agent.Agent) {
-	policy := cfg.Context
 	model := cfg.Models[a.Session().Alias]
+	policy := cfg.contextPolicy(model)
+	a.SetContextPolicy(policy)
+}
+
+func (cfg configFile) contextPolicy(model agent.Model) agent.ContextPolicy {
+	policy := cfg.Context
 
 	policy.Window = model.ContextWindow
 	if policy.Window == 0 {
 		policy.Window, _ = referenceWindow(model)
 	}
 
-	a.SetContextPolicy(policy)
+	if p := referencePrices(model); p != nil && p.Long != nil {
+		policy.StandardLimit = p.Above
+		if !policy.AllowsExtended() && (policy.Window == 0 || policy.Window > p.Above) {
+			policy.Window = p.Above
+		}
+	}
+
+	return policy
 }
 
 func compactionLabel(event agent.Compaction) string {

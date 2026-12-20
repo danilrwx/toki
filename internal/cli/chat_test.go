@@ -44,6 +44,11 @@ func testChat(t *testing.T) *chat {
 	}}
 	c := &chat{ctx: t.Context(), cfg: cfg, agent: agent.New(cfg.Models["main"], nil, ""), inputState: inputState{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 16)}, workspace: skills.Workspace{Root: t.TempDir()}}
 
+	c.cfg.path = filepath.Join(c.workspace.Root, "config.yaml")
+	if err := os.WriteFile(c.cfg.path, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	c.agent.Session().Alias = "main"
 	c.editor.ShowLineNumbers = false
 	c.editor.Prompt = inputPrompt

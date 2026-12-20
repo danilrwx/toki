@@ -15,6 +15,9 @@
 package cli
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -97,7 +100,7 @@ func TestSettingsMenu(t *testing.T) {
 	c.setInput("/settings model")
 	press(tea.KeyEnter)
 
-	if c.editor.Value() != "/model " {
+	if c.editor.Value() != "/settings model " {
 		t.Fatal(c.View())
 	}
 }
@@ -116,5 +119,75 @@ func TestKeepaliveDelayLabel(t *testing.T) {
 
 	if !strings.Contains(c.View(), "auto (23h)") || !strings.Contains(c.View(), "inactive") {
 		t.Fatal(c.View())
+	}
+}
+
+func TestSettingsPersistAcrossLaunches(t *testing.T) {
+	c := testChat(t)
+	path := filepath.Join(t.TempDir(), "custom.yaml")
+	c.cfg.path = path
+
+	const original = `# user configuration
+models:
+  main: {id: model-primary, url: 'https://example.test'}
+  other: {id: model-secondary, url: 'https://example.test'}
+context:
+  extended: true # input tier
+  keep_turns: 3
+`
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, arg := range []string{"extended off", "mouse", "bash", "environment none", "keepalive off", "after 10m", "budget 64000", "effort high", "model other"} {
+		c.setInput(settingsPrefix + arg)
+		c.key(tea.KeyMsg{Type: tea.KeyEnter})
+	}
+
+	cfg, err := (appPaths{}).inspect(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Context.AllowsExtended() || cfg.Context.KeepTurns != 3 || cfg.Context.Budget != 64000 || cfg.UI.Mouse == nil || *cfg.UI.Mouse || !cfg.UI.ShowBash || cfg.Bash.Inherit != "none" || cfg.Cache.KeepaliveEnabled() || cfg.Cache.After != 10*time.Minute {
+		t.Fatal(c.View())
+	}
+
+	model, _, err := cfg.selectModel("main")
+	if err != nil || model.Reasoning != "high" || cfg.Default != "other" || c.agent.Session().Alias != "main" {
+		t.Fatal(err, c.View())
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "# user configuration") || !strings.Contains(string(data), "# input tier") || strings.Contains(string(data), "providers:") {
+		t.Fatal(err, string(data))
+	}
+}
+
+func TestSettingsDoNotApplyAfterFailedSave(t *testing.T) {
+	c := testChat(t)
+
+	const invalid = "context: ["
+	if err := os.WriteFile(c.cfg.path, []byte(invalid), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c.setInput("/settings extended off")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	data, err := os.ReadFile(c.cfg.path)
+	if err != nil || string(data) != invalid || !c.cfg.Context.AllowsExtended() || !strings.Contains(c.View(), "not saved") {
+		t.Fatal(err, c.View())
+	}
+}
+
+func TestSettingsPreserveLegacyJSON(t *testing.T) {
+	c := testChat(t)
+	c.setInput("/settings extended off")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	data, err := os.ReadFile(c.cfg.path)
+	if err != nil || !json.Valid(data) || !strings.Contains(string(data), `"extended": false`) {
+		t.Fatal(err, string(data))
 	}
 }
