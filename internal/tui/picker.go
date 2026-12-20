@@ -41,6 +41,11 @@ func (c *chat) pick(mode string) {
 	}
 }
 
+func elapsedMinutes(d time.Duration) string {
+	text := strings.TrimSuffix(d.Truncate(time.Minute).String(), "0s")
+	return strings.Replace(text, "h0m", "h", 1)
+}
+
 func promptTimeLabel(at, now time.Time) string {
 	if at.IsZero() {
 		return ""
@@ -59,7 +64,7 @@ func promptTimeLabel(at, now time.Time) string {
 
 	label := "now"
 	if age >= time.Minute {
-		label = strings.TrimSuffix(age.String(), "0s") + " ago"
+		label = elapsedMinutes(age) + " ago"
 	}
 
 	return at.Format("15:04") + " · " + label + " · "

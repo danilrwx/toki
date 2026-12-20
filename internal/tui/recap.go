@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -107,4 +108,39 @@ func (p statsPanel) recapView(width, height int) string {
 	start := min(p.offset, len(rows)-n)
 
 	return terminal.Accent.Render("Recap") + "\n" + strings.Join(rows[start:start+n], "\n") + "\n" + ansi.Truncate("↑↓ scroll · Ctrl+R/Esc back to sessions", width, "…")
+}
+
+const recapAfter = 30 * time.Minute
+
+func (c *chat) resumeRecap(now time.Time) {
+	c.lastActive = c.agent.Session().PreviousActivity()
+	c.returnToChat(now)
+}
+
+// Show the reminder on return, never on a background timer. It is not a
+// reply: copying, branching, resuming and provider requests ignore it.
+func (c *chat) returnToChat(now time.Time) {
+	last := c.lastActive
+
+	c.lastActive = now
+	if last.IsZero() || now.Sub(last) < recapAfter || c.recapShown || c.cancel != nil || c.hasDraft() || !c.view.AtBottom() {
+		return
+	}
+
+	r := c.agent.Session().LastRecap()
+	if r.Draft || r.Running || r.Failed || r.Answer == "" || r.Prompt == "" && r.Images == 0 {
+		return
+	}
+
+	if !r.At.IsZero() && now.Sub(r.At) < recapAfter {
+		return
+	}
+
+	c.recapShown = true
+	width := max(30, min(100, c.width-12))
+	c.message("·", strings.Join([]string{
+		"Recap · " + elapsedMinutes(now.Sub(last)) + " away · " + recapMetrics(r),
+		"Task    " + recapLine(imageLabel(r.Images)+r.Prompt, width),
+		"Answer  " + recapLine(r.Answer, width*2),
+	}, "\n"))
 }

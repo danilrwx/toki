@@ -27,6 +27,7 @@ import (
 
 // Session owns the transcript and its durable accounting.
 type Session struct {
+	previousActivity    time.Time
 	DraftOnly           bool              `json:"draft_only,omitempty"`
 	Compactions         int               `json:"compactions,omitempty"`
 	Daily               []DailyUsage      `json:"daily,omitempty"`
@@ -178,8 +179,14 @@ func (current *Session) OpenSaved(name string) (*Session, error) {
 		}
 	}
 
+	// Start will refresh the selection marker. Keep its old value for the
+	// local welcome-back view, including journals without prompt timestamps.
+	s.previousActivity, _ = sessionUpdated(dir)
+
 	return s, nil
 }
+
+func (s *Session) PreviousActivity() time.Time { return s.previousActivity }
 
 func (s *Session) acquire() error {
 	f, err := os.Open(s.dir)

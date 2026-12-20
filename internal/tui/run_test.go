@@ -17,6 +17,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -142,9 +143,43 @@ func TestContextCommands(t *testing.T) {
 
 func TestPromptTimeLabel(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 30, 0, 0, time.FixedZone("local", 7200))
-	for at, want := range map[time.Time]string{{}: "", now: "12:30 · now · ", now.Add(-2 * time.Minute).UTC(): "12:28 · 2m ago · ", now.Add(-3 * time.Hour): "09:30 · 3h0m ago · ", now.Add(-24 * time.Hour): "31 Dec 2025 12:30 · "} {
+	for at, want := range map[time.Time]string{{}: "", now: "12:30 · now · ", now.Add(-2 * time.Minute).UTC(): "12:28 · 2m ago · ", now.Add(-3 * time.Hour): "09:30 · 3h ago · ", now.Add(-24 * time.Hour): "31 Dec 2025 12:30 · "} {
 		if got := promptTimeLabel(at, now); got != want {
 			t.Errorf("got %q want %q", got, want)
 		}
+	}
+}
+
+func TestReturnRecapIsLocalAndOncePerReply(t *testing.T) {
+	c := testChat(t)
+
+	s := c.agent.Session()
+	if err := json.Unmarshal([]byte(`{"messages":[{"role":"system"},{"role":"user","content":"inspect"},{"role":"assistant","content":"all done"}]}`), s); err != nil {
+		t.Fatal(err)
+	}
+
+	c.showHistory()
+
+	now := time.Now()
+	c.lastActive = now.Add(-29 * time.Minute)
+	c.returnToChat(now)
+
+	if c.recapShown {
+		t.Fatal("too early")
+	}
+
+	c.setInput("work in progress")
+	c.returnToChat(now.Add(time.Hour))
+
+	if c.recapShown || c.editor.Value() != "work in progress" {
+		t.Fatal("interrupted draft")
+	}
+
+	c.setInput("")
+	c.returnToChat(now.Add(2 * time.Hour))
+	c.returnToChat(now.Add(4 * time.Hour))
+
+	if !c.recapShown || strings.Count(c.content, "Recap ·") != 1 || !strings.Contains(c.content, "Task    inspect") || !strings.Contains(c.content, "Answer  all done") || s.MessageCount() != 3 || c.lastAnswer != "all done" {
+		t.Fatal(c.content)
 	}
 }

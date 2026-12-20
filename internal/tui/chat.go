@@ -71,6 +71,8 @@ type inputState struct {
 	menu          []choice
 }
 type chat struct {
+	lastActive time.Time
+	recapShown bool
 	gallery    galleryState
 	notices    notificationState
 	lastEscape time.Time
@@ -163,6 +165,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 
 	if input == "" {
 		c.recoverDraft()
+		c.resumeRecap(time.Now())
 	}
 
 	_, err = p.Run()
@@ -312,9 +315,11 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.panel.recap = m.text
 		}
 	case tea.FocusMsg:
+		c.returnToChat(time.Now())
 		c.notices.focusKnown = true
 		c.notices.focused = true
 	case tea.BlurMsg:
+		c.lastActive = time.Now()
 		c.notices.focusKnown = true
 		c.notices.focused = false
 	case gitStatus:
@@ -405,6 +410,8 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.message("stats", m.label())
 		cmd = c.continueWork(m.err == nil)
 	case result:
+		c.lastActive = time.Now()
+		c.recapShown = false
 		c.preview = ""
 		c.cacheAlerts()
 
@@ -487,6 +494,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = pulse()
 		}
 	case tea.MouseMsg:
+		c.lastActive = time.Now()
 		if c.statsPanel != nil {
 			switch m.Button {
 			case tea.MouseButtonWheelDown:
@@ -532,6 +540,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pasteError:
 		c.add("! Clipboard: " + m.err.Error())
 	case tea.KeyMsg:
+		c.returnToChat(time.Now())
 		c.flash = nil
 		c.lineClick = lineClick{}
 		c.drag = nil

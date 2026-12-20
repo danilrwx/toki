@@ -67,6 +67,8 @@ func (c *chat) open(a *agent.Agent) {
 	c.inputState = inputState{editor: c.editor}
 	c.sessions = nil
 	c.warned = time.Time{}
+	c.lastActive = time.Now()
+	c.recapShown = false
 	c.queue, c.queuePicker, c.queueDraft = nil, nil, nil
 	c.steer.drain()
 	c.steer.deliveredInputs()
@@ -157,6 +159,7 @@ func (c *chat) resume(id string) error {
 	}
 
 	c.open(a)
+	c.resumeRecap(time.Now())
 
 	return nil
 }

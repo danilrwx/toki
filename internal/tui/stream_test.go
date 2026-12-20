@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/danilrwx/toki/internal/agent"
 )
@@ -122,4 +123,9 @@ data: [DONE]
 
 	c.open(resumed)
 	check()
+	c.resumeRecap(time.Now().Add(time.Hour))
+
+	if !strings.Contains(c.content, "Recap · ") || !strings.Contains(c.content, "2 tool calls") || requests.Load() != 2 {
+		t.Fatal(c.content)
+	}
 }
