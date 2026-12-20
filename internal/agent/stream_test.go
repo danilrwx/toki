@@ -98,6 +98,49 @@ data: {"type":"message_stop"}`},
 	}
 }
 
+func TestChatStreamUsageWithEmptyChoiceAfterFinish(t *testing.T) {
+	const reply = `data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"Hi!"}}]}
+
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+`
+
+	const usage = `data: {"choices":[{"index":0,"delta":{ },"finish_reason":null}],"usage":{"prompt_tokens":8,"completion_tokens":2,"prompt_tokens_details":{"cached_tokens":3}}}
+
+`
+
+	const done = "data: [DONE]\n\n"
+
+	for _, tc := range []struct {
+		name, tail string
+		ok         bool
+	}{
+		{"usage before done", usage + done, true},
+		{"missing done", usage, false},
+		{"missing usage", strings.Replace(usage, `"usage":{`, `"ignored":{`, 1) + done, false},
+		{"new content", strings.Replace(usage, "{ }", `{"content":"unexpected"}`, 1) + done, false},
+		{"new tool call", strings.Replace(usage, "{ }", `{"tool_calls":[{"index":0,"id":"late"}]}`, 1) + done, false},
+		{"second finish", strings.Replace(usage, `"finish_reason":null`, `"finish_reason":"stop"`, 1) + done, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var preview string
+
+			got, err := streamMessages(strings.NewReader(reply+tc.tail), false, true, func(text string) { preview += text })
+			if tc.ok {
+				if err != nil || got.Content != "Hi!" || !got.measured || got.promptTokens != 8 || got.completionTokens != 2 || got.cached == nil || *got.cached != 3 {
+					t.Fatalf("reply: %+v, %v", got, err)
+				}
+			} else if !errors.Is(err, errStream) || got.Content != "" || len(got.Calls) != 0 {
+				t.Fatalf("unexpected reply: %+v, %v", got, err)
+			}
+
+			if preview != "Hi!" {
+				t.Fatalf("preview: %q", preview)
+			}
+		})
+	}
+}
+
 func TestStreamToolCommit(t *testing.T) {
 	for _, tc := range []struct {
 		name         string

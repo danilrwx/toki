@@ -103,13 +103,7 @@ func (s *chatStream) event(data []byte) (string, bool, error) {
 		Choices []struct {
 			Index  int
 			Finish string `json:"finish_reason"`
-			Delta  struct {
-				Role, Content string
-				Calls         []struct {
-					Index *int
-					call
-				} `json:"tool_calls"`
-			}
+			Delta  json.RawMessage
 		}
 	}
 	if json.Unmarshal(data, &chunk) != nil {
@@ -138,12 +132,31 @@ func (s *chatStream) event(data []byte) (string, bool, error) {
 	}
 
 	choice := &r.Choices[0]
+	next := chunk.Choices[0]
+
 	if choice.Finish != "" {
+		// Some gateways report usage with an empty choice instead of choices: [].
+		// This trailer cannot change the reply and does not replace [DONE].
+		var fields map[string]json.RawMessage
+		if chunk.Usage != nil && next.Finish == "" && json.Unmarshal(next.Delta, &fields) == nil && len(fields) == 0 {
+			return "", false, nil
+		}
+
 		return "", false, errStream
 	}
 
-	choice.Finish = chunk.Choices[0].Finish
-	d := chunk.Choices[0].Delta
+	var d struct {
+		Role, Content string
+		Calls         []struct {
+			Index *int
+			call
+		} `json:"tool_calls"`
+	}
+	if len(next.Delta) > 0 && json.Unmarshal(next.Delta, &d) != nil {
+		return "", false, errStream
+	}
+
+	choice.Finish = next.Finish
 	msg := &choice.Message
 
 	if d.Role != "" {
