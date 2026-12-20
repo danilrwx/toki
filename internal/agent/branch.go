@@ -84,7 +84,7 @@ func (a *Agent) branch(fork, inheritEffort bool, instructions string) (*Session,
 		return nil, nil, err
 	}
 
-	if err := next.saveTurn(nil); err != nil {
+	if err := next.saveTurn(); err != nil {
 		next.Close()
 		return nil, nil, err
 	}

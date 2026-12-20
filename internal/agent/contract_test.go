@@ -279,7 +279,7 @@ func TestRecoveryBetweenTools(t *testing.T) {
 	}
 
 	s.Messages = append(s.Messages, batch, message{Role: "tool", CallID: "0", Content: "exit 0\nok"})
-	if err := s.checkpoint("1", nil); err != nil {
+	if err := s.checkpoint("1"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -995,7 +995,7 @@ func TestSelectionFailureKeepsCommittedAnswer(t *testing.T) {
 	a.emit = func(e ToolEvent) { events = append(events, e) }
 
 	answer, err := a.Turn(t.Context(), "next")
-	if err != nil || answer != "answer" || len(events) != 1 || events[0].SelectionError == nil {
+	if err != nil || answer != "answer" || len(events) != 0 || a.session.TakeSelectionError() == nil || a.session.TakeSelectionError() != nil {
 		t.Fatal(answer, err, events)
 	}
 }
@@ -1017,12 +1017,7 @@ func TestSelectionFailureDoesNotReplayTool(t *testing.T) {
 	a := persistedAgent(t, home)
 	s := a.session
 	s.store = failedSelection{}
-	runs, warnings, requests := 0, 0, 0
-	a.emit = func(e ToolEvent) {
-		if e.SelectionError != nil {
-			warnings++
-		}
-	}
+	runs, requests := 0, 0
 	a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) {
 		runs++
 		return shellOutput{Text: "observed"}, nil
@@ -1036,8 +1031,8 @@ func TestSelectionFailureDoesNotReplayTool(t *testing.T) {
 
 		return completion{message: message{Role: "assistant", Content: "finished"}}, nil
 	})
-	if answer, err := a.Turn(t.Context(), "task"); err != nil || answer != "finished" || warnings != 1 || runs != 1 {
-		t.Fatal(answer, err, warnings, runs)
+	if answer, err := a.Turn(t.Context(), "task"); err != nil || answer != "finished" || s.TakeSelectionError() == nil || runs != 1 {
+		t.Fatal(answer, err, runs)
 	}
 
 	s.Close()

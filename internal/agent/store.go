@@ -66,7 +66,7 @@ func (s *Session) commit(next *sessionMeta) error {
 }
 
 // A diagnostic from a rolled-back prompt selects only a new conversation.
-func (s *Session) saveDiagnostic(cause error, emit Emit) error {
+func (s *Session) saveDiagnostic(cause error) error {
 	if s.Title == "" && !s.HasTurns() {
 		s.Title = "Failed request"
 	}
@@ -77,11 +77,11 @@ func (s *Session) saveDiagnostic(cause error, emit Emit) error {
 		return s.save()
 	}
 
-	return s.saveTurn(emit)
+	return s.saveTurn()
 }
 
 // Publish only the first durable checkpoint of a turn.
-func (s *Session) saveTurn(emit Emit) error {
+func (s *Session) saveTurn() error {
 	first := s.stored == 0 && !s.Saved()
 	if err := s.save(); err != nil {
 		return err
@@ -93,9 +93,7 @@ func (s *Session) saveTurn(emit Emit) error {
 
 		// The journal is committed. A failed index update must not turn a
 		// completed answer into a retry or interrupt a committed tool batch.
-		if err := s.publish(activity); err != nil && emit != nil {
-			emit(ToolEvent{SelectionError: err})
-		}
+		s.selectionErr = s.publish(activity)
 
 		return nil
 	}
@@ -236,11 +234,11 @@ func (s *Session) interrupt() {
 	s.Active = ""
 }
 
-func (s *Session) checkpoint(active string, emit Emit) error {
+func (s *Session) checkpoint(active string) error {
 	s.Running = true
 
 	s.Active = active
-	if err := s.saveTurn(emit); err != nil {
+	if err := s.saveTurn(); err != nil {
 		// Execution never started if its intent could not be committed.
 		s.Active = ""
 		return err

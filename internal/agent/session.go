@@ -42,6 +42,7 @@ type Session struct {
 	root             string    // Fixed to the canonical working directory at OpenSession.
 	dir              string
 	lock             *os.File
+	selectionErr     error
 	pendingActivity  activity // Consumed by the first durable turn checkpoint.
 }
 
@@ -379,4 +380,13 @@ func (s *Session) TrackInputs() func() int {
 
 		return n
 	}
+}
+
+// TakeSelectionError reports an index failure separately from the durable
+// result. Call after the session writer finishes.
+func (s *Session) TakeSelectionError() error {
+	err := s.selectionErr
+	s.selectionErr = nil
+
+	return err
 }

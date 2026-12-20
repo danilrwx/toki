@@ -92,7 +92,7 @@ func TestRepeatPrefixAfterResume(t *testing.T) {
 	add()
 
 	s.Messages = append(s.Messages, message{Role: "assistant", Content: "done"})
-	if err := s.saveTurn(nil); err != nil {
+	if err := s.saveTurn(); err != nil {
 		t.Fatal(err)
 	}
 

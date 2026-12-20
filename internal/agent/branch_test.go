@@ -48,7 +48,7 @@ func TestBranchHistoryAndUsage(t *testing.T) {
 	a.record(completion{promptTokens: 100, completionTokens: 20, measured: true, cached: &cached})
 
 	s.Messages = append(s.Messages, message{Role: "user", Content: "before"}, message{Role: "assistant", Content: "answer"})
-	if err := s.saveTurn(nil); err != nil {
+	if err := s.saveTurn(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -128,7 +128,7 @@ func TestEditAndReference(t *testing.T) {
 	}
 
 	s.Messages = append(s.Messages, message{Role: "user", Content: "before"}, message{Role: "assistant", Content: "answer"}, message{Role: "user", Content: "old"}, message{Role: "assistant", Content: "last"})
-	if err := s.saveTurn(nil); err != nil {
+	if err := s.saveTurn(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -195,7 +195,7 @@ func TestSwitchModelBeforeResume(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err = s.saveTurn(nil); err != nil {
+	if err = s.saveTurn(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -254,7 +254,7 @@ func TestDirectorySessions(t *testing.T) {
 		}
 
 		s.Messages = append(s.Messages, message{Role: "user", Content: text}, message{Role: "assistant", Content: "answer"})
-		if err = s.saveTurn(nil); err != nil {
+		if err = s.saveTurn(); err != nil {
 			t.Fatal(err)
 		}
 

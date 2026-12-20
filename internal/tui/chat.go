@@ -457,6 +457,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		c.finishRun(m.err == nil)
 
+		if warning := c.agent.Session().TakeSelectionError(); warning != nil {
+			c.add(terminal.SelectionWarning(warning))
+		}
+
 		suffix := ""
 		if c.ranTool {
 			suffix = " · commands may already have run"
@@ -509,11 +513,6 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.action = "Waiting for model"
 		c.actionSince = time.Now()
 	case agent.ToolEvent:
-		if m.SelectionError != nil {
-			c.add(terminal.SelectionWarning(m.SelectionError))
-			break
-		}
-
 		c.preview = ""
 		if m.Commentary != "" {
 			c.message("", m.Commentary)
