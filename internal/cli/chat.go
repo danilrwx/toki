@@ -340,6 +340,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = c.animate()
 		}
 	case tea.WindowSizeMsg:
+		c.lineClick = lineClick{}
 		wasVisible := c.showMascot()
 		c.drag = nil
 		// Bubble Tea reports the size on startup and after restoring the
@@ -468,6 +469,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pasteError:
 		c.add("! Clipboard: " + m.err.Error())
 	case tea.KeyMsg:
+		c.lineClick = lineClick{}
 		c.drag = nil
 		cmd = c.key(m)
 	default:

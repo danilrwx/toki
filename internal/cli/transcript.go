@@ -24,14 +24,15 @@ import (
 )
 
 type transcript struct {
-	content  string
-	buttons  map[int]replyButton
-	cleared  int
-	padding  int
-	view     viewport.Model
-	drag     *selection
-	thread   []entry
-	expanded bool
+	lineClick lineClick
+	content   string
+	buttons   map[int]replyButton
+	cleared   int
+	padding   int
+	view      viewport.Model
+	drag      *selection
+	thread    []entry
+	expanded  bool
 }
 
 func (c *transcript) add(text string) {
