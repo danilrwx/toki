@@ -63,12 +63,8 @@ func TestMCPLogin(t *testing.T) {
 	srv := httptest.NewTLSServer(handler)
 	defer srv.Close()
 
-	old := oauthClient
-
-	oauthClient = srv.Client()
-	defer func() { oauthClient = old }()
-
 	p := MCP("fixture", srv.URL+"/mcp")
+	p.Transport = srv.Client().Transport
 
 	reader, writer := io.Pipe()
 	defer func() { _ = reader.Close() }()

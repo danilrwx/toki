@@ -37,7 +37,9 @@ type grant struct {
 	Token  *oauth2.Token
 }
 
-var oauthClient = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+func (p Profile) oauthClient() *http.Client {
+	return &http.Client{Transport: p.Transport, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
 
 func (p Profile) MCPToken(ctx context.Context) (string, error) {
 	path, err := p.path()
@@ -63,7 +65,7 @@ func (p Profile) MCPToken(ctx context.Context) (string, error) {
 		}
 
 		if !g.Token.Valid() {
-			ctx = context.WithValue(ctx, oauth2.HTTPClient, oauthClient)
+			ctx = context.WithValue(ctx, oauth2.HTTPClient, p.oauthClient())
 
 			token, err := g.Config.TokenSource(ctx, g.Token).Token()
 			if err != nil {
@@ -98,7 +100,7 @@ func (p Profile) MCPLogin(out io.Writer, connect func(sdk.OAuthHandler) error) e
 	var saved *grant
 
 	h, err := sdk.NewAuthorizationCodeHandler(&sdk.AuthorizationCodeHandlerConfig{
-		Client: oauthClient, RedirectURL: redirect, DynamicClientRegistrationConfig: &sdk.DynamicClientRegistrationConfig{Metadata: meta}, RequestRefreshToken: true, AcceptUnadvertisedIss: true,
+		Client: p.oauthClient(), RedirectURL: redirect, DynamicClientRegistrationConfig: &sdk.DynamicClientRegistrationConfig{Metadata: meta}, RequestRefreshToken: true, AcceptUnadvertisedIss: true,
 		AuthorizationCodeFetcher: func(ctx context.Context, args *sdk.AuthorizationArgs) (*sdk.AuthorizationResult, error) {
 			u, err := url.Parse(args.URL)
 			if err != nil || u.Scheme != "https" || u.User != nil || u.Query().Get("state") == "" {

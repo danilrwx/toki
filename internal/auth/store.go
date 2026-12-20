@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -40,19 +41,26 @@ type credential struct {
 // Bind keys to both the named profile and its exact API prefix. Never send a
 // saved key to a new host after a configuration change.
 type Profile struct {
+	Dir             string
+	Transport       http.RoundTripper
 	Name, Base, Env string
 	ChatGPT         bool
 }
 
 func (p Profile) path() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
+	dir := p.Dir
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+
+		dir = filepath.Join(home, ".config", "toki", "auth")
 	}
 
 	id := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%t", p.Name, p.Base, p.Env, p.ChatGPT))
 
-	return filepath.Join(home, ".config", "toki", "auth", fmt.Sprintf("%x.json", id)), nil
+	return filepath.Join(dir, fmt.Sprintf("%x.json", id)), nil
 }
 
 func read(path string) (credential, error) {
@@ -175,7 +183,7 @@ func (p Profile) token(ctx context.Context, endpoint string) (string, error) {
 			return errors.New("incomplete ChatGPT credentials; log in again")
 		}
 
-		c, err = exchange(ctx, endpoint, url.Values{"grant_type": {"refresh_token"}, "client_id": {current.Client}, "refresh_token": {current.Refresh}})
+		c, err = p.exchange(ctx, endpoint, url.Values{"grant_type": {"refresh_token"}, "client_id": {current.Client}, "refresh_token": {current.Refresh}})
 		if err != nil {
 			return err
 		}

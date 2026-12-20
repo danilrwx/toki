@@ -70,7 +70,7 @@ func TestLoginCallback(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		c, err := authorize(ctx, listener, w, id, token.URL)
+		c, err := p.authorize(ctx, listener, w, id, token.URL)
 		_ = w.Close()
 
 		if err == nil {
