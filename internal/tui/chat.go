@@ -210,6 +210,12 @@ func (c *chat) Init() tea.Cmd {
 	c.warnIdle(time.Now())
 
 	if strings.HasPrefix(c.initial, "/") {
+		c.recoverDraft()
+
+		if c.editor.Value() != "" || len(c.images) > 0 {
+			c.stashDraft()
+		}
+
 		c.setInput(c.initial)
 
 		if c.agent.Session().Alias == "" {

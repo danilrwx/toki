@@ -275,3 +275,31 @@ func TestRecoveredDraftImageLimit(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestInitialCommandParksSavedDraft(t *testing.T) {
+	c := localChat(t)
+
+	s := c.agent.Session()
+	if err := s.SaveDraft(agent.Input{Text: "saved earlier", Images: []string{"screenshot"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	c.initial = "/status"
+	c.Init()
+
+	if c.editor.Value() != "/status" || len(c.images) != 0 {
+		t.Fatal("draft attached to command")
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlD})
+
+	if err := c.saveDraft(); err != nil {
+		t.Fatal(err)
+	}
+
+	in, err := s.LoadDraft()
+	if err != nil || in.Text != "saved earlier" || len(in.Images) != 1 {
+		t.Fatal(in, err)
+	}
+}
