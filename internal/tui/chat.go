@@ -96,6 +96,7 @@ type chat struct {
 	warned        time.Time
 	startupSkills []string
 	sessions      []agent.Summary
+	resumeTree    bool
 	emit          func(agent.ToolEvent)
 	ctx           context.Context
 	cfg           config.File

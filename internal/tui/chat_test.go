@@ -1399,3 +1399,20 @@ func TestWidgetClick(t *testing.T) {
 		t.Fatal("context click lost draft or missed widget")
 	}
 }
+
+func TestResumeTree(t *testing.T) {
+	c := testChat(t)
+	c.sessions = []agent.Summary{{ID: "child", Parent: "parent"}, {ID: "parent", Parent: "missing"}, {ID: "cycle", Parent: "cycle"}}
+	c.setInput("/resume ")
+	c.key(tea.KeyMsg{Type: tea.KeyTab})
+
+	if len(c.menu) != 3 || c.menu[0].value != "/resume parent" || !strings.Contains(c.menu[1].detail, "└─") {
+		t.Fatal(c.menu)
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyTab})
+
+	if c.menu[0].value != "/resume child" {
+		t.Fatal(c.menu)
+	}
+}

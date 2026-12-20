@@ -342,6 +342,9 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		}
 
 		if strings.HasPrefix(value, "/resume ") {
+			c.resumeTree = !c.resumeTree
+			c.suggest()
+
 			return nil
 		}
 
