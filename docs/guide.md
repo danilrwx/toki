@@ -137,6 +137,8 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 
 **Model and reasoning.** During a response, `/model`, `/reasoning`, and `/rename` apply after the response, before queued messages. `/help`, `/status`, `/search`, `/prompts`, `/statusline`, `/bash`, `/clear`, and `/mouse` are available immediately. Commands that need to modify or inspect the live conversation remain unavailable until the response ends. Type `/` for `/model` and `/reasoning` at the top of the menu. The status line keeps the model and reasoning level ahead of token counts and limits when space is tight.
 
+The activity line shows total elapsed time, the current action and its elapsed time. It distinguishes waiting for the model, running Bash, calling MCP and streaming a reply.
+
 **MCP calls.** In the live chat, Toki groups consecutive calls to the same tool. For example, `Loop  read_post ×6` means six calls to `mcp__loop__read_post`. Press Ctrl+O to see each call with its full name. Press Ctrl+O again to return to the compact view.
 
 The input hint distinguishes shared and private Bash output. During a response, the hint explains how to redirect the current task or queue a new one.

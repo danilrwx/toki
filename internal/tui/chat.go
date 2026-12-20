@@ -106,6 +106,7 @@ type chat struct {
 	startupSkills []string
 	sessions      []agent.Summary
 	resumeTree    bool
+	toolFinished  func(agent.ToolFinished)
 	emit          func(agent.ToolEvent)
 	ctx           context.Context
 	cfg           config.File
@@ -155,6 +156,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 
 	p := tea.NewProgram(c, opts...)
 
+	c.toolFinished = func(event agent.ToolFinished) { p.Send(event) }
 	c.emit = func(event agent.ToolEvent) { p.Send(event) }
 
 	a, err := c.startAgent(s, model, alias, names)
@@ -236,6 +238,7 @@ func (c *chat) activityRows() int {
 }
 
 func (c *chat) clearScreen() tea.Cmd {
+	c.action = ""
 	c.frame = 0
 	c.cleared = len(c.thread)
 	c.expanded = false
@@ -480,6 +483,9 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.setInput(m.text)
 			c.pos = len(c.history)
 		}
+	case agent.ToolFinished:
+		c.action = "Waiting for model"
+		c.actionSince = time.Now()
 	case agent.ToolEvent:
 		c.preview = ""
 		if m.Commentary != "" {
@@ -493,7 +499,11 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		c.ranTool = true
+		c.actionSince = time.Now()
+
+		c.action = "Calling " + singleLine(m.Name)
 		if m.Name == "bash" {
+			c.action = "Running Bash" + terminal.BashSummary([]string{"$ " + strconv.Quote(m.Command)})
 			c.recordCommand("$ " + strconv.Quote(m.Command))
 		} else {
 			c.recordTool(m.Name, true)
@@ -506,6 +516,11 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				c.live = c.agent.Stats()
 				if c.stream != nil {
 					if text := c.stream.snapshot(); text != c.preview {
+						if text != "" && c.preview == "" {
+							c.action = "Generating response"
+							c.actionSince = time.Now()
+						}
+
 						c.preview = text
 						c.reflow()
 					}

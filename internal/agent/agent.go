@@ -43,7 +43,17 @@ type Compaction struct {
 
 type Emit func(ToolEvent)
 
+// ToolFinished marks the end of execution, before the next provider request.
+type ToolFinished struct {
+	Elapsed time.Duration
+	Success bool
+}
+
+// OnToolFinished installs a per-turn observer before execution starts.
+func (a *Agent) OnToolFinished(fn func(ToolFinished)) { a.toolFinished = fn }
+
 type Agent struct {
+	toolFinished  func(ToolFinished)
 	retry         *retryPlan
 	contextPolicy ContextPolicy
 	shell         shell
@@ -393,6 +403,10 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 			)
 
 			ranTool = true
+			started := time.Now()
+
+			var success bool
+
 			bashOK, mcpOK := false, false
 
 			if a.emit != nil {
@@ -413,10 +427,12 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 				result = out.String()
 				original = len(result) + out.filteredBytes
 				bashOK = out.success()
+				success = bashOK
 			} else {
 				response, callErr := tool.remote.Run(ctx)
 				result = response.Text
-				mcpOK = callErr == nil && !response.IsError && tool.Function.Name != "tool_search"
+				success = callErr == nil && !response.IsError
+				mcpOK = success && tool.Function.Name != "tool_search"
 
 				if ctx.Err() != nil {
 					return "", ctx.Err()
@@ -428,6 +444,10 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 
 				original = len(result)
 				result = a.mcpPreview(result)
+			}
+
+			if a.toolFinished != nil {
+				a.toolFinished(ToolFinished{Elapsed: time.Since(started), Success: success})
 			}
 
 			s.Messages = append(s.Messages, message{Role: "tool", CallID: tool.ID, Content: result, OriginalBytes: &original, Command: tool.command, BashOK: bashOK, MCPOK: mcpOK})

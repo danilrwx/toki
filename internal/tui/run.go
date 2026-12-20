@@ -62,6 +62,8 @@ func (p *replyPreview) snapshot() string {
 }
 
 type runState struct {
+	action            string
+	actionSince       time.Time
 	stream            *replyPreview
 	operation         operation
 	cancel            context.CancelFunc
@@ -117,9 +119,13 @@ func (c *chat) runTurn(input agent.Input) tea.Cmd {
 }
 
 func (c *chat) startAnswer(work func(context.Context, func() []agent.Input, func(string)) (string, error)) tea.Cmd {
+	a, finished := c.agent, c.toolFinished
 	stream := new(replyPreview)
 	cmd := c.begin(answering, func(ctx context.Context) tea.Msg {
 		start := time.Now()
+
+		a.OnToolFinished(finished)
+		defer a.OnToolFinished(nil)
 
 		answer, err := work(ctx, c.steer.Take, stream.append)
 		if err == nil {
@@ -128,6 +134,8 @@ func (c *chat) startAnswer(work func(context.Context, func() []agent.Input, func
 
 		return result{answer: answer, err: err, elapsed: time.Since(start)}
 	})
+	c.action = "Waiting for model"
+	c.actionSince = c.started
 	c.stream = stream
 
 	return cmd

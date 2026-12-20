@@ -305,6 +305,17 @@ func (c *chat) activityLabel() string {
 	working := "Working (" + time.Since(c.started).Truncate(time.Second).String() + ")" + tokenStats(c.live.Request)
 
 	switch c.operation {
+	case answering:
+		if c.stopping {
+			working = "Stopping…"
+		} else if c.action != "" {
+			phase := c.action
+			if !c.actionSince.Equal(c.started) {
+				phase += " (" + time.Since(c.actionSince).Truncate(time.Second).String() + ")"
+			}
+
+			working = "Working (" + time.Since(c.started).Truncate(time.Second).String() + ") · " + phase + tokenStats(c.live.Request)
+		}
 	case runningShell:
 		working = "Local Bash · Esc cancel"
 	case refreshingCache:

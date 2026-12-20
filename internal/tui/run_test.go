@@ -183,3 +183,29 @@ func TestReturnRecapIsLocalAndOncePerReply(t *testing.T) {
 		t.Fatal(c.content)
 	}
 }
+
+func TestActionProgress(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.send("work")
+	defer c.finish()
+
+	c.Update(agent.ToolEvent{Name: "bash", Command: "cat main.go"})
+
+	if !strings.Contains(c.activityLabel(), "Running Bash") {
+		t.Fatal(c.activityLabel())
+	}
+
+	c.Update(agent.ToolFinished{})
+
+	if !strings.Contains(c.activityLabel(), "Waiting for model") {
+		t.Fatal(c.activityLabel())
+	}
+
+	c.stream.append("hello")
+	c.Update(tick{})
+
+	if !strings.Contains(c.activityLabel(), "Generating response") {
+		t.Fatal(c.activityLabel())
+	}
+}

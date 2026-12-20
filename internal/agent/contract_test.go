@@ -80,6 +80,10 @@ func TestLoopWithoutProcesses(t *testing.T) {
 		return shellOutput{Text: "failed", ExitCode: 2}, nil
 	})
 
+	var completed []ToolFinished
+
+	a.OnToolFinished(func(done ToolFinished) { completed = append(completed, done) })
+
 	var events []ToolEvent
 
 	a.emit = func(e ToolEvent) { events = append(events, e) }
@@ -109,6 +113,10 @@ func TestLoopWithoutProcesses(t *testing.T) {
 	answer, err := a.Turn(t.Context(), "task")
 	if err != nil || answer != "done" || !tools.closed || !tools.called || len(events) != 2 || events[0].Command != "test" || events[1].Name != "lookup" || a.Usage().Input != 200 {
 		t.Fatal(err, answer, events)
+	}
+
+	if len(completed) != 2 || completed[0].Success || !completed[1].Success {
+		t.Fatal(completed)
 	}
 
 	if stats := a.ContextStats(); stats.MeasuredResults != 2 || stats.OriginalBytes != len("exit 2\nfailedlookup{}") || stats.ProjectedBytes != stats.OriginalBytes {
