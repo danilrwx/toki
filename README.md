@@ -17,8 +17,9 @@ SPDX-License-Identifier: Apache-2.0
 </p>
 
 <p align="center">
-  <img src="docs/toki-readme.gif" width="900" alt="Toki, a coding agent for your terminal">
+  <img src="docs/screenshots/terminal-demo.gif" width="720" alt="Toki fixes a Python retry bug, runs the test and shows the diff">
 </p>
+<p align="center"><sub>Fix a retry bug, run the test, and inspect the diff.</sub></p>
 
 ## Quick start
 
@@ -107,14 +108,6 @@ Toki used **41% fewer estimated tokens than Pi** and **70% fewer than Codex CLI*
 <p align="center">
   <a href="docs/screenshots/terminal-chat.png"><img src="docs/screenshots/terminal-chat.png" width="720" alt="Toki fixes a retry limit and shows the Python code and diff in color"></a>
 </p>
-
-**Watch the terminal demo:** [download the Asciinema recording](docs/screenshots/terminal-demo.cast), then play it from the repository root:
-
-```sh
-asciinema play docs/screenshots/terminal-demo.cast
-```
-
-The [demo](docs/guide.md#readme-screenshots) runs real shell commands. A local mock supplies the replies, token counts and prices.
 
 <details>
 <summary>More screenshots: queue, cache, settings and usage</summary>
