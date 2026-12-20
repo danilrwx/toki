@@ -52,7 +52,8 @@ mkdir -p "$work/docs/man" "$work/docs/screenshots" "$work/scripts"
 cp scripts/install.sh "$work/scripts/"
 cp docs/man/tk.1 "$work/docs/man/"
 cp docs/guide.md docs/providers.md docs/mascot.svg "$work/docs/"
-cp docs/screenshots/terminal-demo.gif "$work/docs/screenshots/"
+cp docs/mascot-dark.svg docs/benchmark-pixel-*.svg "$work/docs/"
+cp docs/screenshots/terminal-demo*.gif "$work/docs/screenshots/"
 go mod vendor -o "$work/vendor"
 (
     goroot=$(go env GOROOT)
@@ -66,4 +67,4 @@ go mod vendor -o "$work/vendor"
             cat "$file"
         done
 ) > "$work/THIRD_PARTY_LICENSES"
-tar -czf "$output/toki_${GOOS}_${target#*/}.tar.gz" -C "$work" tk LICENSE README.md scripts/install.sh docs/guide.md docs/providers.md docs/mascot.svg docs/screenshots/terminal-demo.gif docs/man/tk.1 THIRD_PARTY_LICENSES
+tar -czf "$output/toki_${GOOS}_${target#*/}.tar.gz" -C "$work" tk LICENSE README.md scripts/install.sh docs/guide.md docs/providers.md docs/mascot.svg docs/mascot-dark.svg docs/benchmark-pixel-light.svg docs/benchmark-pixel-dark.svg docs/screenshots/terminal-demo.gif docs/screenshots/terminal-demo-light.gif docs/man/tk.1 THIRD_PARTY_LICENSES

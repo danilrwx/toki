@@ -27,8 +27,9 @@ import (
 type choice struct{ value, detail string }
 
 var commands = []choice{
-	{"/help", "Commands and shortcuts"},
 	{"/model", "Choose a model"},
+	{"/reasoning", "Choose reasoning effort"},
+	{"/help", "Commands and shortcuts"},
 	{"/models", "Choose or mark a default model"},
 	{"/settings", "Model, UI, cache and Bash environment"},
 	{"/statusline", "Choose and reorder status line widgets"},
@@ -51,11 +52,11 @@ var commands = []choice{
 	{"/steer", "During this turn · Enter"},
 	{"/handoff", "Draft a new chat for a goal · 1 request"},
 	{"/status", "Session, limits and activity by period"},
-	{"/compact", "Archive old tool data, reasoning and images locally"},
+	{"/archive", "Archive older tool data and images locally · no model request"},
+	{"/compact", "Summarize older messages · 1 request, no tools"},
 	{"/context", "Inspect history · compact, restore or auto"},
 	{"/cache", "Retention, refresh estimate, hits and usage"},
-	{"/effort", "Choose reasoning effort"},
-	{"/reasoning", "Choose reasoning effort · same as /effort"},
+	{"/effort", "Same as /reasoning"},
 	{"/mouse", "Toggle wheel scrolling / native selection"},
 	{"/paste", "Paste screenshot or text · Ctrl+V"},
 	{"/copy", "Copy the last answer as Markdown · Alt+C"},
@@ -141,7 +142,7 @@ func (c *chat) commandChoices(name, q, prefix string) {
 
 	switch name {
 	case "/context":
-		choices = []choice{{"", "Inspect current context"}, {"compact", "Same as /compact"}, {"restore", "Restore archived data and pause compaction"}, {"auto", "Resume the configured budget"}}
+		choices = []choice{{"", "Inspect current context"}, {"compact", "Summarize older messages · 1 request"}, {"summary", "Read the saved summary"}, {"archive", "Same as /archive"}, {"restore", "Restore archived data and pause compaction"}, {"auto", "Resume the configured budget"}}
 	case "/status":
 		choices = append(choices, choice{"", "Session and limits"}, choice{"savings", "Tool output and cache savings"})
 		for _, p := range terminal.Periods {

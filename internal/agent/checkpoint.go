@@ -38,6 +38,9 @@ type checkpointEntry struct {
 
 func (s *Session) inheritCheckpoint(parent *Session) {
 	s.ContextPaused = parent.ContextPaused
+	if parent.summaryEnd() <= len(s.Messages) {
+		s.Summary = parent.Summary
+	}
 
 	s.PortableReplay = parent.PortableReplay
 	for _, change := range parent.ModelChanges {
@@ -136,7 +139,7 @@ func (e checkpointEntry) projectAssistant(m *message) {
 
 func (s *Session) projection() []message {
 	if len(s.Archived) == 0 {
-		return requestHistory(s.Messages)
+		return requestHistory(s.summarized(s.Messages))
 	}
 
 	history := slices.Clone(s.Messages)
@@ -163,7 +166,7 @@ func (s *Session) projection() []message {
 		}
 	}
 
-	return requestHistory(history)
+	return requestHistory(s.summarized(history))
 }
 
 // Only compare a single literal, project-local cat operand. Never evaluate
@@ -283,7 +286,7 @@ func (a *Agent) candidates(level pressure) []checkpointEntry {
 	var candidates []checkpointEntry
 
 	for i, m := range s.Messages[:end] {
-		if hidden[i] {
+		if i < s.summaryEnd() || hidden[i] {
 			continue
 		}
 
@@ -434,6 +437,7 @@ func (a *Agent) compact(level pressure, used int, explicit bool) (int, error) {
 
 func (a *Agent) RestoreContext() error {
 	next := *a.session
+	next.Summary = nil
 	next.Archived = nil
 	next.ContextPaused = true
 
@@ -448,9 +452,9 @@ func (a *Agent) ResumeCompaction() error {
 }
 
 func (a *Agent) commitProjection(next *Session, delta int) error {
-	if delta != 0 || len(next.Archived) != len(a.session.Archived) {
+	if next.Summary != a.session.Summary || delta != 0 || len(next.Archived) != len(a.session.Archived) {
 		next.ContextTokens = next.contextSize() + delta
-		if next.ContextTokens <= 0 {
+		if next.ContextTokens <= 0 || next.Summary != a.session.Summary {
 			next.ContextTokens = estimateTokens(next.projection())
 		}
 
@@ -464,6 +468,8 @@ func (a *Agent) commitProjection(next *Session, delta int) error {
 	}
 
 	a.usageMu.Lock()
+	a.projected = 0
+	a.session.Summary = next.Summary
 	a.session.Archived = next.Archived
 	a.session.Compactions = next.Compactions
 	a.session.ContextPaused = next.ContextPaused

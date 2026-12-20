@@ -357,3 +357,43 @@ func TestResumeEffortUsesCurrentDefault(t *testing.T) {
 		})
 	}
 }
+
+func TestFailedReferenceKeepsPreviousOutput(t *testing.T) {
+	home := t.TempDir()
+	a := persistedAgent(t, home)
+	s := a.session
+
+	target, _, err := a.Branch(false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Close()
+
+	if err := a.IncludeLocal("pwd", "local observation"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := target.Reference(s.ID()); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(target.dir, "output", s.ID()+".log")
+
+	before, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(before), "local observation") {
+		t.Fatal("unexpected export")
+	}
+
+	if err := os.Truncate(filepath.Join(s.dir, "messages.jsonl"), s.Offset-5); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := target.Reference(s.ID()); err == nil {
+		t.Fatal("accepted truncated journal")
+	}
+
+	after, err := os.ReadFile(path)
+	if err != nil || string(before) != string(after) {
+		t.Fatal("published partial export")
+	}
+}

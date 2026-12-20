@@ -137,21 +137,19 @@ func (c *chat) status() string {
 		return line
 	}
 
-	// Keep usage and current limits readable before dropping them entirely.
+	// Keep the model and reasoning effort visible on narrow screens.
 	for _, step := range []struct {
 		id      config.Widget
 		compact bool
 	}{
 		{config.WidgetModel, true},
-		{config.WidgetEffort, false},
 		{config.WidgetGit, true},
 		{config.WidgetGit, false},
-		{config.WidgetModel, false},
 		{config.WidgetCost, false},
+		{config.WidgetUsage, false},
 		{config.WidgetContext, true},
 		{config.WidgetLimits, true},
 		{config.WidgetLimits, false},
-		{config.WidgetUsage, false},
 		{config.WidgetContext, false},
 	} {
 		label := labels[step.id]
@@ -174,7 +172,16 @@ func (c *chat) status() string {
 		}
 	}
 
-	return ""
+	model, effort := labels[config.WidgetModel].full, labels[config.WidgetEffort].full
+	if model == "" {
+		return ansi.Truncate(effort, c.width, "…")
+	}
+
+	if space := c.width - ansi.StringWidth(effort) - 1; effort != "" && space >= 2 {
+		return ansi.Truncate(model, space, "…") + " " + effort
+	}
+
+	return ansi.Truncate(model, c.width, "…")
 }
 
 func singleLine(s string) string {

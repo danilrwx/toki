@@ -297,10 +297,14 @@ func (c *chat) activityLabel() string {
 	working := "Working (" + time.Since(c.started).Truncate(time.Second).String() + ")" + tokenStats(c.live.Request)
 
 	switch c.operation {
+	case runningShell:
+		working = "Local Bash · Esc cancel"
 	case refreshingCache:
 		working = "Cache refresh · Esc cancel"
 	case askingAside:
 		working = "Side question · Esc cancel"
+	case compacting:
+		working = "Summarizing context · Esc cancel"
 	case generatingBrief:
 		working = "Handoff · Esc cancel"
 	}

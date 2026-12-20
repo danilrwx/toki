@@ -112,6 +112,7 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 
 | Action | Key or command |
 |---|---|
+| Run Bash without a model request | `!command` adds the command and output to context; `!!command` displays output only |
 | Send a prompt / insert a newline | Enter / Ctrl+J or Alt+Enter |
 | Search project files / saved conversations | `@` / `@@` at the end of the draft |
 | Recall a prompt / search prompt history | ↑/↓ on empty input / Ctrl+R |
@@ -124,14 +125,25 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Choose a model / reasoning level | Ctrl+P or `/model` / `/reasoning` |
 | Show exact Bash commands instead of summaries | Ctrl+O or `/bash` |
 | Clear the screen without deleting scrollback | Ctrl+L or `/clear`; scroll up or press PgUp to see earlier messages |
+| Jump to your previous / next message | Alt+PgUp / Alt+PgDn |
 | Scroll / jump to the beginning or end | Wheel or PgUp/PgDn / Ctrl+Home or Ctrl+End |
 | Paste a screenshot or text | Ctrl+V or `/paste` |
 | Copy text to clipboard | Left drag and release, or double-click to copy a whole line without surrounding whitespace |
 | Copy the last answer as Markdown | `/copy` or Alt+C (`/clip` also works) |
 | Quote text in the draft | Right drag and release, or double right-click to quote a whole line |
 | Select text for native copy | Shift+drag, or `/mouse` then drag |
-| Cancel the active turn / quit while idle | Esc / Ctrl+D on empty input or `/exit` |
+| Cancel the active turn / quit while idle | Esc / Ctrl+D to save a draft and exit, or `/exit` on empty input |
 | Suspend Toki and resume from the shell | Ctrl+Z, then `fg` |
+
+**Model and reasoning.** Type `/` for `/model` and `/reasoning` at the top of the menu. The status line keeps the model and reasoning level ahead of token counts and limits when space is tight.
+
+**Local Bash.** At an idle prompt, enter `!git status` to share a result with the next model request, or `!!git status` to keep it out of the journal and model context. Both run immediately in the project with the configured Bash environment, timeout and output limit. Pasted and multiline commands require a second Enter. Esc cancels the process but cannot undo its effects. `!!` is not a sandbox: files and changes remain accessible to later commands.
+
+**Secret warning.** Toki checks outgoing prompt text locally, including expanded pastes, queue entries and steering. For a likely key, token or password, edit the text or repeat the same send shortcut to confirm. Noninteractive requests fail instead. `!` runs locally but withholds a suspected secret from the conversation. These checks are heuristic. They don't inspect images or automatically screen agent tool calls and results.
+
+**Draft recovery.** Ctrl+D saves unsent text and images locally before quitting. Reopen the session with `tk -r` or `/resume` to review the draft. Nothing is sent automatically. A new chat with only a draft appears as `Draft` in `/resume` and does not replace the last active chat. Existing conversations also save changes on the 15-second idle check and on chat switches. Drafts are stored unencrypted in a private `draft.json` next to the journal. Bash and slash commands, edits of earlier turns and suspected secrets are not saved as drafts.
+
+**Temporary provider errors.** On HTTP 429, 502, 503 or 504, Toki retries the same model request up to twice after 1 and 2 seconds. A longer `Retry-After` takes precedence; over 30 seconds, Toki stops instead. Esc cancels the wait. There is no automatic replay of tools or partial streams. Reported usage, explicit quota exhaustion and cache refreshes disable retries.
 
 **Quick settings.** `/settings` shows current values. Type to filter, use ↑/↓ and Enter to choose, and Esc to go back. Enter saves the choice to the active configuration file, including a custom `--config` file. For example, `/settings extended off` sets `context.extended: false` immediately and on future launches. Mouse and Bash display use `ui.mouse` and `ui.show_bash`. `/settings effort low` saves `low` for the active model and applies it immediately. Other models keep their own defaults. `/reasoning` (also `/effort`) overrides it for the current chat. New chats use the saved default, and resumed chats keep their override only if that default has not changed. Model sets the launch default in `<config>.default-model` without switching the current chat. Use `/model`, `/effort`, `/mouse` or `/bash` for changes that leave these defaults alone. `keepalive` can incur charges; `environment all` may expose credentials. Existing `allow` and `deny` rules still apply.
 
@@ -265,16 +277,27 @@ See [provider configuration and migration](providers.md) for details. Toki shows
 
 ## Context checkpoints
 
-Use `/context` to inspect the working set. A checkpoint changes what the **next** model request includes, without deleting or rewriting any messages in the local journal. These commands do not call a model or execute commands:
+Use `/context` to inspect the working set. A checkpoint changes what the **next** model request includes, without deleting or rewriting any messages in the local journal. Changing the prefix can cause a cache miss.
 
-- `/compact` (also `/context compact`) archives eligible tool arguments, results, reasoning and images now. Changing a prefix can cause a cache miss.
+- `/compact [focus]` (or `/context compact`) asks the current model to summarize older messages. For example, `/compact preserve the migration plan and failing tests`. This costs one model request without tools. Esc cancels it. The summary replaces the older prefix only if it reduces the estimated size. System instructions and recent messages stay in context.
+- `/context summary` shows the saved summary locally. Another `/compact` updates it instead of rereading the entire journal.
+- `/archive` (also `/context archive`) runs the previous local `/compact` operation. It archives eligible tool arguments, results, reasoning and images without calling a model.
 - `/context restore` reverses checkpoint changes and pauses automatic compaction for this chat. Normal output filtering and exact-repeat folding still apply.
 - `/context auto` resumes the configured policy. Select `auto` or a positive budget to enable it.
 
-**Automatic checkpoints are on by default.** Choose **Context budget** in `/settings` or set it in YAML:
+Manual summaries aim to keep about a third of recent conversation tokens, up to 20K. Toki prefers whole turns and can split a long turn between complete tool batches. It skips very short prefixes. If the older part exceeds the summary request budget, Toki processes one prefix per invocation. Run `/compact` again to continue. A summary can miss details; `/context restore` also removes the summary.
+
+**When context fills** (`/settings action`) controls what happens. **Context budget** (`/settings budget`) controls when it happens. Set the budget to `off` for manual commands only.
+
+- `archive`: local archiving only. No extra model requests.
+- `compact` (default): ask the model for a summary at 85% of the window, at the configured token budget, or on overflow. Skip the earlier cache-economy check.
+- `hybrid`: try local archiving first. Summarize if the estimate still exceeds the threshold. On a provider overflow, retry after a successful archive; otherwise try a summary.
+
+Compact and hybrid use quota. Toki makes at most one automatic summary request per turn. Both manual commands work regardless of these settings.
 
 ```yaml
 context:
+  action: compact  # archive, compact or hybrid
   budget: auto  # auto, off (also 0), or a positive token count
   keep_turns: 2
 ```
@@ -285,11 +308,11 @@ context:
 
 Before each normal model request, including tool round trips, Toki estimates the next input. In `auto` mode it compares the estimate to the model window displayed by `/context`. From 70% it weighs estimated savings against losing the previous cached prefix. At 85% it prioritizes fitting the request. At 95% it can also shorten older tool calls and archive their successful results inside the protected turns, preserving the latest tool batch and recent images. A fixed budget keeps its 80% cost check and 100% threshold, with the same emergency rule near a known model limit.
 
-Toki skips a planned checkpoint unless it can reclaim at least 50% of the estimated input, even near the window limit. This prevents small changes from repeatedly invalidating the cached prefix. A manual checkpoint or a confirmed overflow bypasses this minimum.
+Toki skips a planned local archive unless it can reclaim at least 50% of the estimated input, even near the window limit. This prevents small changes from repeatedly invalidating the cached prefix. A manual checkpoint or a confirmed overflow bypasses this minimum.
 
 If the provider explicitly rejects the input as too long, Toki can try one more model request per turn after a successful emergency checkpoint, within the turn request limit. This works even for unknown windows. The retry does not execute previous commands again. There is no automatic retry for a generic error, a timeout, an authentication error, a quota failure, or if there is nothing to shrink. `/context restore` pauses automatic changes; `budget: off` disables them, including overflow recovery. A soft budget cannot guarantee a fit. The full journal remains on disk.
 
-Toki keeps instructions, user text, assistant text and the last `keep_turns` turns. For older successful Bash and MCP calls, it replaces arguments of at least 256 bytes with a marker. Call IDs, names and results stay paired. Toki also omits old Responses reasoning from replay. The estimate excludes savings from opaque reasoning: its byte length is not a token count.
+Local archiving keeps instructions, user text, assistant text and the last `keep_turns` turns. For older successful Bash and MCP calls, it replaces arguments of at least 256 bytes with a marker. Call IDs, names and results stay paired. Toki also omits old Responses reasoning from replay. The estimate excludes savings from opaque reasoning: its byte length is not a token count.
 
 Older successful Bash and MCP results of at least 2 KiB can be replaced with a path under `$TOKI_OUTPUT`. Manual, forced and emergency checkpoints lower this threshold to 256 bytes. For simple `cat relative/path` reads, Toki compares regular files under the project root and marks outdated results from 256 bytes. It never evaluates command text to check freshness. Failed commands, partial Bash output and ` # raw` reads stay visible. A checkpoint omits older image payloads, not the accompanying text. Originals remain in session storage. This saves context, **not disk space**.
 
@@ -478,7 +501,7 @@ make install # build and install ~/.local/bin/tk
 
 ### README screenshots
 
-Run `make screenshots` from the repository root to regenerate the five PNGs, the README animation and the Asciinema recording in `docs/screenshots/`. Run `make screenshots-check` to compare fresh captures with the saved files. Both commands build a temporary `tk` and leave your installed binary alone.
+Run `make screenshots` from the repository root to regenerate the five PNGs, both themes of the README animation and the Asciinema recording in `docs/screenshots/`. The same command draws both pixel charts from `benchmarks/results.csv` and derives the dark ibis from `docs/mascot.svg`. Run `make screenshots-check` to compare fresh captures with the saved files. Both commands build a temporary `tk` and leave your installed binary alone.
 
 The animation plays in the README. To replay the same repair in your terminal, run `asciinema play docs/screenshots/terminal-demo.cast`. Only terminal playback requires Asciinema.
 
