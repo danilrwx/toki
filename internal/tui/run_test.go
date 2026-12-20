@@ -62,7 +62,13 @@ func TestEditPreservesAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c.pick("edit")
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if c.picker != "" {
+		t.Fatal("single escape opened rewind")
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
 
 	if c.editor.Value() != "look" || len(c.images) != 1 || c.images[0] != "fixture" {

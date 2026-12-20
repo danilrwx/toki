@@ -117,7 +117,7 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Search project files / saved conversations | `@` / `@@` at the end of the draft |
 | Recall a prompt / search prompt history | ↑/↓ on empty input / Ctrl+R |
 | Edit the draft externally while idle | Ctrl+G, using `$VISUAL` or `$EDITOR` |
-| Edit an earlier request in a new branch | Tab on empty input → ↑/↓ → `e` → edit → Enter |
+| Edit an earlier request in a new branch | Double Esc or Tab on empty input → ↑/↓ → Enter → edit → Enter |
 | Inspect MCP servers, tools and OAuth logins | `/mcp` |
 | Sign in / forget a local login | `/login` / `/logout` |
 | Open quick settings | `/settings` |
