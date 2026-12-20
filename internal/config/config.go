@@ -52,11 +52,12 @@ func Create(path string) error {
 	return errors.Join(err, f.Close())
 }
 
-func (cfg File) ConfigureAgent(a *agent.Agent) {
-	a.SetServers(cfg.Servers)
-	a.SetBashEnv(cfg.Bash)
-	a.SetCachePolicy(cfg.Cache)
-	cfg.ConfigureContext(a)
+func (cfg File) OpenPolicy() agent.OpenPolicy {
+	return agent.OpenPolicy{SelectOnOpen: cfg.UI.ResumeLastViewed}
+}
+
+func (cfg File) AgentSettings(alias string) agent.Settings {
+	return agent.Settings{Servers: cfg.Servers, Bash: cfg.Bash, Cache: cfg.Cache, Context: cfg.ContextPolicy(cfg.Models[alias])}
 }
 
 type File struct {
@@ -177,12 +178,6 @@ func (cfg File) ModelEffort(alias string, model agent.Model) string {
 	}
 
 	return model.Reasoning
-}
-
-func (cfg File) ConfigureContext(a *agent.Agent) {
-	model := cfg.Models[a.Session().Alias]
-	policy := cfg.ContextPolicy(model)
-	a.SetContextPolicy(policy)
 }
 
 func (cfg File) ContextPolicy(model agent.Model) agent.ContextPolicy {

@@ -231,11 +231,23 @@ func (s *Session) Close() {
 	}
 }
 
+// Opening for inspection is the default, including internal branch creation.
 func (s *Session) Start(model Model, alias string, emit Emit, instructions string) (*Agent, error) {
+	return s.StartWithPolicy(model, alias, emit, instructions, OpenPolicy{})
+}
+
+type OpenPolicy struct{ SelectOnOpen bool }
+
+func (s *Session) StartWithPolicy(model Model, alias string, emit Emit, instructions string, policy OpenPolicy) (*Agent, error) {
 	a := newAgent(model, emit, instructions, s.paths)
 
 	endpoint := endpointID(model)
+
 	if len(s.Messages) > 0 {
+		if s.dir != "" && s.lock == nil {
+			return nil, errors.New("session not locked")
+		}
+
 		if s.Endpoint != endpoint || s.Binding != "" && s.Binding != connectionID(model) {
 			return nil, errors.New("refusing to send saved history to a different endpoint")
 		}
@@ -308,6 +320,12 @@ func (s *Session) Start(model Model, alias string, emit Emit, instructions strin
 	if s.HasTurns() {
 		if err := s.materialize(s.Archived); err != nil {
 			return nil, fmt.Errorf("restore checkpoint: %w", err)
+		}
+	}
+
+	if policy.SelectOnOpen {
+		if err := s.SelectOpened(); err != nil {
+			return nil, err
 		}
 	}
 

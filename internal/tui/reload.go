@@ -66,7 +66,7 @@ func (c *chat) reload() tea.Cmd {
 
 	c.stopLimits()
 	c.cfg, c.workspace = cfg, workspace
-	cfg.ConfigureAgent(c.agent)
+	c.agent.Configure(cfg.AgentSettings(c.agent.Session().Alias))
 	c.agent.AddSkill(instructions)
 	c.expanded = cfg.UI.ShowBash
 	c.view.MouseWheelEnabled = cfg.UI.Mouse == nil || *cfg.UI.Mouse

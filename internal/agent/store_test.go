@@ -170,6 +170,10 @@ func TestReopenClosedSessionRequiresLock(t *testing.T) {
 	id := s.ID()
 	s.Close()
 
+	if _, err := s.Start(Model{ID: "test"}, "test", nil, ""); err == nil || err.Error() != "session not locked" {
+		t.Fatal("started closed session", err)
+	}
+
 	next, err := s.OpenSaved(id)
 	if err != nil {
 		t.Fatal(err)

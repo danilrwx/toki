@@ -180,7 +180,7 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 
 	file, tty := out.(*os.File)
 	interactive := tty && !print && term.IsTerminal(in.Fd()) && term.IsTerminal(file.Fd())
-	request := sessionRequest{id: sessionID, resume: c.Bool("resume"), cont: c.Bool("continue"), interactive: interactive, prompt: input != "", lastViewed: cfg.UI.ResumeLastViewed}
+	request := sessionRequest{id: sessionID, resume: c.Bool("resume"), cont: c.Bool("continue"), interactive: interactive, prompt: input != "", lastViewed: cfg.OpenPolicy().SelectOnOpen}
 
 	session, err := request.open(ctx, paths, in, file, cfg.UI.Mouse == nil || *cfg.UI.Mouse)
 	if err != nil || session == nil {
@@ -251,16 +251,12 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 		}
 	}
 
-	a, err := session.Start(model, alias, emit, instructions)
-	if err == nil && cfg.UI.ResumeLastViewed {
-		err = session.SelectOpened()
-	}
-
+	a, err := session.StartWithPolicy(model, alias, emit, instructions, cfg.OpenPolicy())
 	if err != nil {
 		return err
 	}
 
-	cfg.ConfigureAgent(a)
+	a.Configure(cfg.AgentSettings(alias))
 
 	if !print {
 		defer printResume(log, session, customConfig)

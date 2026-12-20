@@ -61,7 +61,7 @@ func (c *chat) open(a *agent.Agent) {
 	c.nextModel = nil
 	c.stopLimits()
 	c.codexLimits = agent.Limits{}
-	c.cfg.ConfigureAgent(a)
+	a.Configure(c.cfg.AgentSettings(a.Session().Alias))
 	c.transcript = transcript{view: c.view, expanded: c.cfg.UI.ShowBash}
 	c.view.SetContent("")
 	c.view.GotoTop()
@@ -124,11 +124,7 @@ func (c *chat) startAgent(s *agent.Session, model agent.Model, alias string, nam
 		return nil, err
 	}
 
-	a, err := s.Start(model, alias, c.emit, instructions)
-	if err == nil && c.cfg.UI.ResumeLastViewed {
-		err = s.SelectOpened()
-	}
-
+	a, err := s.StartWithPolicy(model, alias, c.emit, instructions, c.cfg.OpenPolicy())
 	if err != nil {
 		return nil, err
 	}

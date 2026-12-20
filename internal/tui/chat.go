@@ -173,7 +173,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 	}
 
 	c.agent = a
-	cfg.ConfigureAgent(a)
+	a.Configure(cfg.AgentSettings(alias))
 
 	defer func() { c.agent.Session().Close() }()
 

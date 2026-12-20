@@ -21,6 +21,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/danilrwx/toki/internal/mcp"
 )
 
 const (
@@ -60,6 +62,21 @@ type RetryWait struct {
 
 // OnRetry reports the bounded transport wait, not provider response text.
 func (a *Agent) OnRetry(fn func(RetryWait)) { a.onRetry = fn }
+
+// Settings contains the policies that may be reapplied between turns.
+type Settings struct {
+	Servers mcp.Servers
+	Bash    BashEnv
+	Cache   CachePolicy
+	Context ContextPolicy
+}
+
+func (a *Agent) Configure(settings Settings) {
+	a.SetServers(settings.Servers)
+	a.SetBashEnv(settings.Bash)
+	a.SetCachePolicy(settings.Cache)
+	a.SetContextPolicy(settings.Context)
+}
 
 type Agent struct {
 	onRetry       func(RetryWait)

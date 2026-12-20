@@ -147,7 +147,7 @@ func (c *chat) applyModel(p modelChoice) bool {
 	c.recentModels = slices.DeleteFunc(c.recentModels, func(id string) bool { return id == p.alias })
 	c.recentModels = append([]string{p.alias}, c.recentModels...)
 	c.recentModels = c.recentModels[:min(5, len(c.recentModels))]
-	c.cfg.ConfigureContext(c.agent)
+	c.applyContextPolicy()
 	c.add("Model · " + p.alias)
 
 	return true
@@ -245,4 +245,9 @@ func (c *chat) modelView() string {
 	}
 
 	return c.choicePanel("Select model · this chat", q, "↑↓ Select · ←→ Reasoning · Enter Apply · Ctrl+D Default · Esc Cancel", details, func(item choice) string { return c.modelLabel(item) + "  " + item.detail })
+}
+
+func (c *chat) applyContextPolicy() {
+	model := c.cfg.Models[c.agent.Session().Alias]
+	c.agent.SetContextPolicy(c.cfg.ContextPolicy(model))
 }

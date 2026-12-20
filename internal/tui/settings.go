@@ -297,14 +297,14 @@ func (c *chat) settings(arg string) tea.Cmd {
 			}
 
 			c.cfg.Context.Extended = new(value == "on")
-			c.cfg.ConfigureContext(c.agent)
+			c.applyContextPolicy()
 		case "action":
 			if !save("context", "action", value) {
 				return nil
 			}
 
 			c.cfg.Context.Action = value
-			c.cfg.ConfigureContext(c.agent)
+			c.applyContextPolicy()
 
 			if c.cfg.Context.Budget.String() == "off" {
 				c.settingNotice("Automatic context management is off · /settings budget")
@@ -321,7 +321,7 @@ func (c *chat) settings(arg string) tea.Cmd {
 				return nil
 			}
 
-			c.cfg.ConfigureContext(c.agent)
+			c.applyContextPolicy()
 
 			if value != "off" && c.agent.Session().ContextPaused {
 				c.settingNotice("Paused in this chat · /context auto to resume")
