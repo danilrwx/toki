@@ -67,91 +67,6 @@ func (c *chat) contextLabel() string {
 	return fmt.Sprintf("%s%.1f%%/%s", approx, pct, terminal.TokenCount(limit))
 }
 
-func (c *chat) status() string {
-	if c.nextModel != nil {
-		return ansi.Truncate(c.agent.Session().Alias+" · "+c.currentEffort()+" → "+c.nextModel.alias, c.width, "…")
-	}
-
-	if c.agent.Session().Alias == "" {
-		return "Select a model · Ctrl+P · /login"
-	}
-
-	m := c.cfg.Models[c.agent.Session().Alias]
-
-	effort := c.currentEffort()
-
-	usage := c.contextLabel()
-
-	name := m.ID
-	if m.Provider != "" {
-		name = m.Provider + "/" + m.ID
-	}
-
-	stats := c.agent.Stats()
-	total := usageFooter(stats.Total)
-	limits := c.limitLabel(time.Now())
-	short, _, _ := strings.Cut(usage, "/")
-	shortLimits := strings.ReplaceAll(strings.TrimSuffix(limits, " left"), " · ", " ")
-
-	prices := []string{""}
-
-	if estimate := costLabel(stats.Total); estimate != "" {
-		prices = append([]string{estimate}, prices...)
-	}
-
-	for _, cost := range prices {
-		join := func(fields ...string) string {
-			var parts []string
-
-			for _, v := range fields {
-				if v != "" {
-					parts = append(parts, v)
-				}
-			}
-
-			if cost != "" {
-				parts = append(parts, cost)
-			}
-
-			return strings.Join(parts, " · ")
-		}
-		for _, row := range [][2]string{
-			{join(name, effort, usage, total), limits},
-			{join(m.ID, effort, usage, total), limits},
-			{join(m.ID, effort, short, total), shortLimits},
-			{join(m.ID, effort, usage), limits},
-			{join(m.ID, effort, short), shortLimits},
-			{join(m.ID, effort, usage, total), ""},
-			{join(m.ID, effort, usage), ""},
-			{join(m.ID, effort, short), ""},
-		} {
-			left, right := row[0], row[1]
-			if left == "" {
-				continue
-			}
-
-			gap := c.width - ansi.StringWidth(left) - ansi.StringWidth(right)
-			if right == "" && gap >= 0 {
-				return strings.Map(terminal.Clean, left)
-			}
-
-			if gap >= 2 {
-				return strings.Map(terminal.Clean, left) + strings.Repeat(" ", gap) + right
-			}
-		}
-	}
-
-	m.ID = strings.Map(terminal.Clean, m.ID)
-	effort = strings.Map(terminal.Clean, effort)
-
-	space := c.width - ansi.StringWidth(effort) - 1
-	if space < 2 {
-		return ansi.Truncate(m.ID, c.width, "…")
-	}
-
-	return ansi.Truncate(m.ID, space, "…") + " " + effort
-}
-
 func (c *chat) modelMenu() bool {
 	return c.picker == "" && c.editIndex == 0 && (strings.HasPrefix(c.editor.Value(), "/model ") || strings.HasPrefix(c.editor.Value(), "/models "))
 }
@@ -167,6 +82,16 @@ func (c *chat) View() string {
 	return screen
 }
 
+// Keep the input area at the bottom, even when the transcript is empty.
+func (c *chat) inputAreaTop() int {
+	rows := c.visibleRows()
+	if rows > 0 {
+		rows++ // Transcript spacer.
+	}
+
+	return max(rows, c.height-c.inputAreaRows())
+}
+
 func (c *chat) viewScreen() string {
 	if c.drag != nil {
 		return c.drag.highlight()
@@ -180,13 +105,14 @@ func (c *chat) viewScreen() string {
 		return c.statsPanel.view(c.width, c.height)
 	}
 
-	if c.showMascot() {
-		return c.mascot()
-	}
-
 	var rows []string
 
-	if height := c.visibleRows(); height > 0 {
+	top := c.inputAreaTop()
+
+	switch height := c.visibleRows(); {
+	case c.showMascot():
+		rows = append(rows, c.mascot(top))
+	case height > 0:
 		v := c.view
 		v.Height = height
 
@@ -196,6 +122,11 @@ func (c *chat) viewScreen() string {
 		}
 
 		rows = append(rows, v.View(), hint)
+		for range top - height - 1 {
+			rows = append(rows, "")
+		}
+	default:
+		rows = make([]string, top)
 	}
 
 	if n := c.visible(); n > 0 {
@@ -290,7 +221,9 @@ func (c *chat) viewScreen() string {
 		rows = append(rows, hint)
 	}
 
-	rows = append(rows, terminal.Dim.Render(ansi.Truncate(c.status(), c.width, "…")))
+	if c.statusRows() > 0 {
+		rows = append(rows, terminal.Dim.Render(c.status()))
+	}
 
 	screen := strings.Join(rows, "\n")
 

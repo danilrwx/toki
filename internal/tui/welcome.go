@@ -16,6 +16,7 @@ package tui
 
 import (
 	_ "embed"
+	"math"
 	"strings"
 	"time"
 
@@ -25,8 +26,12 @@ import (
 	"github.com/danilrwx/toki/internal/terminal"
 )
 
+func (c *chat) canAnimateMascot() bool {
+	return c.frame > 0 && c.cfg.WelcomeEnabled() && len(c.thread) == 0 && c.cancel == nil && c.width >= 24 && c.height >= 10
+}
+
 func (c *chat) showMascot() bool {
-	return c.frame > 0 && len(c.thread) == 0 && c.cancel == nil && c.editor.Value() == "" && c.picker == "" && len(c.menu) == 0 && c.width >= 42 && c.height >= 11
+	return c.canAnimateMascot() && c.ibisHeight(c.inputAreaTop()) >= 4
 }
 
 type blink struct{ frame int }
@@ -42,25 +47,16 @@ func (c *chat) welcome() tea.Cmd {
 }
 
 func (c *chat) animate() tea.Cmd {
-	if !c.showMascot() {
+	if !c.canAnimateMascot() {
 		return nil
 	}
 
 	frame := c.frame
 
-	delay := 280 * time.Millisecond
-	if c.ibisHeight() >= ibisHeight {
-		delay = 110 * time.Millisecond
-	} else if frame%14 == 7 {
-		delay = 120 * time.Millisecond
-	}
-
-	return tea.Tick(delay, func(time.Time) tea.Msg { return blink{frame} })
+	return tea.Tick(110*time.Millisecond, func(time.Time) tea.Msg { return blink{frame} })
 }
 
-func (c *chat) mascot() string {
-	blinking := c.frame%14 == 7
-
+func (c *chat) mascot(height int) string {
 	version := c.cfg.Version
 	if version == "" {
 		version = "dev"
@@ -71,61 +67,23 @@ func (c *chat) mascot() string {
 		labels = append(labels, c.welcomeUpdate)
 	}
 
-	available := c.height - len(labels) - 2
+	frame := (c.frame - 1) % len(midnightFrames)
+	bird := scaleIbis(midnightFrames[frame], c.ibisHeight(height))
+	lines, width := midnightLayers(frame, bird, c.width, height-len(labels)-1)
+	pad := strings.Repeat(" ", (c.width-width)/2)
 
-	var lines []string
-
-	bodyWidth := 0
-
-	switch {
-	case c.ibisHeight() >= ibisHeight:
-		lines = scaleIbis(midnightIbis[max(0, c.frame-1)%len(midnightIbis)], c.ibisHeight())
-	case available >= 17 && c.width >= 46:
-		lines = largeMascot(blinking)
-		bodyWidth = 29
-	case available >= 13:
-		lines = mediumMascot(blinking)
-		bodyWidth = 24
-	default:
-		eye := "⠳⠇"
-		if blinking {
-			eye = "⠒⠂"
-		}
-
-		lines = []string{
-			" ⣠⠴⠒⠢⣄",
-			"⠜⠋⠉⣩⠞⠉⠙⢦",
-			" ⢀⠞⠁ " + eye + "⠈⠳⣄",
-			" ⠘⠤⠄⠠⠄⠂⠘⠉⠢⣳",
-		}
+	for y, line := range lines {
+		lines[y] = pad + strings.TrimRight(line, " ")
 	}
 
-	// Center the body over the labels, leaving room for the beak on the right.
-	width := 0
-	for _, line := range lines {
-		width = max(width, ansi.StringWidth(line))
-	}
-
-	left := (c.width - width) / 2
-	if bodyWidth > 0 {
-		left = min((c.width-bodyWidth)/2, c.width-width)
-	}
-
-	pad := strings.Repeat(" ", max(0, left))
-	for i, line := range lines {
-		lines[i] = pad + ansi.Truncate(line, c.width-len(pad), "…")
-	}
-
-	if available > len(lines) {
-		lines = append(lines, "")
-	}
+	lines = append(lines, "")
 
 	for _, label := range labels {
 		label = ansi.Truncate(label, c.width-2, "…")
 		lines = append(lines, strings.Repeat(" ", (c.width-ansi.StringWidth(label))/2)+label)
 	}
 
-	space := c.height - len(lines)
+	space := height - len(lines)
 
 	return strings.Repeat("\n", space/2) + strings.Join(lines, "\n") + strings.Repeat("\n", space-space/2)
 }
@@ -133,11 +91,13 @@ func (c *chat) mascot() string {
 const (
 	ibisWidth  = 39
 	ibisHeight = 19
+	waveWidth  = 79
+	waveHeight = 22
 )
 
-func (c *chat) ibisHeight() int {
+func (c *chat) ibisHeight(height int) int {
 	// Reserve two label rows and two rows of breathing room.
-	available := c.height - 4
+	available := height - 4
 	if c.welcomeUpdate != "" {
 		available--
 	}
@@ -145,35 +105,117 @@ func (c *chat) ibisHeight() int {
 	return min(2*ibisHeight, available, (c.width-2)*ibisHeight/ibisWidth)
 }
 
-// The supplied Midnight Unix demo has 22 rows per frame. Keep the
-// Braille ibis, not the demo's ASCII wave, text or terminal controls.
+// Keep the Braille ibis from the Midnight Unix demo.
 //
 //go:embed midnight.txt
 var midnightArt string
 
-var midnightIbis = func() [][ibisHeight][ibisWidth]rune {
-	const frameHeight, firstColumn = 22, 18
+var midnightFrames = func() [][ibisHeight][ibisWidth]rune {
+	const firstColumn, frameHeight = 18, 22
 
 	rows := strings.Split(strings.TrimSuffix(midnightArt, "\n"), "\n")
 	frames := make([][ibisHeight][ibisWidth]rune, 0, len(rows)/frameHeight)
 
 	for start := 0; start+frameHeight <= len(rows); start += frameHeight {
-		var art [ibisHeight][ibisWidth]rune
-		for y, row := range rows[start : start+ibisHeight] {
-			cells := []rune(row)
+		var frame [ibisHeight][ibisWidth]rune
 
-			for x := range art[y] {
-				if i := x + firstColumn; i < len(cells) && cells[i] >= '⠁' && cells[i] <= '⣿' {
-					art[y][x] = cells[i] - '⠀'
+		for y, row := range rows[start : start+ibisHeight] {
+			for x, ch := range []rune(row) {
+				if x >= firstColumn && x < firstColumn+ibisWidth && ch >= '⠁' && ch <= '⣿' {
+					frame[y][x-firstColumn] = ch - '⠀'
 				}
 			}
 		}
 
-		frames = append(frames, art)
+		frames = append(frames, frame)
 	}
 
 	return frames
 }()
+
+func midnightLayers(frame int, bird []string, width, height int) ([]string, int) {
+	if width < waveWidth || height < waveHeight {
+		return bird, ansi.StringWidth(bird[0])
+	}
+
+	// Expand the viewport, not the wave. Keep the same center and cell spacing.
+	birdTop := (height - len(bird)) / 2
+	origin := (height-waveHeight)/2 + waveHeight - 1
+	lines := make([]string, height)
+
+	for y := range lines {
+		var foreground string
+		if i := y - birdTop; i >= 0 && i < len(bird) {
+			foreground = bird[i]
+		}
+
+		lines[y] = waveRow(foreground, width, func(x int) byte {
+			return ripple(x-width/2, y-origin, frame)
+		})
+	}
+
+	return lines, width
+}
+
+func waveRow(foreground string, width int, dotAt func(int) byte) string {
+	bird := []rune(foreground)
+	left := (width - len(bird)) / 2
+
+	var row strings.Builder
+
+	var background strings.Builder
+
+	for x := range width {
+		if i := x - left; i >= 0 && i < len(bird) && bird[i] != ' ' {
+			row.WriteString(dimWave(background.String()))
+			background.Reset()
+			row.WriteRune(bird[i])
+
+			continue
+		}
+
+		background.WriteByte(dotAt(x))
+	}
+
+	row.WriteString(dimWave(strings.TrimRight(background.String(), " ")))
+
+	return row.String()
+}
+
+// Rings propagate from one point at the bottom center. Compute the radius
+// at each column so a ring continues beyond the pane without repeating.
+func ripple(x, y, frame int) byte {
+	const spacing = 24
+
+	cycle := len(midnightFrames) / 2
+	phase := float64(frame%cycle) * spacing / float64(cycle)
+	// Project the rings onto a sloped plane. The row term keeps the fronts
+	// crossing both sides even when circular arcs flatten in a wide pane.
+	depth := math.Abs(float64(y))
+	distance := math.Hypot(float64(x), 1.8*depth) + 2*depth - phase
+
+	if distance >= 0 {
+		band := math.Mod(distance, spacing)
+		switch {
+		case band < 1:
+			return '+'
+		case band < 2:
+			return ':'
+		case band < 4:
+			return '.'
+		}
+	}
+
+	return ' '
+}
+
+func dimWave(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return s
+	}
+
+	return terminal.Dim.Render(s)
+}
 
 // These fine lines sit inside the swept crest and down the neck. Coordinates
 // are Braille dots at 2× scale, where a strand can be thinner than a source dot.
@@ -211,6 +253,27 @@ func scaleIbis(frame [ibisHeight][ibisWidth]rune, height int) []string {
 	dots := [4][2]rune{{1, 8}, {2, 16}, {4, 32}, {64, 128}}
 
 	solid := func(x, y int) bool { return frame[y/4][x/2]&dots[y%4][x%2] != 0 }
+	visible := func(x, y int) bool {
+		sx, sy := x*ibisWidth/width, y*ibisHeight/height
+		if height >= ibisHeight {
+			return solid(sx, sy)
+		}
+
+		// Use coverage when shrinking so thin strokes do not vanish just
+		// because they fall between two sample points.
+		x1, y1 := (x+1)*ibisWidth/width, (y+1)*ibisHeight/height
+		ink := 0
+
+		for py := sy; py < y1; py++ {
+			for px := sx; px < x1; px++ {
+				if solid(px, py) {
+					ink++
+				}
+			}
+		}
+
+		return 3*ink >= (x1-sx)*(y1-sy)
+	}
 	detailed := height >= 3*ibisHeight/2
 
 	for y := range lines {
@@ -222,7 +285,7 @@ func scaleIbis(frame [ibisHeight][ibisWidth]rune, height int) []string {
 
 				for dx, bit := range pair {
 					sx := (2*x + dx) * ibisWidth / width
-					if !solid(sx, sy) {
+					if !visible(2*x+dx, 4*y+dy) {
 						continue
 					}
 
@@ -247,54 +310,4 @@ func scaleIbis(frame [ibisHeight][ibisWidth]rune, height int) []string {
 	}
 
 	return lines
-}
-
-func mediumMascot(blinking bool) []string {
-	brow, eye := "⡶⣤⢤", "⠙⠚⠋"
-	if blinking {
-		brow, eye = "⠲⠤⠤", "   "
-	}
-
-	return []string{
-		"    ⢀⣠⠴⠒⠒⠒⠒⠒⠦⣄⡀",
-		"   ⠐⠛⠉⠉⠉⠉⠉⠙⠒⠤⣀⠙⠲⣄",
-		"     ⢀⣠⠤⠖⠒⠚⠉⠑⢚⣓⡤⠬⠧⠤⠤⣀⡀",
-		"   ⣠⣶⠿⠒⠋⠉⠉⠉⣩⠟⠉       ⠉⠳⡀",
-		" ⢠⡾⠋     ⣠⠞⠁     ⠐⠒" + brow + "⠄⢳",
-		"       ⣠⡴⠁         " + eye + " ⠈⠓⠦⣄",
-		"     ⢀⡤⠋             ⢀⣤⢤⣀⣀ ⠙⢦⡀",
-		"   ⢀⡴⠋                ⢸  ⠈⠙⠲⢤⡙⢦",
-		"  ⢠⠏                  ⠈⢇     ⠙⢦⣣",
-		" ⢠⠇                    ⢸       ⠱⣇",
-		" ⢸                     ⡞        ⠙",
-		" ⠘⢦⣀                ⢀⡠⠞⠁",
-		"   ⠈⠉⠉⠑⠒⠒⠒⠦⠤⠤⠤⠤⠤⠤⠒⠒⠋⠉",
-	}
-}
-
-func largeMascot(blinking bool) []string {
-	eye, lid := "⢸⡀⠿⣹", "⠉⠉⠁"
-	if blinking {
-		eye, lid = "  ⠉⠉", "   "
-	}
-
-	return []string{
-		"     ⣀⡤⠔⠒⠒⠒⠒⠒⠦⢤⣀",
-		"  ⢀⡴⠯⠓⠒⠒⠒⠒⠒⠦⠤⣀⡀⠈⠑⠦⣀",
-		"           ⢀⣀⣀⣉⡳⢤⡀⠈⠳⣄",
-		"     ⢀⡠⠴⠒⠉⣉⣁⣀⡀ ⢈⣉⡽⠶⠔⠚⠓⠒⠦⠤⣄⡀",
-		"  ⢀⡤⣚⠥⠖⠚⠉⠉⠁  ⣩⠟⠉          ⠈⠳⣄",
-		" ⣴⠿⠊⠁      ⣠⠞⠁       ⢀⣀⣀⣀   ⠘⡆",
-		"⠚⠁       ⢀⡴⠁           " + eye + "⠉ ⢧⣀",
-		"       ⢠⣴⠏              " + lid + "   ⠈⠑⠦⣄",
-		"      ⣠⠞⠁                  ⢀⣀⣀⡀   ⠙⢦⡀",
-		"    ⣠⠞⠁                   ⠈⢹⡁ ⠉⠙⠒⠦⣄⡀⠉⢢⡀",
-		"  ⣠⠞⠁                       ⢧      ⠙⠲⣄⠹⡄",
-		" ⡰⠁                         ⠈⡆       ⠈⠳⡜⣆",
-		"⣸⠁                           ⡇         ⠘⣾⡄",
-		"⡇                            ⡇          ⠈⡇",
-		"⣇                           ⡼⠁",
-		"⠘⠦⣀⡀                     ⣀⠴⠊",
-		"   ⠉⠉⠉⠑⠒⠒⠒⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠔⠒⠚⠉",
-	}
 }

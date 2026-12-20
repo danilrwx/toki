@@ -75,6 +75,8 @@ type chat struct {
 	nextModel  *modelChoice
 	terminalActions
 	runState
+	git            gitStatus
+	checkingGit    bool
 	lastLimits     time.Time
 	checkingLimits *subscriptionResult
 	codexLimits    agent.Limits
@@ -109,6 +111,9 @@ type result struct {
 type tick struct{}
 
 func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.File, model agent.Model, alias, input string, workspace skills.Workspace, names []string, onExit func(*agent.Session)) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	c := &chat{
 		terminal: out, ctx: ctx, cfg: cfg, initial: input, workspace: workspace,
 		inputState: inputState{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, width: 80, height: 24,
@@ -170,7 +175,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 }
 
 func (c *chat) Init() tea.Cmd {
-	focus := tea.Batch(c.editor.Focus(), checkIdle(), c.autoUpdate(), c.pollLimits(time.Now(), 5*time.Minute))
+	focus := tea.Batch(c.editor.Focus(), checkIdle(), c.autoUpdate(), c.pollLimits(time.Now(), 5*time.Minute), c.refreshGit())
 	c.warnIdle(time.Now())
 
 	if strings.HasPrefix(c.initial, "/") {
@@ -210,11 +215,25 @@ func (c *chat) activityRows() int {
 	return min(1, max(0, c.height-5))
 }
 
+func (c *chat) clearScreen() tea.Cmd {
+	c.frame = 0
+	c.cleared = len(c.thread)
+	c.expanded = false
+	c.reflow()
+	c.view.GotoBottom()
+
+	return nil
+}
+
+func (c *chat) inputAreaRows() int {
+	return c.editor.Height() + c.hintRows() + c.statusRows() + c.activityRows() + c.visible() + c.queueHeight()
+}
+
 func (c *chat) layout() {
 	lines := c.editor.LineCount() + c.editor.LineInfo().Height - 1
-	c.editor.SetHeight(max(1, min(lines, 6, c.height-4-c.activityRows())))
+	c.editor.SetHeight(max(1, min(lines, 6, c.height-3-c.statusRows()-c.activityRows())))
 
-	h := max(1, c.height-c.editor.Height()-2-c.hintRows()-c.activityRows()-c.visible()-c.queueHeight())
+	h := max(1, c.height-c.inputAreaRows()-1)
 	if c.view.Height != h {
 		bottom := c.view.AtBottom()
 
@@ -254,6 +273,7 @@ func promptEntry(text string, images int) entry {
 }
 
 func (c *chat) send(text string) tea.Cmd {
+	c.frame = 0
 	c.history = append(c.history, agent.Input{Text: text, Images: c.images})
 	c.pos = len(c.history)
 	c.view.GotoBottom()
@@ -272,29 +292,31 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	// Let the editor grow before it scrolls the cursor past the first line.
 	if _, mouse := msg.(tea.MouseMsg); !mouse {
-		c.editor.SetHeight(max(1, min(6, c.height-4-c.activityRows())))
+		c.editor.SetHeight(max(1, min(6, c.height-3-c.statusRows()-c.activityRows())))
 	}
 
 	switch m := msg.(type) {
+	case gitStatus:
+		c.git, c.checkingGit = m, false
 	case *subscriptionResult:
 		c.showSubscription(m)
 	case updateNotice:
 		c.add(string(m))
 	case updateReady:
-		if c.showMascot() {
+		if c.canAnimateMascot() {
 			c.welcomeUpdate = welcomeUpdateHint()
 		} else {
 			c.add(terminal.UpdateMessage(string(m)))
 		}
 	case blink:
-		if c.frame == m.frame && c.showMascot() {
+		if c.frame == m.frame && c.canAnimateMascot() {
 			c.frame++
 			cmd = c.animate()
 		}
 	case tea.WindowSizeMsg:
 		c.flash = nil
 		c.lineClick = lineClick{}
-		wasVisible := c.showMascot()
+		wasAnimating := c.canAnimateMascot()
 		c.drag = nil
 		// Bubble Tea reports the size on startup and after restoring the
 		// terminal, but does not restore mouse tracking after ExecProcess.
@@ -308,7 +330,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.layout()
 		c.reflow()
 
-		if !wasVisible && c.showMascot() {
+		if !wasAnimating && c.canAnimateMascot() {
 			cmd = tea.Batch(cmd, c.animate())
 		}
 	case credentialsChanged:
@@ -337,7 +359,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-		cmd = tea.Batch(checkIdle(), c.pollLimits(time.Time(m), 5*time.Minute))
+		cmd = tea.Batch(checkIdle(), c.pollLimits(time.Time(m), 5*time.Minute), c.refreshGit())
 		if refresh := c.refreshIdle(time.Time(m)); refresh != nil {
 			cmd = tea.Batch(cmd, refresh, pulse())
 		} else {
@@ -491,6 +513,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case tea.KeyMsg, editedDraft, terminal.ClipboardResult, result, handoffResult, refreshResult:
 		c.draftDirty = true
+	}
+
+	if c.frame > 0 && c.editor.LineCount() > 1 {
+		c.frame = 0
 	}
 
 	c.refreshQueuePicker()
