@@ -117,7 +117,22 @@ func TestGallery(t *testing.T) {
 	}
 
 	checkArtifact(t, filepath.Join(out, "terminal-demo.cast"), renderCast(t, frames))
-	checkArtifact(t, filepath.Join(out, "terminal-demo.gif"), renderAnimation(t, frames))
+	dark, light := renderAnimation(t, frames)
+	checkArtifact(t, filepath.Join(out, "terminal-demo.gif"), dark)
+	checkArtifact(t, filepath.Join(out, "terminal-demo-light.gif"), light)
+
+	// Both charts use the same paths, bar lengths and labels.
+	chart, err := os.ReadFile("../../docs/benchmark.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	night := strings.NewReplacer(
+		"#252326", "#eee6db", "#a02b1b", "#ff947b", "#3b393b", "#cec5bc", "#c44027", "#f67355",
+		"#e8dcd1", "#28272c", "#fff8ef", "#1f1f24", "#f5ede3", "#222228", "#c6bdb6", "#776966",
+		"#262528", "#121216", "#635752", "#94877e", "#302e30", "#111217", "#373336", "#0e1016",
+		"#928782", "#39363d", "#514e50", "#242329", "#cf4a31", "#ff7959",
+	)
+	checkArtifact(t, "../../docs/benchmark-dark.svg", []byte(night.Replace(string(chart))))
 }
 
 func checkArtifact(t *testing.T, file string, data []byte) {
