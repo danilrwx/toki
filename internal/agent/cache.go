@@ -59,6 +59,17 @@ func (s CacheSample) dropFrom(prev CacheSample) bool {
 
 // Called under usageMu. An unmeasured response breaks the comparison chain.
 func (a *Agent) observeCache(m completion, u *Usage) {
+	// Side requests contribute to totals but must not advance either baseline.
+	if m.report.Known {
+		m.report.Compacted = !m.report.First && !m.report.AppendOnly && a.session.Compactions > a.prefix.compactions
+		a.prefix = m.prefix
+		a.prefix.compactions = a.session.Compactions
+	} else {
+		a.prefix = prefixState{}
+	}
+
+	a.report = m.report
+
 	prev := a.session.Cache
 	a.session.Cache = CacheSample{}
 

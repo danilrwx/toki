@@ -27,11 +27,13 @@ type prefixState struct {
 	names                                    []string
 	model, tools, instructions, key, history [32]byte
 	size                                     int
+	compactions                              int
 }
 
 func digest(v any) [32]byte { data, _ := json.Marshal(v); return sha256.Sum256(data) }
 
 type PrefixReport struct {
+	Compacted                                                 bool `json:",omitempty"`
 	Known, First, Model, Tools, Instructions, Key, AppendOnly bool
 	Added, Removed                                            []string `json:",omitempty"`
 }

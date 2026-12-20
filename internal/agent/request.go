@@ -89,13 +89,6 @@ func (a *Agent) complete(ctx context.Context, history []message, mode requestMod
 	reply, err := a.backend.Complete(ctx, req)
 
 	reply.refresh = mode == cacheRefresh
-	if reply.report.Known && (reply.reported() || err == nil) {
-		a.usageMu.Lock()
-		a.prefix = reply.prefix
-		a.report = reply.report
-		a.usageMu.Unlock()
-	}
-
 	if a.provider.ChatGPT {
 		a.mergeLimits(reply.limits)
 	}

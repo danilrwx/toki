@@ -96,6 +96,15 @@ func TestCacheAlertDiagnosis(t *testing.T) {
 		t.Fatal(got)
 	}
 
+	p.AppendOnly = false
+
+	p.Compacted = true
+	if got := prefixChanges(p); got != "Changed: history (context compacted)" {
+		t.Fatal(got)
+	}
+
+	p.AppendOnly = true
+	p.Compacted = false
 	p.Tools = false
 
 	p.Added = []string{"tool_call"}

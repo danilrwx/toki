@@ -126,7 +126,9 @@ func prefixChanges(p agent.PrefixReport) string {
 		changes = append(changes, "cache key")
 	}
 
-	if !p.AppendOnly {
+	if p.Compacted {
+		changes = append(changes, "history (context compacted)")
+	} else if !p.AppendOnly {
 		changes = append(changes, "history")
 	}
 
