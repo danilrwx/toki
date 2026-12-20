@@ -32,7 +32,7 @@ func TestYAMLConfig(t *testing.T) {
 	}
 
 	model, alias, err := loadModel(path, "")
-	if err != nil || alias != "work" || model.ID != "fixture" || model.KeyEnv != "WORK_API_KEY" || model.URL == "" {
+	if err != nil || alias != "work" || model.ID != "fixture" || model.KeyEnv != "WORK_API_KEY" || model.URL != "https://api.example.invalid/v1/chat/completions" {
 		t.Fatal(model, alias, err)
 	}
 

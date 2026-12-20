@@ -30,20 +30,20 @@ Both default to `true`. `/settings` saves changes to the active configuration fi
 
 ## First run
 
-When no config exists, first chat or print use writes `~/.config/toki/config.yaml` with mode `0600` and stops **before making a request**. On subsequent launches, interactive `tk` can show the login or model picker even before you replace the placeholder. The generated template uses a placeholder endpoint; replace it if you use another service. Here is a generic configuration:
+When no config exists, first chat or print use writes `~/.config/toki/config.yaml` with mode `0600` and stops **before making a request**. On subsequent launches, interactive `tk` can show the login or model picker even before you replace the placeholder. The generated template uses a reserved, non-routable placeholder domain. Replace `base_url` with your provider’s API prefix before configuring credentials:
 
 ```yaml
 default: work
 providers:
   team:
-    base_url: https://api.example.com/v1
+    base_url: https://api.example.invalid/v1
     key_env: WORK_API_KEY
     discovery: true
 aliases:
   work: team/YOUR_MODEL_ID
 ```
 
-Set `base_url` to the API prefix **without** `/chat/completions`. Export the variable named by `key_env` in your shell. Try `tk models team` (`tk models team` for the generated template) if the server supports discovery. Replace `YOUR_MODEL_ID` with a model that supports function calls. Keep the key itself out of YAML. Run Toki from the directory you want it to work in.
+Set `base_url` to the API prefix **without** `/chat/completions`. Export the variable named by `key_env` in your shell. Try `tk models team` if the server supports discovery. Replace `YOUR_MODEL_ID` with a model that supports function calls. Keep the key itself out of YAML. Run Toki from the directory you want it to work in.
 
 ```sh
 tk                                     # interactive chat

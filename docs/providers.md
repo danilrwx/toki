@@ -170,7 +170,7 @@ The native adapter uses bounded non-streaming JSON responses. It supports text, 
 
 ### Token prices
 
-Explicit per-model `prices` in YAML win. Otherwise a fresh `/models` catalog may supply prices. OpenRouter `pricing.prompt`, `pricing.completion` and optional `pricing.input_cache_read` are USD per token. For other gateways, rates are used only when `pricing` also declares `currency: USD` and `unit: per_token` or `per_million_tokens`. An ID-only response (including a gateway catalog without recognized price metadata) does not set a price. `tk models PROVIDER --refresh` updates the local catalog; Toki does not poll pricing endpoints.
+Explicit per-model `prices` in YAML win. Otherwise a fresh `/models` catalog may supply prices. OpenRouter `pricing.prompt`, `pricing.completion` and optional `pricing.input_cache_read` are USD per token. For other gateways, rates are used only when `pricing` also declares `currency: USD` and `unit: per_token` or `per_million_tokens`. An ID-only response does not set a price. `tk models PROVIDER --refresh` updates the local catalog; Toki does not poll pricing endpoints.
 
 When no catalog rate is available, a small snapshot from Pi 1.10.0's OpenAI/Codex catalog supplies **API-equivalent estimates** for exact model IDs on ChatGPT and the official OpenAI API connection. It uses the long-context tier for requests above 272,000 input tokens where specified. These are reference rates, not subscription charges. They are never substituted for third-party gateways. Existing historical requests are not repriced. Pricing is a token-only estimate and does not include unrelated provider fees.
 
