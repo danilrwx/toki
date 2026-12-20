@@ -37,6 +37,16 @@ func contextBytes(n int) string {
 	return fmt.Sprintf("%.1f MiB", float64(n)/(1024*1024))
 }
 
+func contextBar(used, limit, width int) string {
+	if limit <= 0 || width <= 0 {
+		return ""
+	}
+
+	filled := int(float64(min(max(used, 0), limit))/float64(limit)*float64(width) + 0.5)
+
+	return strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
+}
+
 func (c *chat) contextReport() string {
 	n := c.agent.LastInput()
 
@@ -53,9 +63,18 @@ func (c *chat) contextReport() string {
 		}
 	}
 
-	used, _ := c.agent.ContextSize()
+	used, estimated := c.agent.ContextSize()
 
-	lines := []string{"Last input · " + input, "Window · " + window, fmt.Sprintf("Context · %s · %d tokens", c.contextLabel(), used)}
+	size := fmt.Sprintf("%d tokens", used)
+	if estimated {
+		size = "estimated " + size
+	}
+
+	lines := []string{"Last input · " + input, "Window · " + window, fmt.Sprintf("Context · %s · %s", c.contextLabel(), size)}
+	if limit, _ := c.contextWindow(); limit > 0 && used > 0 {
+		lines = append(lines, contextBar(used, limit, min(40, c.width))+fmt.Sprintf("  %d tokens left", max(0, limit-used)))
+	}
+
 	if sample := c.agent.Stats().Cache; sample.Input > 0 {
 		lines = append(lines, fmt.Sprintf("Last cache sample · %d read + %d uncached = %d input", sample.Read, sample.Input-sample.Read, sample.Input))
 	}
@@ -77,13 +96,27 @@ func (c *chat) contextReport() string {
 
 	s := c.agent.ContextStats()
 
-	lines = append(lines, "", "Current history · bytes, not tokens", "Instructions · "+contextBytes(s.Instructions), fmt.Sprintf("User text · %s · %d prompts", contextBytes(s.User), s.Prompts), "Assistant text · "+contextBytes(s.Assistant), "Tool arguments · "+contextBytes(s.Calls), fmt.Sprintf("Tool results · %s · %d results", contextBytes(s.Tools), s.Results))
-	if s.Reasoning > 0 {
-		lines = append(lines, "Reasoning items · "+contextBytes(s.Reasoning))
-	}
+	lines = append(lines, "", "Current history · bytes, not tokens")
 
-	if s.Attachments > 0 {
-		lines = append(lines, fmt.Sprintf("Images · %s encoded · %d attached", contextBytes(s.Images), s.Attachments))
+	total := s.Instructions + s.User + s.Assistant + s.Calls + s.Tools + s.Reasoning + s.Images
+	for _, part := range []struct {
+		name  string
+		size  int
+		extra string
+	}{
+		{"Instructions", s.Instructions, ""},
+		{"User text", s.User, fmt.Sprintf(" · %d prompts", s.Prompts)},
+		{"Assistant text", s.Assistant, ""},
+		{"Tool arguments", s.Calls, ""},
+		{"Tool results", s.Tools, fmt.Sprintf(" · %d results", s.Results)},
+		{"Reasoning items", s.Reasoning, ""},
+		{"Images", s.Images, fmt.Sprintf(" encoded · %d attached", s.Attachments)},
+	} {
+		if part.size == 0 {
+			continue
+		}
+
+		lines = append(lines, fmt.Sprintf("%-16s %s  %s%s", part.name, contextBar(part.size, total, 12), contextBytes(part.size), part.extra))
 	}
 
 	mode := agent.Budget(s.Budget).String()
@@ -119,9 +152,13 @@ func (c *chat) contextReport() string {
 		lines = append(lines, fmt.Sprintf("Omitted · %s across %d file diffs", contextBytes(s.DiffBytes), s.FileDiffs))
 	}
 
+	if s.Largest[0].Bytes > 0 {
+		lines = append(lines, "", "Largest projected entries · bytes")
+	}
+
 	for _, entry := range s.Largest {
 		if entry.Bytes > 0 {
-			lines = append(lines, fmt.Sprintf("Projected #%d · %s · %s", entry.Index, entry.Role, contextBytes(entry.Bytes)))
+			lines = append(lines, fmt.Sprintf("Projected #%d · %s · %s", entry.Index, singleLine(entry.Role), contextBytes(entry.Bytes)))
 		}
 	}
 

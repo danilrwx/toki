@@ -1563,3 +1563,21 @@ func TestToolInspector(t *testing.T) {
 		t.Fatal(c.View())
 	}
 }
+
+func TestContextBars(t *testing.T) {
+	if contextBar(1, 0, 4) != "" || contextBar(50, 100, 4) != "██░░" || contextBar(101, 100, 4) != "████" {
+		t.Fatal("wrong capacity display")
+	}
+
+	c := testChat(t)
+	c.cfg.Models["main"] = agent.Model{ID: "fixture", ContextWindow: 1000}
+	c.agent.Session().PromptTokens = 250
+	c.agent.Session().Estimated = true
+
+	report := c.contextReport()
+	for _, want := range []string{"estimated 250 tokens", "750 tokens left", "bytes, not tokens", "██████████░"} {
+		if !strings.Contains(report, want) {
+			t.Fatal(report)
+		}
+	}
+}
