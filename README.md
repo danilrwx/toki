@@ -4,6 +4,7 @@ SPDX-License-Identifier: Apache-2.0
 -->
 
 <h1 align="center">Toki</h1>
+<p align="center"><img src="docs/mascot.svg" width="72" alt="Toki the ibis"></p>
 
 <p align="center"><strong>A coding agent that respects your tokens.</strong></p>
 <p align="center">Run <code>tk</code> in your repo. Give it a failing test, a bug report, or a screenshot.<br>Use your ChatGPT subscription, an API key, or a local model.</p>
@@ -102,33 +103,6 @@ We gave Toki, Pi and Codex CLI the same 131 shell commands across 16 tasks, from
 Toki used **41% fewer estimated tokens than Pi** and **70% fewer than Codex CLI**. After subtracting simulated cache reads, the gaps narrowed to **27% and 60%**. Repetitive logs accounted for much of the difference with Pi.
 
 [See the results for each task](docs/benchmarks.md#results) · [Run the comparison yourself](docs/benchmarks.md#reproduce-the-comparison) · [Download the CSV](benchmarks/results.csv)
-
-## Gallery
-
-<p align="center">
-  <a href="docs/screenshots/terminal-chat.png"><img src="docs/screenshots/terminal-chat.png" width="720" alt="Toki fixes a retry limit and shows the Python code and diff in color"></a>
-</p>
-
-<details>
-<summary>More screenshots: queue, cache, settings and usage</summary>
-
-<p align="center">
-  <a href="docs/screenshots/terminal-queue.png"><img src="docs/screenshots/terminal-queue.png" width="720" alt="Queue picker with one steering message and two follow-up tasks"></a>
-</p>
-
-<p align="center">
-  <a href="docs/screenshots/terminal-cache.png"><img src="docs/screenshots/terminal-cache.png" width="720" alt="Cache reuse and session totals"></a>
-</p>
-
-<p align="center">
-  <a href="docs/screenshots/terminal-settings.png"><img src="docs/screenshots/terminal-settings.png" width="720" alt="Quick settings in the terminal"></a>
-</p>
-
-<p align="center">
-  <a href="docs/screenshots/terminal-status.png"><img src="docs/screenshots/terminal-status.png" width="720" alt="Session usage and last-turn token counts"></a>
-</p>
-
-</details>
 
 ---
 
