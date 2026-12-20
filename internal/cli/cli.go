@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package cli handles Toki's terminal and print modes.
+// Package cli parses commands and starts print or interactive sessions.
 package cli
 
 import (
@@ -31,8 +31,11 @@ import (
 	"github.com/charmbracelet/x/term"
 
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/config"
 	"github.com/danilrwx/toki/internal/mcp"
 	"github.com/danilrwx/toki/internal/skills"
+	"github.com/danilrwx/toki/internal/terminal"
+	"github.com/danilrwx/toki/internal/tui"
 )
 
 const usage = `usage: tk [-r | --session ID] [-p] [--model alias|provider/id] [--config file] [--skill name]... [prompt]
@@ -65,35 +68,19 @@ const usage = `usage: tk [-r | --session ID] [-p] [--model alias|provider/id] [-
 Chat: / commands · Tab complete · Ctrl+P models · Esc cancel
 Bash and MCP run without confirmation or sandbox`
 
-type appPaths struct{ home, project, config, cache string }
-
-func localPaths() (appPaths, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return appPaths{}, err
-	}
-
-	cwd, err := os.Getwd()
-	if err != nil {
-		return appPaths{}, err
-	}
-
-	cache, _ := os.UserCacheDir()
-
-	return appPaths{home: home, project: cwd, config: filepath.Join(home, ".config", "toki"), cache: cache}, nil
-}
+type appPaths struct{ config.Paths }
 
 func Run(ctx context.Context, args []string, version string, in *os.File, out, log io.Writer) error {
-	paths, err := localPaths()
+	paths, err := config.LocalPaths()
 	if err != nil {
 		return err
 	}
 
-	return paths.run(ctx, args, version, in, out, log)
+	return (appPaths{paths}).run(ctx, args, version, in, out, log)
 }
 
 func (paths appPaths) conversation(ctx context.Context, opts options, args []string, version string, in *os.File, out, log io.Writer) error {
-	home, cwd, root := paths.home, paths.project, paths.config
+	home, cwd, root := paths.Home, paths.Project, paths.Config
 	print, resume := opts.print, opts.resume
 	alias, sessionID, names := opts.alias, opts.sessionID, opts.names
 
@@ -107,12 +94,12 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 
 	customConfig := opts.config
 
-	cfg, err := paths.readConfig(paths.configPath(customConfig))
+	cfg, err := paths.Read(paths.ConfigPath(customConfig))
 	if err != nil {
 		return err
 	}
 
-	cfg.noColor = opts.noColor || os.Getenv("NO_COLOR") != ""
+	cfg.NoColor = opts.noColor || os.Getenv("NO_COLOR") != ""
 	workspace := skills.Discover(filepath.Join(root, "skills"), home, cwd)
 
 	info, err := in.Stat()
@@ -120,8 +107,8 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 		return err
 	}
 
-	terminal := info.Mode()&os.ModeCharDevice != 0
-	if !print && !terminal {
+	isTerminal := info.Mode()&os.ModeCharDevice != 0
+	if !print && !isTerminal {
 		return errors.New(usage)
 	}
 
@@ -130,7 +117,7 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 		input = args[0]
 	}
 
-	if print && !terminal {
+	if print && !isTerminal {
 		const limit = 1 << 20
 
 		data, err := io.ReadAll(io.LimitReader(in, limit+1))
@@ -171,7 +158,7 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 		alias = session.Alias
 	}
 
-	cfg.servers, err = mcp.Load(root)
+	cfg.Servers, err = mcp.Load(root)
 	if err != nil {
 		return err
 	}
@@ -182,8 +169,8 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 	onExit := func(s *agent.Session) { printResume(log, s, customConfig) }
 
 	if interactive {
-		cfg.version = version
-		cfg.loadCatalogs()
+		cfg.Version = version
+		cfg.LoadCatalogs()
 	}
 
 	// An unconfigured template can still open the picker after a first login.
@@ -199,16 +186,16 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 			}
 		}
 
-		return runChat(ctx, in, file, session, cfg, agent.Model{}, "", input, workspace, names, onExit)
+		return tui.Run(ctx, in, file, session, cfg, agent.Model{}, "", input, workspace, names, onExit)
 	}
 
-	model, alias, err := cfg.selectModel(alias)
+	model, alias, err := cfg.SelectModel(alias)
 	if err != nil {
 		return err
 	}
 
 	if interactive {
-		return runChat(ctx, in, file, session, cfg, model, alias, input, workspace, names, onExit)
+		return tui.Run(ctx, in, file, session, cfg, model, alias, input, workspace, names, onExit)
 	}
 
 	instructions, err := workspace.Startup(names)
@@ -218,7 +205,7 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 
 	emit := func(event agent.ToolEvent) {
 		if event.Compacted != nil {
-			fmt.Fprintln(log, compactionLabel(*event.Compacted))
+			fmt.Fprintln(log, terminal.CompactionLabel(*event.Compacted))
 		} else if event.Name == "bash" {
 			fmt.Fprintf(log, "$ %q\n", event.Command)
 		} else {
@@ -231,7 +218,7 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 		return err
 	}
 
-	cfg.configureAgent(a)
+	cfg.ConfigureAgent(a)
 
 	if !print {
 		defer printResume(log, session, customConfig)
@@ -239,7 +226,7 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 
 	if resume && !print {
 		question, answer := session.Last()
-		fmt.Fprintf(log, "Resumed · %s\n❯ %s\n%s\n", alias, strings.Map(clean, question), strings.Map(clean, answer))
+		fmt.Fprintf(log, "Resumed · %s\n❯ %s\n%s\n", alias, strings.Map(terminal.Clean, question), strings.Map(terminal.Clean, answer))
 	}
 
 	scanner := bufio.NewScanner(in)
@@ -252,7 +239,7 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 				return err
 			}
 
-			if _, err := fmt.Fprintln(out, strings.Map(clean, answer)); err != nil {
+			if _, err := fmt.Fprintln(out, strings.Map(terminal.Clean, answer)); err != nil {
 				return err
 			}
 		}
@@ -280,14 +267,6 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 			input = ""
 		}
 	}
-}
-
-func clean(r rune) rune {
-	if unicode.IsControl(r) && r != '\n' && r != '\t' {
-		return -1
-	}
-
-	return r
 }
 
 func manage(ctx context.Context, workspace skills.Workspace, args []string, out io.Writer) error {

@@ -30,7 +30,11 @@ import (
 // Integration tests may import other packages, but must never swap global HTTP state.
 func TestPackageBoundaries(t *testing.T) {
 	allowed := map[string][]string{
-		"cli":          {"agent", "auth", "mcp", "skills", "update", "proxyenv"},
+		"cli":          {"agent", "config", "mcp", "skills", "terminal", "tui", "update"},
+		"config":       {"agent", "auth", "mcp"},
+		"tui":          {"agent", "codex", "config", "mcp", "skills", "terminal", "update"},
+		"terminal":     {"agent", "mcp", "update"},
+		"codex":        {"agent", "proxyenv"},
 		"agent":        {"agent/output", "auth", "mcp", "proxyenv"},
 		"agent/output": {},
 		"mcp":          {"auth", "proxyenv"},
@@ -101,8 +105,18 @@ func TestPackageBoundaries(t *testing.T) {
 				t.Errorf("%s: output filters must not access the filesystem or network", path)
 			}
 
-			if pkg != "cli" && (strings.HasPrefix(name, "github.com/charmbracelet/") || name == "github.com/atotto/clipboard") {
-				t.Errorf("%s: terminal dependency outside cli", path)
+			if strings.HasPrefix(name, "github.com/charmbracelet/") || name == "github.com/atotto/clipboard" {
+				if pkg != "tui" && pkg != "terminal" && (pkg != "cli" || name != "github.com/charmbracelet/x/term") {
+					t.Errorf("%s: unexpected terminal dependency %s", path, name)
+				}
+
+				if pkg != "tui" && (strings.Contains(name, "/bubbletea") || strings.Contains(name, "/bubbles/")) {
+					t.Errorf("%s: interactive widgets belong in tui", path)
+				}
+			}
+
+			if pkg != "cli" && strings.HasPrefix(name, "github.com/urfave/cli/") {
+				t.Errorf("%s: command parsing belongs in cli", path)
 			}
 
 			if pkg != "mcp" && pkg != "auth" && strings.HasPrefix(name, "github.com/modelcontextprotocol/") {

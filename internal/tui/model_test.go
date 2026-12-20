@@ -1,0 +1,264 @@
+// Copyright 2026 Daniil Antoshin
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package tui
+
+import (
+	"bytes"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/config"
+)
+
+func TestDiscoveredModelPicker(t *testing.T) {
+	m := agent.Model{ID: "vendor/x", URL: "https://example.test"}
+	other := m
+	other.ID = "vendor/z"
+	cfg := config.File{Models: map[string]agent.Model{"fast": m, "work/vendor/z": other}}
+	c := testChat(t)
+	c.cfg = cfg
+	c.agent = agent.New(m, nil, "")
+
+	c.agent.Session().Alias = "fast"
+	c.setInput("/model vendor/z")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.agent.Session().Alias != "work/vendor/z" {
+		t.Fatal(c.View())
+	}
+}
+
+func TestLoginPicker(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Chdir(home)
+
+	c := testChat(t)
+	if err := c.cfg.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+
+	c.setInput("/login")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if len(c.menu) < 10 || c.menu[0].value != "/login openai" || !strings.Contains(c.View(), "ChatGPT") {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+	c.setInput("/model openai/test")
+
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+	defer c.agent.Session().Close()
+
+	if c.agent.Session().Alias != "openai/test" || !c.cfg.Models[c.agent.Session().Alias].ChatGPT {
+		t.Fatal(c.View())
+	}
+
+	if _, err := c.agent.Turn(t.Context(), "task"); err == nil || !strings.Contains(err.Error(), "/login openai") {
+		t.Fatal(err)
+	}
+}
+
+func TestBuiltinCatalogs(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", home)
+
+	c := testChat(t)
+	if err := c.cfg.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, p := range c.cfg.Providers {
+		if p.KeyEnv != "" {
+			t.Setenv(p.KeyEnv, "")
+		}
+	}
+
+	c.cfg.LoadCatalogs()
+
+	if len(c.cfg.Models) != 3 {
+		t.Fatal("disconnected presets pollute picker")
+	}
+
+	p := c.cfg.Providers["groq"].Profile("groq")
+	if err := p.SaveKey("fixture"); err != nil {
+		t.Fatal(err)
+	}
+
+	c.Update(credentialsChanged{provider: "groq", notice: "saved", login: true})
+
+	if !strings.Contains(c.View(), "groq/openai/gpt-oss-120b") {
+		t.Fatal(c.View())
+	}
+
+	if err := p.Logout(); err != nil {
+		t.Fatal(err)
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+	c.Update(credentialsChanged{provider: "groq"})
+
+	if len(c.cfg.Models) != 3 {
+		t.Fatal("logout left models")
+	}
+
+	if err := c.cfg.LoadProvider(t.Context(), "openai", false, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+
+	c.setInput("/model openai/")
+
+	if c.menu[c.selected].value != "/model openai/gpt-6.3-astra" {
+		t.Fatal(c.View())
+	}
+
+	m := c.cfg.Models["openai/gpt-6.3-astra"]
+	if limit, _ := config.ReferenceWindow(m); !m.ChatGPT || !m.Responses || limit != 872000 {
+		t.Fatal(m)
+	}
+
+	api, _, err := c.cfg.SelectModel("openai-api/gpt-6.3-astra")
+	if err != nil || api.ChatGPT || api.KeyEnv != "OPENAI_API_KEY" {
+		t.Fatal("API key and subscription mixed")
+	}
+}
+
+func TestModelPickerSwitchAndShare(t *testing.T) {
+	home := t.TempDir()
+	t.Chdir(home)
+	t.Setenv("HOME", home)
+
+	received := 0
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/chat/completions" {
+			data, _ := io.ReadAll(r.Body)
+			if !bytes.Contains(data, []byte("first prompt")) {
+				t.Error("approved history missing")
+			}
+
+			received++
+		}
+
+		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}],"usage":{"prompt_tokens":138,"completion_tokens":1}}`)
+	}))
+	defer server.Close()
+
+	c := testChat(t)
+	c.cfg.Models["first"] = agent.Model{Provider: "first", URL: server.URL + "/first", ID: "same-id", NoAuth: true}
+	c.cfg.Providers = map[string]config.Provider{"second": {BaseURL: server.URL, Auth: "none"}}
+
+	c.setInput("/model first")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.agent.Session().Alias != "first" {
+		t.Fatal(c.status())
+	}
+
+	if _, err := c.agent.Turn(t.Context(), "first prompt"); err != nil {
+		t.Fatal(err)
+	}
+
+	id := c.agent.Session().ID()
+
+	const (
+		command = "/model second/same-id"
+		action  = "Switch & share chat → second/same-id ("
+	)
+
+	c.setInput(command)
+	c.key(tea.KeyMsg{Type: tea.KeyEnter}) // Resolve the unlisted model without sharing.
+
+	if !strings.Contains(c.View(), action) || c.agent.Session().Alias != "first" || received != 0 {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if c.modelMenu() || c.agent.Session().Alias != "first" {
+		t.Fatal("cancelled choice switched")
+	}
+
+	c.setDraft(agent.Input{Text: "unsent draft", Images: []string{"image"}})
+	c.key(tea.KeyMsg{Type: tea.KeyCtrlP})
+	c.setInput(command)
+
+	c.Update(tea.WindowSizeMsg{Width: 20, Height: 20})
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if !c.modelMenu() || c.agent.Session().Alias != "first" || received != 0 {
+		t.Fatal("switched while the share action was clipped")
+	}
+
+	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+
+	if !strings.Contains(c.View(), action) {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.modelMenu() || c.agent.Session().Alias != "second/same-id" || c.agent.Session().ID() != id || !c.agent.Session().HasTurns() || received != 0 {
+		t.Fatal(c.View())
+	}
+
+	if c.editor.Value() != "unsent draft" || len(c.images) != 1 || c.images[0] != "image" {
+		t.Fatal("draft with image was not restored")
+	}
+
+	if _, err := c.agent.Turn(t.Context(), "second prompt"); err != nil {
+		t.Fatal(err)
+	}
+
+	if received != 1 || !strings.Contains(c.status(), "139 tok") {
+		t.Fatal(c.status())
+	}
+}
+
+func TestStandardInputSetting(t *testing.T) {
+	c := testChat(t)
+	m := agent.Model{ID: "gpt-6.3-astra", ChatGPT: true, Provider: "openai", Responses: true}
+	c.cfg.Models["main"] = m
+
+	if n, _ := c.contextWindow(); n != 272000 || c.cfg.Context.AllowsExtended() {
+		t.Fatal("expected standard context by default", n)
+	}
+
+	c.setInput("/settings extended off")
+	c.settings("extended off")
+
+	if n, _ := c.contextWindow(); n != 272000 || c.cfg.Context.AllowsExtended() {
+		t.Fatal(n, c.View())
+	}
+
+	if p := c.cfg.ContextPolicy(agent.Model{ID: m.ID, Provider: "other", ContextWindow: 500000}); p.StandardLimit != 0 || p.Window != 500000 {
+		t.Fatal(p)
+	}
+
+	c.setInput("/settings extended on")
+	c.settings("extended on")
+
+	if n, _ := c.contextWindow(); n != 872000 {
+		t.Fatal(n)
+	}
+}

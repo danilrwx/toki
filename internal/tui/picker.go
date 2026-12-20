@@ -1,0 +1,168 @@
+// Copyright 2026 Daniil Antoshin
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package tui
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/danilrwx/toki/internal/terminal"
+)
+
+func (c *chat) pick(mode string) {
+	if mode == "history" {
+		c.loadHistory()
+	}
+
+	c.picker = mode
+	c.stashDraft()
+	c.setInput("")
+
+	if len(c.menu) == 0 {
+		c.closePicker()
+		c.add("No previous prompts")
+	}
+}
+
+func (c *chat) promptMenu(query string) {
+	add := func(i int, text string) {
+		label := strings.Join(strings.Fields(strings.Map(terminal.Clean, text)), " ")
+		if rank(label, query) >= 0 {
+			c.menu = append(c.menu, choice{strconv.Itoa(i), label})
+		}
+	}
+	query = strings.ToLower(strings.TrimSpace(query))
+
+	if c.picker == "search" {
+		c.searchMenu(query)
+		return
+	}
+
+	if c.picker == "history" {
+		for i := len(c.history) - 1; i >= 0; i-- {
+			add(i, imageLabel(len(c.history[i].Images))+c.history[i].Text)
+		}
+	} else {
+		for i := c.agent.Session().MessageCount() - 1; i >= 1; i-- {
+			if m, ok := c.agent.Session().Input(i); ok {
+				add(i, imageLabel(len(m.Images))+m.Text)
+			}
+		}
+	}
+}
+
+func (c *chat) closePicker() { c.picker = ""; c.restoreDraft(); c.pos = len(c.history) }
+
+func (c *chat) pickKey(k tea.KeyMsg) bool {
+	switch k.String() {
+	case "esc", "ctrl+c":
+		c.closePicker()
+		return true
+	case "enter", "tab", "e":
+		if k.String() == "e" && c.picker != "edit" {
+			return false
+		}
+
+		if len(c.menu) == 0 {
+			return true
+		}
+
+		index, err := strconv.Atoi(c.menu[c.selected].value)
+		if err != nil {
+			return true
+		}
+
+		if c.picker == "search" {
+			c.jumpToMatch(index)
+			return true
+		}
+
+		mode := c.picker
+		c.picker = ""
+		c.draft = nil
+
+		c.pastes = nil
+		if mode == "edit" {
+			if input, ok := c.agent.Session().Input(index); ok {
+				c.editIndex = index
+				c.setDraft(input)
+			}
+		} else {
+			c.setDraft(c.history[index])
+		}
+
+		c.pos = len(c.history)
+
+		return true
+	case "ctrl+r", "ctrl+p", "ctrl+g", "ctrl+q", "ctrl+d":
+		return true
+	}
+
+	return false
+}
+
+func (c *chat) forkForEdit() error {
+	_, a, err := c.agent.EditBranch(c.editIndex)
+	if err != nil {
+		return err
+	}
+
+	c.open(a)
+	c.add("Edited branch · files unchanged")
+
+	return nil
+}
+
+func (c *chat) sessionMenu(query string, reference bool) {
+	if c.sessions == nil {
+		list, err := c.agent.Session().List()
+		if err != nil {
+			c.add("! " + err.Error())
+			return
+		}
+
+		c.sessions = list
+	}
+
+	short := func(id string) string { return id[max(0, len(id)-5):] }
+
+	for _, s := range c.sessions {
+		if reference && s.Current {
+			continue
+		}
+
+		label := fmt.Sprintf("%s · %s · #%s · ", s.Updated.Format("02 Jan 15:04"), s.Alias, short(s.ID))
+		if s.Parent != "" {
+			label += "↳ #" + short(s.Parent) + " · "
+		}
+
+		if s.Current {
+			label += "● "
+		}
+
+		label += s.Title
+		if rank(label, strings.ToLower(strings.TrimSpace(query))) >= 0 {
+			value := "/resume " + s.ID
+			if reference {
+				value = s.ID
+			}
+
+			c.menu = append(c.menu, choice{value, strings.Map(terminal.Clean, label)})
+		}
+	}
+}

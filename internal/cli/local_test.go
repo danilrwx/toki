@@ -26,11 +26,12 @@ import (
 	"testing"
 
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/config"
 )
 
 func TestLocalCommands(t *testing.T) {
 	root := t.TempDir()
-	paths := appPaths{home: root, project: root, config: filepath.Join(root, "config"), cache: root}
+	paths := appPaths{config.Paths{Home: root, Project: root, Config: filepath.Join(root, "config"), Cache: root}}
 
 	run := func(args ...string) (string, error) {
 		t.Helper()
@@ -49,7 +50,7 @@ func TestLocalCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := os.Stat(paths.config); !os.IsNotExist(err) {
+	if _, err := os.Stat(paths.Config); !os.IsNotExist(err) {
 		t.Fatal("inspection wrote configuration")
 	}
 
@@ -62,13 +63,13 @@ func TestLocalCommands(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if err := os.Mkdir(paths.config, 0o700); err != nil {
+	if err := os.Mkdir(paths.Config, 0o700); err != nil {
 		t.Fatal(err)
 	}
 
 	raw := "providers: {fixture: {base_url: " + server.URL + ", auth: none}}\nmcp: ignored\n"
 
-	file := filepath.Join(paths.config, "config.yaml")
+	file := filepath.Join(paths.Config, "config.yaml")
 	if err := os.WriteFile(file, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -132,25 +133,14 @@ func TestLocalCommands(t *testing.T) {
 		t.Fatal("dry run deleted session", err)
 	}
 
-	paths.project = t.TempDir()
+	paths.Project = t.TempDir()
 	if _, err := run("sessions", "remove", id); err == nil || !base.Saved() {
 		t.Fatal("removed another project's session")
 	}
 
-	paths.project = root
+	paths.Project = root
 
 	if _, err := run("sessions", "prune", "--older-than", "1ns", "--apply"); err != nil || base.Saved() {
 		t.Fatal("prune did not remove session", err)
-	}
-}
-
-func TestNoColor(t *testing.T) {
-	c := testChat(t)
-	c.cfg.noColor = true
-	c.message("!", "warning")
-
-	c.agent.Session().Alias = "main"
-	if view := c.View(); strings.ContainsRune(view, '\x1b') || !strings.Contains(view, "warning") {
-		t.Fatal("expected unstyled warning")
 	}
 }

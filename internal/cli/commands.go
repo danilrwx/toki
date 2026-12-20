@@ -27,7 +27,9 @@ import (
 
 	command "github.com/urfave/cli/v3"
 
+	"github.com/danilrwx/toki/internal/config"
 	"github.com/danilrwx/toki/internal/skills"
+	"github.com/danilrwx/toki/internal/terminal"
 	"github.com/danilrwx/toki/internal/update"
 )
 
@@ -153,36 +155,36 @@ func group(name, usage string, children ...*command.Command) *command.Command {
 }
 
 func (paths appPaths) services(version string, in *os.File, out, log io.Writer) []*command.Command {
-	config := func(c *command.Command, bootstrap bool) (configFile, error) {
+	load := func(c *command.Command, bootstrap bool) (config.File, error) {
 		explicit := c.String("config")
 
-		path := paths.configPath(explicit)
+		path := paths.ConfigPath(explicit)
 		if bootstrap && explicit == "" {
 			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-				if err := createConfig(path); err != nil {
-					return configFile{}, err
+				if err := config.Create(path); err != nil {
+					return config.File{}, err
 				}
 			}
 		}
 
-		return paths.readConfig(path)
+		return paths.Read(path)
 	}
 	account := func(ctx context.Context, c *command.Command) error {
-		cfg, err := config(c, true)
+		cfg, err := load(c, true)
 		if err != nil {
 			return err
 		}
 
 		args := append([]string{c.Name}, c.Args().Slice()...)
 		if c.Name == "login" || c.Name == "logout" {
-			return cfg.login(ctx, args, in, log)
+			return login(ctx, cfg, args, in, log)
 		}
 
 		if c.Bool("refresh") {
 			args = append(args, "--refresh")
 		}
 
-		return cfg.catalog(ctx, args, out, log)
+		return catalog(ctx, cfg, args, out, log)
 	}
 	models := leaf("models", "List model choices", "[PROVIDER]", 0, 1, account)
 	models.Flags = []command.Flag{&command.BoolFlag{Name: "refresh", Usage: "Refresh the selected provider catalog"}}
@@ -241,7 +243,7 @@ func (paths appPaths) services(version string, in *os.File, out, log io.Writer) 
 			if tag == "" {
 				fmt.Fprintln(out, "Already up to date · tk", version)
 			} else {
-				fmt.Fprintln(out, updateMessage(tag))
+				fmt.Fprintln(out, terminal.UpdateMessage(tag))
 			}
 
 			return nil
@@ -252,7 +254,7 @@ func (paths appPaths) services(version string, in *os.File, out, log io.Writer) 
 
 func (paths appPaths) extensionCommands(out io.Writer) *command.Command {
 	action := func(ctx context.Context, c *command.Command) error {
-		return mcpCommand(ctx, paths.config, append([]string{c.Name}, c.Args().Slice()...), out)
+		return mcpCommand(ctx, paths.Config, append([]string{c.Name}, c.Args().Slice()...), out)
 	}
 
 	m := group("mcp", "Manage MCP server connections", leaf("list", "List MCP servers", "", 0, 0, action))
@@ -265,7 +267,7 @@ func (paths appPaths) extensionCommands(out io.Writer) *command.Command {
 			return errors.New("unknown MCP command")
 		}
 
-		return mcpCommand(ctx, paths.config, nil, out)
+		return mcpCommand(ctx, paths.Config, nil, out)
 	}
 
 	return m
@@ -273,7 +275,7 @@ func (paths appPaths) extensionCommands(out io.Writer) *command.Command {
 
 func (paths appPaths) pluginCommands(out io.Writer) *command.Command {
 	action := func(ctx context.Context, c *command.Command) error {
-		return plugins(ctx, paths.config, append([]string{c.Name}, c.Args().Slice()...), out)
+		return plugins(ctx, paths.Config, append([]string{c.Name}, c.Args().Slice()...), out)
 	}
 
 	return group("plugins", "Manage Git plugins", leaf("install", "Install a plugin", "REPO [NAME]", 1, 2, action), leaf("list", "List plugins", "[NAME ...]", 0, -1, action), leaf("update", "Update plugins", "[NAME ...]", 0, -1, action), leaf("remove", "Remove a plugin", "NAME", 1, 1, action))
@@ -281,7 +283,7 @@ func (paths appPaths) pluginCommands(out io.Writer) *command.Command {
 
 func (paths appPaths) skillCommands(out io.Writer) *command.Command {
 	action := func(ctx context.Context, c *command.Command) error {
-		workspace := skills.Discover(filepath.Join(paths.config, "skills"), paths.home, paths.project)
+		workspace := skills.Discover(filepath.Join(paths.Config, "skills"), paths.Home, paths.Project)
 		return manage(ctx, workspace, append([]string{c.Name}, c.Args().Slice()...), out)
 	}
 
