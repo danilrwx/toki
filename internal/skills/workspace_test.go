@@ -132,3 +132,55 @@ func TestWorkspaceDoesNotLoadNestedContent(t *testing.T) {
 		t.Fatal("nested content changed the prefix", err)
 	}
 }
+
+func TestLinkedInstructionsAndSkills(t *testing.T) {
+	home, project, shared := t.TempDir(), t.TempDir(), t.TempDir()
+	root := filepath.Join(home, ".config/toki/skills")
+	link := func(target, path string) {
+		t.Helper()
+
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	fixtureFile(t, filepath.Join(shared, "rules"), "home rule")
+	fixtureFile(t, filepath.Join(shared, "foo/SKILL.md"), "---\ndescription: foo description\n---\nfoo body")
+	fixtureFile(t, filepath.Join(project, "rules"), "project rule")
+	fixtureFile(t, filepath.Join(project, "bar/SKILL.md"), "bar body")
+	link(filepath.Join(shared, "rules"), filepath.Join(home, "AGENTS.md"))
+	link("rules", filepath.Join(project, "AGENTS.md"))
+	link(filepath.Join(shared, "foo"), filepath.Join(root, "foo"))
+	link("../../bar/SKILL.md", filepath.Join(project, ".skills/bar/SKILL.md"))
+	link(filepath.Join(shared, "foo"), filepath.Join(project, ".agents/skills/external"))
+	link("broken", filepath.Join(root, "broken"))
+	link("loop", filepath.Join(root, "loop"))
+	w := Discover(root, home, project)
+
+	text, err := w.Startup([]string{"bar"})
+	if err != nil || !strings.Contains(text, "home rule") || !strings.Contains(text, "project rule") || !strings.Contains(text, "bar body") || !strings.Contains(text, "foo description") || strings.Contains(text, "foo body") {
+		t.Fatal(text, err)
+	}
+
+	if names, err := w.Available(); err != nil || !slices.Equal(names, []string{"bar", "foo"}) {
+		t.Fatal(names, err)
+	}
+
+	link(shared, filepath.Join(filepath.Dir(root), "shared"))
+
+	if text, err := w.Instructions([]string{"external"}); err != nil || !strings.Contains(text, "foo body") {
+		t.Fatal(text, err)
+	}
+
+	if _, err := Remove(root, []string{"foo"}); err == nil {
+		t.Fatal("removed linked skill")
+	}
+
+	if text, err := w.Instructions([]string{"foo"}); err != nil || !strings.Contains(text, "foo body") {
+		t.Fatal(text, err)
+	}
+}

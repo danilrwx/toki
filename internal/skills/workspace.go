@@ -44,23 +44,80 @@ func Discover(root, home, cwd string) Workspace {
 	return Workspace{Root: root, dirs: append(dirs, project...)}
 }
 
-func (w Workspace) localSkills(paths map[string]string) error {
-	for _, dir := range w.dirs {
+// Personal links are chosen by the user. A checked-out project must not
+// be able to put arbitrary files outside its tree into a model request.
+func (w Workspace) resolve(path string, personal bool) (string, error) {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+
+	if personal {
+		return target, nil
+	}
+
+	bases := []string{w.dirs[1]}
+	if filepath.IsAbs(w.Root) {
+		bases = append(bases, filepath.Join(filepath.Dir(w.Root), "shared"))
+	}
+
+	for _, base := range bases {
+		root, err := filepath.EvalSymlinks(base)
+		if err != nil {
+			continue
+		}
+
+		if rel, err := filepath.Rel(root, target); err == nil && filepath.IsLocal(rel) {
+			return target, nil
+		}
+	}
+
+	return "", os.ErrNotExist
+}
+
+// Keep link discovery separate from List, which also validates Git snapshots.
+func (w Workspace) discoverSkills(root string, personal bool) (map[string]string, error) {
+	entries, err := os.ReadDir(root)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+
+	paths := make(map[string]string)
+
+	for _, entry := range entries {
+		if !namePattern.MatchString(entry.Name()) || (!entry.IsDir() && entry.Type()&os.ModeSymlink == 0) {
+			continue
+		}
+
+		path, err := w.resolve(filepath.Join(root, entry.Name(), "SKILL.md"), personal)
+		if err != nil {
+			continue
+		}
+
+		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+			paths[entry.Name()] = path
+		}
+	}
+
+	return paths, nil
+}
+
+func (w Workspace) localSkills(paths, personal map[string]string) error {
+	for i, dir := range w.dirs {
 		for _, sub := range []string{".agents/skills", ".skills"} {
 			root := filepath.Join(dir, sub)
-			// Don't follow a project's discovery directories outside the workspace.
 			if directory(root) != nil || directory(filepath.Dir(root)) != nil {
 				continue
 			}
 
-			names, err := List(root)
+			found, err := w.discoverSkills(root, i == 0)
 			if err != nil {
 				return err
 			}
 
-			for _, name := range names {
-				if paths[name] != filepath.Join(w.Root, name, "SKILL.md") {
-					paths[name] = filepath.Join(root, name, "SKILL.md")
+			for name, path := range found {
+				if personal[name] == "" {
+					paths[name] = path
 				}
 			}
 		}
@@ -74,10 +131,19 @@ func (w Workspace) localSkills(paths map[string]string) error {
 func (w Workspace) Startup(names []string) (string, error) {
 	var b strings.Builder
 
-	for _, dir := range w.dirs {
+	for i, dir := range w.dirs {
 		path := filepath.Join(dir, "AGENTS.md")
 
 		info, err := os.Lstat(path)
+		if err == nil && info.Mode()&os.ModeSymlink != 0 {
+			path, err = w.resolve(path, i == 0)
+			if err != nil {
+				continue
+			}
+
+			info, err = os.Lstat(path)
+		}
+
 		if os.IsNotExist(err) {
 			continue
 		}

@@ -44,15 +44,12 @@ func Plugins(root string) ([]string, error) {
 func (w Workspace) available() (map[string]string, error) {
 	root := w.Root
 
-	names, err := List(root)
+	personal, err := w.discoverSkills(root, true)
 	if err != nil {
 		return nil, err
 	}
 
-	paths := map[string]string{}
-	for _, n := range names {
-		paths[n] = filepath.Join(root, n, "SKILL.md")
-	}
+	paths := maps.Clone(personal)
 
 	dir := filepath.Join(filepath.Dir(root), "plugins")
 
@@ -73,15 +70,15 @@ func (w Workspace) available() (map[string]string, error) {
 			path := filepath.Join(base, n, "SKILL.md")
 
 			paths[plugin+":"+n] = path
-			if old, ok := paths[n]; !ok {
+			if _, ok := paths[n]; !ok {
 				paths[n] = path
-			} else if old != filepath.Join(root, n, "SKILL.md") {
+			} else if personal[n] == "" {
 				paths[n] = ""
 			}
 		}
 	}
 
-	if err := w.localSkills(paths); err != nil {
+	if err := w.localSkills(paths, personal); err != nil {
 		return nil, err
 	}
 
@@ -226,7 +223,7 @@ func (w Workspace) SkillInfo(name string) (Metadata, error) {
 	}
 
 	base := filepath.Dir(filepath.Dir(path))
-	if base == w.Root {
+	if base == w.Root && path == filepath.Join(w.Root, name, "SKILL.md") {
 		return Info(w.Root, name)
 	}
 
