@@ -306,17 +306,17 @@ func TestStatusSharedFrameAndTokenUnits(t *testing.T) {
 
 			rows := strings.Split(screen, "\n")
 			if period < 0 {
-				top, bottom = rows[1], rows[18]
+				top, bottom = rows[1], rows[28]
 			}
 
-			if rows[1] != top || rows[18] != bottom || !strings.Contains(screen, "392.2K") || !strings.Contains(screen, "18.4M") || lipgloss.Width(screen) > width {
+			if rows[1] != top || rows[28] != bottom || !strings.Contains(screen, "392.2K") || !strings.Contains(screen, "18.4M") || lipgloss.Width(screen) > width {
 				t.Fatal(screen)
 			}
 		}
 	}
 }
 
-func TestStatusAboveDraft(t *testing.T) {
+func TestFullScreenStatusRestoresDraft(t *testing.T) {
 	c := testChat(t)
 	c.Update(tea.WindowSizeMsg{Width: 120, Height: 38})
 	c.message("", strings.Repeat("older\n", 60)+"recent reply")
@@ -326,7 +326,7 @@ func TestStatusAboveDraft(t *testing.T) {
 	c.showStatus()
 
 	rows := strings.Split(ansi.Strip(c.View()), "\n")
-	if len(rows) != 38 || !strings.Contains(rows[36], "my draft") || !strings.Contains(rows[35], "Esc back") || !strings.Contains(strings.Join(rows[:16], "\n"), "recent reply") {
+	if len(rows) != 38 || strings.Contains(c.View(), "my draft") || !strings.Contains(rows[37], "Esc back") || strings.Contains(c.View(), "recent reply") {
 		t.Fatal(strings.Join(rows, "\n"))
 	}
 

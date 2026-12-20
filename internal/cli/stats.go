@@ -304,7 +304,7 @@ func (p statsPanel) tabs(width int) string {
 }
 
 func (p statsPanel) view(width, height int) string {
-	w := min(82, width-2)
+	w := min(104, width-2)
 	margin := strings.Repeat(" ", (width-w)/2)
 	hint := "← → tabs · ↑↓ scroll · Esc back"
 	column, comparison := "Last turn", p.card.turn
