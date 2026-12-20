@@ -23,6 +23,7 @@ import (
 
 // A rejected completion may still carry billable counters, never executable calls.
 type completion struct {
+	permanent  bool
 	cacheWrite int
 	refresh    bool
 	message

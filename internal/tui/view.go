@@ -69,7 +69,7 @@ func (c *chat) contextLabel() string {
 
 func (c *chat) status() string {
 	if c.nextModel != nil {
-		return ansi.Truncate(c.agent.Session().Alias+" → "+c.nextModel.alias, c.width, "…")
+		return ansi.Truncate(c.agent.Session().Alias+" · "+c.currentEffort()+" → "+c.nextModel.alias, c.width, "…")
 	}
 
 	if c.agent.Session().Alias == "" {
@@ -118,13 +118,12 @@ func (c *chat) status() string {
 		for _, row := range [][2]string{
 			{join(name, effort, usage, total), limits},
 			{join(m.ID, effort, usage, total), limits},
-			{join(m.ID, usage, total), limits},
-			{join(m.ID, effort, short, total), limits},
-			{join(usage, total), limits},
-			{join(short, total), shortLimits},
-			{join(m.ID, usage, total), ""},
-			{join(usage, total), ""},
-			{join(total), ""},
+			{join(m.ID, effort, short, total), shortLimits},
+			{join(m.ID, effort, usage), limits},
+			{join(m.ID, effort, short), shortLimits},
+			{join(m.ID, effort, usage, total), ""},
+			{join(m.ID, effort, usage), ""},
+			{join(m.ID, effort, short), ""},
 		} {
 			left, right := row[0], row[1]
 			if left == "" {
@@ -142,7 +141,15 @@ func (c *chat) status() string {
 		}
 	}
 
-	return ansi.Truncate(usage, c.width, "…")
+	m.ID = strings.Map(terminal.Clean, m.ID)
+	effort = strings.Map(terminal.Clean, effort)
+
+	space := c.width - ansi.StringWidth(effort) - 1
+	if space < 2 {
+		return ansi.Truncate(m.ID, c.width, "…")
+	}
+
+	return ansi.Truncate(m.ID, space, "…") + " " + effort
 }
 
 func (c *chat) modelMenu() bool {
@@ -357,6 +364,8 @@ func (c *chat) activityLabel() string {
 	working := "Working (" + time.Since(c.started).Truncate(time.Second).String() + ")" + tokenStats(c.live.Request)
 
 	switch c.operation {
+	case runningShell:
+		working = "Local Bash · Esc cancel"
 	case refreshingCache:
 		working = "Cache refresh · Esc cancel"
 	case askingAside:

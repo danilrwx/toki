@@ -112,6 +112,7 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 
 | Action | Key or command |
 |---|---|
+| Run Bash without a model request | `!command` adds the command and output to context; `!!command` displays output only |
 | Send a prompt / insert a newline | Enter / Ctrl+J or Alt+Enter |
 | Search project files / saved conversations | `@` / `@@` at the end of the draft |
 | Recall a prompt / search prompt history | ↑/↓ on empty input / Ctrl+R |
@@ -129,8 +130,18 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Copy the last answer as Markdown | `/copy` or Alt+C (`/clip` also works) |
 | Quote text in the draft | Right drag and release, or double right-click to quote a whole line |
 | Select text for native copy | Shift+drag, or `/mouse` then drag |
-| Cancel the active turn / quit while idle | Esc / Ctrl+D on empty input or `/exit` |
+| Cancel the active turn / quit while idle | Esc / Ctrl+D to save a draft and exit, or `/exit` on empty input |
 | Suspend Toki and resume from the shell | Ctrl+Z, then `fg` |
+
+**Model and reasoning.** Type `/` for `/model` and `/reasoning` at the top of the menu. The status line keeps the model and reasoning level ahead of token counts and limits when space is tight.
+
+**Local Bash.** At an idle prompt, enter `!git status` to share a result with the next model request, or `!!git status` to keep it out of the journal and model context. Both run immediately in the project with the configured Bash environment, timeout and output limit. Pasted and multiline commands require a second Enter. Esc cancels the process but cannot undo its effects. `!!` is not a sandbox: files and changes remain accessible to later commands.
+
+**Secret warning.** Toki checks outgoing prompt text locally, including expanded pastes, queue entries and steering. For a likely key, token or password, edit the text or repeat the same send shortcut to confirm. Noninteractive requests fail instead. `!` runs locally but withholds a suspected secret from the conversation. These checks are heuristic. They don't inspect images or automatically screen agent tool calls and results.
+
+**Draft recovery.** Ctrl+D saves unsent text and images locally before quitting. Reopen the session with `tk -r` or `/resume` to review the draft. Nothing is sent automatically. A new chat with only a draft appears as `Draft` in `/resume` and does not replace the last active chat. Existing conversations also save changes on the 15-second idle check and on chat switches. Drafts are stored unencrypted in a private `draft.json` next to the journal. Bash and slash commands, edits of earlier turns and suspected secrets are not saved as drafts.
+
+**Temporary provider errors.** On HTTP 429, 502, 503 or 504, Toki retries the same model request up to twice after 1 and 2 seconds. A longer `Retry-After` takes precedence; over 30 seconds, Toki stops instead. Esc cancels the wait. There is no automatic replay of tools or partial streams. Reported usage, explicit quota exhaustion and cache refreshes disable retries.
 
 **Quick settings.** `/settings` shows current values. Type to filter, use ↑/↓ and Enter to choose, and Esc to go back. Enter saves the choice to the active configuration file, including a custom `--config` file. For example, `/settings extended off` sets `context.extended: false` immediately and on future launches. Mouse and Bash display use `ui.mouse` and `ui.show_bash`. `/settings effort low` saves `low` for the active model and applies it immediately. Other models keep their own defaults. `/reasoning` (also `/effort`) overrides it for the current chat. New chats use the saved default, and resumed chats keep their override only if that default has not changed. Model sets the launch default in `<config>.default-model` without switching the current chat. Use `/model`, `/effort`, `/mouse` or `/bash` for changes that leave these defaults alone. `keepalive` can incur charges; `environment all` may expose credentials. Existing `allow` and `deny` rules still apply.
 

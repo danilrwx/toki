@@ -24,6 +24,7 @@ import (
 
 // Journal records include local metadata. Protocol adapters select only wire fields.
 type message struct {
+	LocalBash     bool              `json:"local_bash,omitempty"`
 	fileDiff      bool              // Only on the derived request history.
 	OriginalBytes *int              `json:"local_original_bytes,omitempty"`
 	ReplayOrigin  string            `json:"replay_origin,omitempty"`
@@ -52,7 +53,7 @@ func (s *Session) MessageCount() int { return len(s.Messages) }
 
 // Inputs and transcript entries expose no mutable journal or wire data.
 func (s *Session) Input(index int) (Input, bool) {
-	if index < 0 || index >= len(s.Messages) || s.Messages[index].Role != "user" {
+	if index < 0 || index >= len(s.Messages) || s.Messages[index].Role != "user" || s.Messages[index].LocalBash {
 		return Input{}, false
 	}
 
@@ -68,6 +69,7 @@ const (
 	AnswerEntry
 	CommandEntry
 	FailureEntry
+	ShellEntry
 	ModelEntry
 )
 
@@ -101,6 +103,8 @@ func (s *Session) HasTranscript() bool { return s.HasTurns() || len(s.Failures) 
 
 func (m message) entry() (Entry, bool) {
 	switch {
+	case m.LocalBash:
+		return Entry{Kind: ShellEntry, Text: m.Content}, true
 	case m.Role == "user":
 		return Entry{Kind: UserEntry, Text: m.Content, Images: slices.Clone(m.Images)}, true
 	case m.Role == "assistant" && m.Content != "":

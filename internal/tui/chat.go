@@ -50,6 +50,9 @@ type entry struct {
 const inputPrompt = "┃ "
 
 type inputState struct {
+	confirmation  [32]byte
+	pastedShell   bool
+	draftDirty    bool
 	picker        string
 	editIndex     int
 	mention       string
@@ -142,9 +145,18 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 
 	c.showHistory()
 
+	if input == "" {
+		c.recoverDraft()
+	}
+
 	_, err = p.Run()
 
 	c.finish()
+	c.recoverPending()
+
+	if c.draftDirty || c.hasDraft() && c.initial == "" {
+		err = errors.Join(err, c.saveDraft())
+	}
 
 	c.stopLimits()
 
@@ -172,7 +184,18 @@ func (c *chat) Init() tea.Cmd {
 	}
 
 	if c.initial != "" {
-		return tea.Batch(focus, c.send(c.initial))
+		if agent.PossibleSecret(c.initial) || strings.HasPrefix(c.initial, "!") {
+			c.setDraft(agent.Input{Text: c.initial})
+			c.pastedShell = true
+			c.add("! Review the initial prompt before sending")
+
+			return focus
+		}
+
+		cmd := c.send(c.initial)
+		c.recoverDraft()
+
+		return tea.Batch(focus, cmd)
 	}
 
 	return tea.Batch(focus, c.welcome())
@@ -292,6 +315,8 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.credentialsChanged(m)
 	case loginResult:
 		c.add(string(m))
+	case shellResult:
+		c.finishShell(m)
 	case asideResult:
 		c.finish()
 
@@ -306,6 +331,12 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case handoffResult:
 		c.finishHandoff(m)
 	case idleCheck:
+		if c.cancel == nil && c.draftDirty && c.agent.Session().HasTranscript() {
+			if err := c.saveDraft(); err != nil {
+				c.add("! Save draft: " + err.Error())
+			}
+		}
+
 		cmd = tea.Batch(checkIdle(), c.pollLimits(time.Time(m), 5*time.Minute))
 		if refresh := c.refreshIdle(time.Time(m)); refresh != nil {
 			cmd = tea.Batch(cmd, refresh, pulse())
@@ -455,6 +486,11 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if before != c.editor.Value() {
 			c.suggest()
 		}
+	}
+
+	switch msg.(type) {
+	case tea.KeyMsg, editedDraft, terminal.ClipboardResult, result, handoffResult, refreshResult:
+		c.draftDirty = true
 	}
 
 	c.refreshQueuePicker()

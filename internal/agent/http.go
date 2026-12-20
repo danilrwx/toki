@@ -161,7 +161,6 @@ func (input modelRequest) body(m provider) map[string]any {
 
 func (h *httpModel) Complete(ctx context.Context, input modelRequest) (out completion, err error) {
 	m := h.provider
-	mode := input.mode
 	history := input.history
 
 	key, err := h.token(ctx)
@@ -177,13 +176,13 @@ func (h *httpModel) Complete(ctx context.Context, input modelRequest) (out compl
 		}
 	}
 
-	prefix, report := trace(input.prefix, body, history)
-	defer func() { out.prefix = prefix; out.report = report }()
-
 	data, err := json.Marshal(body)
 	if err != nil {
 		return completion{}, err
 	}
+
+	prefix, report := trace(input.prefix, body, history, data)
+	defer func() { out.prefix = prefix; out.report = report }()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.URL, bytes.NewReader(data))
 	if err != nil {
@@ -209,25 +208,58 @@ func (h *httpModel) Complete(ctx context.Context, input modelRequest) (out compl
 		}
 	}
 
-	res, err := h.client.Do(req)
-	if err != nil {
-		return completion{}, err
+	return h.send(req, input, body)
+}
+
+func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]any) (out completion, err error) {
+	mode, m := input.mode, h.provider
+	for attempt := 0; ; attempt++ {
+		res, err := h.client.Do(req)
+		if err != nil {
+			return completion{}, err
+		}
+
+		var limits Limits
+		if m.ChatGPT {
+			limits.limitHeaders(res.Header)
+		}
+
+		if res.StatusCode != http.StatusOK {
+			out, err = rejectedHTTP(res, body, m.Anthropic)
+			_ = res.Body.Close()
+			out.limits = limits
+
+			delay, ok := retryDelay(res, attempt, time.Now())
+			if !ok || mode == cacheRefresh || out.reported() || out.permanent {
+				return out, err
+			}
+
+			select {
+			case <-req.Context().Done():
+				return out, req.Context().Err()
+			case <-time.After(delay):
+			}
+
+			next := req.Clone(req.Context())
+
+			next.Body, err = req.GetBody()
+			if err != nil {
+				return out, err
+			}
+
+			req = next
+
+			continue
+		}
+
+		sse := strings.HasPrefix(strings.ToLower(res.Header.Get("Content-Type")), "text/event-stream")
+
+		out, err = decodeHTTP(res.Body, m, mode == withTools, &limits, input.preview, sse)
+		_ = res.Body.Close()
+		out.limits = limits
+
+		return out, err
 	}
-	defer func() { _ = res.Body.Close() }()
-
-	var limits Limits
-	if m.ChatGPT {
-		limits.limitHeaders(res.Header)
-		defer func() { out.limits = limits }()
-	}
-
-	if res.StatusCode != http.StatusOK {
-		return rejectedHTTP(res, body, m.Anthropic)
-	}
-
-	sse := strings.HasPrefix(strings.ToLower(res.Header.Get("Content-Type")), "text/event-stream")
-
-	return decodeHTTP(res.Body, m, mode == withTools, &limits, input.preview, sse)
 }
 
 func rejectedHTTP(res *http.Response, body map[string]any, anthropic bool) (completion, error) {
@@ -257,6 +289,13 @@ func httpFailure(res *http.Response, body map[string]any, anthropic bool) (compl
 	)
 
 	if json.NewDecoder(io.LimitReader(res.Body, 16<<10)).Decode(&failure) == nil {
+		for _, code := range []string{failure.Error.Code, failure.Error.Type} {
+			switch code {
+			case "insufficient_quota", "usage_limit_reached", "usage_limit_exceeded", "invalid_api_key", "authentication_error", "context_length_exceeded":
+				result.permanent = true
+			}
+		}
+
 		u := failure.Usage
 		if u.Input != nil || u.Output != nil {
 			result.setUsage(u.Input, u.Output, u.Responses.Cached)

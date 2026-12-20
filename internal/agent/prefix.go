@@ -15,8 +15,10 @@
 package agent
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"slices"
 )
 
@@ -59,19 +61,42 @@ func toolNames(defs any) []string {
 	return names
 }
 
-func trace(prev prefixState, body map[string]any, history []message) (prefixState, PrefixReport) {
-	field := "messages"
-	if body["input"] != nil {
-		field = "input"
+// Read the history directly from the encoded request. The decoder borrows
+// bytes.Buffer storage; only digests survive the request.
+func wireHistory(wire []byte) []byte {
+	d := jsontext.NewDecoder(bytes.NewBuffer(wire), jsontext.AllowDuplicateNames(true))
+	if _, err := d.ReadToken(); err != nil {
+		return nil
 	}
 
-	data, err := json.Marshal(body[field])
-	if err != nil || len(data) < 2 {
+	for d.PeekKind() == '"' {
+		name, err := d.ReadToken()
+		if err != nil {
+			return nil
+		}
+
+		if name.String() == "input" || name.String() == "messages" {
+			data, err := d.ReadValue()
+			if err == nil && len(data) >= 2 && data[0] == '[' {
+				return data[:len(data)-1]
+			}
+
+			return nil
+		}
+
+		if d.SkipValue() != nil {
+			return nil
+		}
+	}
+
+	return nil
+}
+
+func trace(prev prefixState, body map[string]any, history []message, wire []byte) (prefixState, PrefixReport) {
+	data := wireHistory(wire)
+	if data == nil {
 		return prev, PrefixReport{}
 	}
-
-	body[field] = json.RawMessage(data)
-	data = data[:len(data)-1]
 
 	var instructions []string
 

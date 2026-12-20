@@ -203,6 +203,14 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 
 	for {
 		if input != "" {
+			if strings.HasPrefix(input, "!!") {
+				return errors.New("!! commands require an interactive chat")
+			}
+
+			if agent.PossibleSecret(input) {
+				return errors.New("possible secret in prompt or stdin; remove it before sending")
+			}
+
 			answer, err := a.Turn(ctx, input)
 			if err != nil {
 				return err

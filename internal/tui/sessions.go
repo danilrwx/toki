@@ -35,6 +35,10 @@ func (c *chat) branch(fork bool) error {
 		instructions = text
 	}
 
+	if err := c.saveDraft(); err != nil {
+		return err
+	}
+
 	_, a, err := c.agent.Branch(fork, instructions)
 	if err != nil {
 		return err
@@ -68,6 +72,7 @@ func (c *chat) open(a *agent.Agent) {
 	c.steer.deliveredInputs()
 	c.setInput("")
 	c.showHistory()
+	c.recoverDraft()
 }
 
 func (c *chat) showHistory() {
@@ -96,6 +101,8 @@ func (c *chat) showHistory() {
 			}
 
 			c.thread = append(c.thread, entry{prefix: "!", text: label})
+		case agent.ShellEntry:
+			c.thread = append(c.thread, entry{prefix: "·", text: strings.Map(terminal.Clean, item.Text)})
 		case agent.CommandEntry:
 			c.recordCommand("$ " + strconv.Quote(item.Text))
 		}
@@ -123,6 +130,10 @@ func (c *chat) startAgent(s *agent.Session, model agent.Model, alias string, nam
 }
 
 func (c *chat) resume(id string) error {
+	if err := c.saveDraft(); err != nil {
+		return err
+	}
+
 	next, err := c.agent.Session().OpenSaved(id)
 	if err != nil {
 		return err
