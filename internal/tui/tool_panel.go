@@ -47,11 +47,13 @@ func (c *chat) toolKey(key string) tea.Cmd {
 		t.expanded = !t.expanded
 		p.offset = 0
 	case "up", "down", "pgup", "pgdown", "ctrl+d", "ctrl+u":
+		inner, page := panelSize(c.width, c.height)
+
 		step := 1
 		if key == "ctrl+d" || key == "ctrl+u" {
-			step = max(1, (c.height-2)/2)
+			step = max(1, (page+1)/2)
 		} else if strings.HasPrefix(key, "pg") {
-			step = max(1, c.height-3)
+			step = max(1, page-1)
 		}
 
 		if key == "ctrl+u" || strings.HasSuffix(key, "up") {
@@ -59,7 +61,7 @@ func (c *chat) toolKey(key string) tea.Cmd {
 		}
 
 		if t.expanded {
-			last := max(0, len(t.outputLines(c.width))-c.height+2)
+			last := max(0, len(t.outputLines(inner))-page)
 			p.offset = max(0, min(last, min(last, p.offset)+step))
 		} else {
 			t.selected = max(0, min(len(t.calls)-1, t.selected+step))
@@ -115,39 +117,30 @@ func (t *toolPanel) outputLines(width int) []string {
 }
 
 func (t *toolPanel) view(width, height, offset int) string {
-	rows := make([]string, height)
-	rows[0] = "Tools · newest first"
+	inner, page := panelSize(width, height)
+	title := "Tools · newest first"
+	hint := "↑↓ Select · Ctrl+D/U Half page · Enter Inspect · Esc Close"
 
-	rows[height-1] = "↑↓ Select · Ctrl+D/U Half page · Enter Inspect · Esc Close"
+	rows := make([]string, page)
 	if !t.expanded {
-		n := min(len(t.calls), height-2)
+		n := min(len(t.calls), page)
 
 		start := max(0, min(t.selected-n/2, len(t.calls)-n))
 		for i, call := range t.calls[start : start+n] {
-			text := toolLabel(call)
-			if start+i == t.selected {
-				rows[i+1] = terminal.Accent.Render("❯ " + text)
-			} else {
-				rows[i+1] = "  " + text
-			}
+			rows[i] = panelSelection(toolLabel(call), start+i == t.selected)
 		}
 	} else {
-		call := t.calls[t.selected]
-		rows[0] = toolLabel(call)
+		title = toolLabel(t.calls[t.selected])
+		lines := t.outputLines(inner)
+		start := min(offset, max(0, len(lines)-page))
+		copy(rows, lines[start:])
 
-		lines := t.outputLines(width)
-		start := min(offset, max(0, len(lines)-height+2))
-		copy(rows[1:height-1], lines[start:])
-		rows[height-1] = "↑↓ Scroll · Ctrl+D/U Half page · C Copy command · O Copy output · Esc Back"
+		hint = "↑↓ Scroll · Ctrl+D/U Half page · C Copy command · O Copy output · Esc Back"
 	}
 
 	if t.notice != "" {
-		rows[height-1] = t.notice
+		hint = t.notice
 	}
 
-	for i, row := range rows {
-		rows[i] = ansi.Truncate(row, width, "…")
-	}
-
-	return strings.Join(rows, "\n")
+	return panelScreen(title, rows, hint, width, height)
 }

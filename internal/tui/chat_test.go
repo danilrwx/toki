@@ -1609,14 +1609,14 @@ func TestToolHalfPage(t *testing.T) {
 
 	press(tea.KeyEnter)
 
-	for i, want := range []int{4, 6, 6, 2, 0} {
+	for i, want := range []int{4, 7, 7, 3, 0} {
 		if i < 3 {
 			press(tea.KeyCtrlD)
 		} else {
 			press(tea.KeyCtrlU)
 		}
 
-		if c.statsPanel.offset != want {
+		if strings.Contains(c.View(), "last") != (want == 7) || c.statsPanel.offset != want {
 			t.Fatalf("step %d: offset %d, want %d", i, c.statsPanel.offset, want)
 		}
 	}
