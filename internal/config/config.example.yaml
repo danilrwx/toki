@@ -11,3 +11,9 @@ providers:
 
 aliases:
   work: flant/YOUR_MODEL_ID
+
+# Optional. Omit a side to keep its default or use [] to clear it.
+# ui:
+#   statusline:
+#     left: [git_branch, git_worktree, model, context]
+#     right: [usage, limits]

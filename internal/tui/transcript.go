@@ -19,7 +19,6 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/terminal"
@@ -51,15 +50,6 @@ func (c *transcript) add(text string) {
 func (c *transcript) message(prefix, text string) {
 	c.thread = append(c.thread, entry{prefix: prefix, text: strings.Map(terminal.Clean, text)})
 	c.reflow()
-}
-
-func (c *transcript) clearScreen() tea.Cmd {
-	c.cleared = len(c.thread)
-	c.expanded = false
-	c.reflow()
-	c.view.GotoBottom()
-
-	return nil
 }
 
 // Blank rows below the last message let the viewport scroll all the way

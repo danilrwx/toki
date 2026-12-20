@@ -43,7 +43,7 @@ var commands = []choice{
 	{"/reload", "Reload config, skills and MCP"},
 	{"/rename", "Name this chat"},
 	{"/bash", "Show or hide commands · Ctrl+O"},
-	{"/clear", "Move prompt to top, keep scrollback · Ctrl+L"},
+	{"/clear", "Clear screen, keep scrollback · Ctrl+L"},
 	{"/new", "Start a new chat"},
 	{"/fork", "Branch the current chat"},
 	{"/queue", "After this turn · Ctrl+Q"},

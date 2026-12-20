@@ -28,7 +28,6 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return tea.Suspend
 	}
 
-	c.frame = 0
 	if c.statsPanel != nil {
 		if !k.Paste {
 			return c.statsKey(k)
