@@ -158,7 +158,7 @@ providers:
 	run := func(args ...string) *exec.Cmd {
 		cmd := exec.Command("tmux", append([]string{"-S", dir + "/tmux", "-f", "/dev/null"}, args...)...)
 		cmd.Dir = dir
-		cmd.Env = []string{"HOME=" + dir, "LANG=C.UTF-8", "TERM=xterm-256color", "PATH=/usr/bin:/bin"}
+		cmd.Env = []string{"HOME=" + dir, "TOKI_WELCOME=0", "TOKI_AUTO_UPDATE=0", "LANG=C.UTF-8", "TERM=xterm-256color", "PATH=/usr/bin:/bin"}
 
 		return cmd
 	}

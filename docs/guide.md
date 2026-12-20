@@ -66,7 +66,7 @@ tk --model openai/gpt-6.3-astra   # example; use an ID available to your account
 tk logout openai                 # optional: forget the local login
 ```
 
-Open the printed URL in a browser on the same machine and complete sign-in within five minutes. Toki listens on `127.0.0.1:1455` and requires the ChatGPT direct-access grant. It uses OpenAI Responses, not another CLI's login. Signing in does not change the active model or send the previous chat. Toki opens the model picker after login in an empty chat. For an existing conversation use `/new` first, then Ctrl+P and type `openai/`. **`openai-api/` is separate and uses paid API credentials.**
+Open the printed URL in a browser on the same machine and complete sign-in within five minutes. Toki listens on `127.0.0.1:1455` and requires the ChatGPT direct-access grant. It uses OpenAI Responses, not another CLI's login. Signing in does not change the active model or send the previous chat. Toki opens the model picker after login in an empty chat. For an existing conversation press Ctrl+P and type `openai/`. Choosing a different named provider starts a new chat. **`openai-api/` is separate and uses paid API credentials.**
 
 **API keys:** for named Bearer providers, use `/login` or `tk login team` and enter the key at the hidden terminal prompt. When discovery is enabled, saving a key requests that provider’s model list once, not a generation. The key stays saved even if the catalog is unavailable. An exported `key_env` takes precedence; unset it before saving a key. `tk login` lists available sign-in options. `tk logout team` does not unset shell variables or revoke credentials at the provider.
 
@@ -90,7 +90,7 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Open quick settings | `/settings` |
 | Choose a model / reasoning level | Ctrl+P or `/model` / `/effort` |
 | Show exact Bash commands instead of summaries | Ctrl+O or `/bash` |
-| Clear the display but keep the conversation | Ctrl+L or `/clear`; Ctrl+O reveals hidden history |
+| Move the prompt to the top | Ctrl+L or `/clear`; scroll up or press PgUp to see earlier messages |
 | Scroll / jump to the beginning or end | Wheel or PgUp/PgDn / Ctrl+Home or Ctrl+End |
 | Paste a screenshot or text | Ctrl+V or `/paste` |
 | Copy text to clipboard | Left drag (with wheel scrolling enabled) |
@@ -111,7 +111,7 @@ In `@` and `@@` menus, Ctrl+P selects the previous match and Ctrl+N the next. Ta
 
 ## Sessions
 
-Sessions belong to the current directory. On interactive exit, Toki prints a command to reopen the **exact** saved session, including a custom `--config` if used. Run it from the same directory.
+Sessions belong to the exact working directory, not the Git root. Subdirectories have separate histories; symlinks to the same directory share one. `tk -r` and `tk -c` resume the last saved chat opened here, including a chat selected with `/resume` or `--session` even if you sent nothing. An empty new chat does not replace it. On interactive exit, Toki prints a command to reopen the **exact** saved session, including a custom `--config` if used. Run it from the same directory.
 
 ```sh
 tk --session chat-1234567890      # example ID; use the one printed on exit
@@ -145,7 +145,7 @@ tk --model team/vendor/coder    # direct ID; discovery is not required
 tk --model work                 # shortcut defined under aliases
 ```
 
-`tk providers` lists 23 built-in connections plus your own. `saved` means a credential file exists, `env` means the key variable is set, and `local` needs no login. These are local checks only. `tk models` and Ctrl+P show configured models, offline suggestions for connected providers and cached IDs. Use `tk models PROVIDER` to populate a local server or refresh an expired API catalog. The catalog is cached privately for 24 hours and never added to model requests. Discovery returns IDs, not proof of Bash support, prices or context limits.
+`tk providers` lists 23 built-in connections plus your own. `saved` means a credential file exists, `env` means the key variable is set, and `local` needs no login. These are local checks only. `tk models` and Ctrl+P show configured models, offline suggestions for connected providers and cached IDs. Use `tk models PROVIDER` to populate a local server or refresh an expired API catalog. The catalog is cached privately for 24 hours and never added to model requests. Discovery can supply IDs and optional context limits. It does not guarantee tool support, pricing or model access.
 
 ```yaml
 default: work
@@ -172,14 +172,19 @@ aliases:
 
 Hosts, IDs, limits and prices are examples. Use HTTPS except on `127.0.0.1`. Only `127.0.0.1` permits `auth: none`. Redirects are rejected. Set `efforts: []` for models without reasoning controls; `/effort default` omits `reasoning_effort`.
 
-Switch models on the same connection with Ctrl+P. To change to another named provider, use an empty chat with no draft or startup skills, or start `tk --model fast` without resume flags. `--config PATH` selects a different file. Existing top-level `models:` entries with full `url`, `key_env` and `id` remain supported. Keep those entries for old sessions. Toki also reads legacy `config.json` when the default YAML file is absent.
+Press Ctrl+P, type to filter, and use ↑/↓ or Ctrl+P/Ctrl+N to move. Enter, Tab or a click selects a model. On the same connection, saved chats remember the selection immediately. A different named provider starts a clean chat without transferring history. Finish any draft first. For startup skills or a different legacy endpoint, launch `tk --model fast` without resume flags. `--config PATH` selects a different file. Existing top-level `models:` entries with full `url`, `key_env` and `id` remain supported. Keep those entries for old sessions. Toki also reads legacy `config.json` when the default YAML file is absent.
 
 See [provider configuration and migration](providers.md) for details. Toki shows the answer when the response completes. During a task, token counts update after each model response.
 
 ## Usage and cache
 
-`4s (↑324/2.3K ↓156)` reports elapsed time and summed input and output across the turn, including tool round trips. `↑324/2.3K` means 324 uncached input tokens out of 2.3K total input tokens. Missing cache data shows `↑—/2.3K`. If input or output counts are incomplete, only time is shown. `ctx` is different: it shows the **last saved request's input**, as a percentage of `context_window` if configured, otherwise as tokens. `—` means unknown.
+`4s (↑324/2.3K ↓156)` reports elapsed time and summed input and output across the turn, including tool round trips. `↑324/2.3K` means 324 uncached input tokens out of 2.3K total input tokens. Missing cache data shows `↑—/2.3K`. If input or output counts are incomplete, only time is shown. `ctx` shows **percentage used / window size**, e.g. `ctx ~52.1%/872K`. It counts the last request’s input (including cached tokens once) plus its output, not the sum over the session. Between responses, Toki estimates new messages at roughly four characters per token and 1,200 tokens per image. `~` marks an estimated count or reference window. When no window is known, only the token count is shown. See `/context` for the source and counts.
 
+For ChatGPT, `5h 76% · 7d 38% left` shows the **remaining** subscription allowance when supplied in response headers or stream events. The footer shows remaining percentages on the right. `/usage` also shows observation and reset times when available. Toki does not poll a usage endpoint or infer subscription limits from tokens. These samples stay in memory only. They disappear at reset, or after 15 minutes without a known reset time.
+
+If ChatGPT doesn't include limits, the interactive UI checks the installed Codex CLI at startup and every five minutes. After a successful turn it can refresh sooner, at most once per minute. This uses `account/rateLimits/read`, which may contact the Codex backend but does not generate a model response or pass Toki’s chat or credentials to Codex. The CLI must be signed in. Its account can differ from Toki’s, so these numbers are labeled `Codex`. Disable background checks in `/settings` → **Subscription refresh** or set `ui: {subscription_refresh: false}` in YAML. `/usage` still requests a manual snapshot. Other providers never trigger these checks.
+
+- `/context` shows the last input count, the source of the window size and a local breakdown of the current history. Text, tool results, argument strings, encoded images and Responses reasoning items are measured in bytes, not tokens. The breakdown includes the latest reply, unlike the last input count. No model request is made. `/clear` scrolls the prompt to the top without removing history; `/handoff` generates a brief for a fresh chat using one model request.
 - `/usage` shows the last turn and recorded session totals. **Fresh input** = input − cache read. **Without cache read** = fresh input + output. Session totals include measured requests from interrupted turns, but not history saved before tracking began.
 - `prices` are optional USD per million tokens. Cost estimates require the relevant prices and counters. They do not measure subscription quota.
 - `/cache` shows the last measured hit rate, alert counts and available request prefix diagnostics. Toki reads `prompt_tokens_details.cached_tokens` or `input_tokens_details.cached_tokens` from usage; missing data is not a miss.
@@ -232,7 +237,7 @@ tk mcp tools issues           # connect and list the server's tools
 tk --skill review
 ```
 
-`plugins install REPO [NAME]` uses the repository basename by default. Local clones, HTTPS and SSH are supported. Toki imports `skills/` and **one** root manifest: `mcp.yaml` if present, otherwise `.mcp.json`. A plugin may contain just one of these resources. Toki does not run npm hooks, Pi extensions or unrelated repository scripts. Only the selected skill text enters the prompt. Use `--skill team-tools:review` to disambiguate names. Standalone skills win short-name conflicts.
+`plugins install REPO [NAME]` uses the repository basename by default. Local clones, HTTPS and SSH are supported. Toki imports `skills/` and **one** root manifest: `mcp.yaml` if present, otherwise `.mcp.json`. A plugin may contain just one of these resources. Toki does not run npm hooks, Pi extensions or unrelated repository scripts. Skill metadata enters the prompt at startup; bodies load on demand. Use `--skill team-tools:review` to disambiguate names. Standalone skills win short-name conflicts.
 
 ```sh
 tk plugins update team-tools   # replace skills and MCP definitions together
@@ -271,7 +276,11 @@ For HTTPS servers with OAuth discovery and dynamic client registration, omit sta
 
 ## Skills
 
-Install once, activate explicitly. Only selected `SKILL.md` files enter the prompt. Inspect them before use: their instructions can cause the model to run commands.
+Toki reads `~/AGENTS.md` first, then `AGENTS.md` files from the nearest Git root down to the working directory. Outside Git it reads only the home and working directories. More specific rules apply within their directory. For deeper folders, Toki asks the model to read nested instructions before editing there. Each instruction file must be a regular file of at most 128 KiB.
+
+In those same directories Toki discovers `.skills/<name>/SKILL.md` and `.agents/skills/<name>/SKILL.md` without installation. Installed `~/.config/toki/skills/` entries win name conflicts, followed by the nearest discovered skill (`.skills` before `.agents/skills`), then plugins. `tk skills info NAME` shows the source. Update and removal only manage installed copies.
+
+**Use trusted workspaces.** Applicable instructions, skill names, paths and YAML front matter `description` values are sent to the model provider. The model can read relevant skill bodies with Bash. Use `--skill` or `/skills` to explicitly load a full skill. These instructions can cause the model to run commands.
 
 ```sh
 tk skills install git@example.org:team/skills.git review docs
