@@ -349,7 +349,7 @@ If ChatGPT doesn't include limits, the interactive UI checks the installed Codex
 - `prices` are optional USD per million tokens. Cost estimates require the relevant counters and [prices from config, a fresh catalog or bundled API reference rates](providers.md#token-prices). When known, the price beside an answer is for the whole turn, while the token figures stay per last request. The footer shows the session estimate only when it is known and fits. Estimates include cached input at its configured rate and are not subscription charges.
 - `/cache` shows the last measured hit rate, alert counts and available request prefix diagnostics. Toki reads `prompt_tokens_details.cached_tokens` or `input_tokens_details.cached_tokens` from usage; missing data is not a miss.
 
-OpenAI Responses uses the same opaque session identifier for `prompt_cache_key`, `session-id` and `x-client-request-id`. Resuming a session keeps it; a new chat or fork gets its own. Matching identifiers do not guarantee reuse: the prompt prefix (including tool definitions) must also match, and the provider controls routing and expiration.
+OpenAI Responses uses a stable `prompt_cache_key` across resume, forks and edits on the same connection. New chats get a new key. Each branch has separate `session-id` and `x-client-request-id` headers. Matching identifiers do not guarantee reuse: the prompt prefix (including tool definitions) must also match, and the provider controls routing and expiration.
 
 For inputs of at least 4,000 tokens, Toki warns if reuse goes from nonzero to zero, or drops by at least 35 percentage points to below 50%. Comparisons use consecutive requests, not turn averages. The global `cache` section in `~/.config/toki/config.yaml` controls retention and idle refreshes:
 
@@ -539,7 +539,3 @@ For signed releases the maintainer configures the GitHub Actions variable `TOKI_
 ### Social preview
 
 `make social-preview` regenerates [the ibis cover](social-ibis.png) and [the terminal cover](social-terminal.png). Both are 1280 × 640 PNGs under 1 MiB. Upload one under **Settings → General → Social preview** on GitHub. Committing the PNG alone does not update the repository's Open Graph image.
-
-### Branch cache routing
-
-Forking or editing a prompt on the same connection preserves the OpenAI Responses prompt cache key, not the HTTP session ID. Only an unchanged prefix is eligible for reuse. The provider determines cache hits.
