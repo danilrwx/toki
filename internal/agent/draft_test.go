@@ -267,3 +267,49 @@ func TestDraftSubmissionSurvivesOnlyUntilCommit(t *testing.T) {
 		t.Fatal(d, err)
 	}
 }
+
+func TestDraftApprovalIsAtomicAndSnapshotBound(t *testing.T) {
+	a := persistedAgent(t, t.TempDir())
+	s := a.session
+	other := a.config()
+	other.URL = "https://second.invalid"
+
+	if err := s.SaveDraft(Input{Text: "question", Images: []string{"screen"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	s.store = failingStore{}
+
+	if a.ApproveConnection("second", other) == nil {
+		t.Fatal("accepted failed commit")
+	}
+
+	s.store = nil
+	if _, err := s.LoadDraft(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.ApproveConnection("second", other); err != nil {
+		t.Fatal(err)
+	}
+
+	s.Close()
+
+	opened, err := s.OpenSaved(s.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+
+	if input, err := opened.LoadDraft(); err != nil || len(input.Images) != 1 {
+		t.Fatal(input, err)
+	}
+
+	if err := writePrivate(opened.dir, "draft.json", []byte(`{"Binding":"unrelated","Input":{"Text":"other"}}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := opened.LoadDraft(); err == nil {
+		t.Fatal("approval reused for unrelated draft")
+	}
+}

@@ -102,7 +102,7 @@ func (a *Agent) ConnectionApproved(m Model) bool {
 }
 
 func (a *Agent) NeedsConnectionApproval(m Model) bool {
-	return !a.ConnectionApproved(m) && (a.session.HasTurns() || len(a.pendingSkills) > 0 || len(a.session.Messages) > 0 && a.session.Messages[0].Content != prompt)
+	return !a.ConnectionApproved(m) && (a.session.HasTurns() || a.session.DraftOnly || len(a.pendingSkills) > 0 || len(a.session.Messages) > 0 && a.session.Messages[0].Content != prompt)
 }
 
 // SameConnection includes the protocol and credential source, not just the URL.
@@ -151,6 +151,16 @@ func (a *Agent) switchModel(alias string, model Model, approved bool) error {
 		next.AffinityRoot = ""
 		next.Endpoint = endpointID(model)
 		next.Binding = connectionID(model)
+		next.DraftApproval = ""
+
+		if approved || a.ConnectionApproved(model) {
+			_, data, err := s.readDraft()
+			if err != nil {
+				return err
+			}
+
+			next.DraftApproval = draftApproval(next.Binding, data)
+		}
 
 		next.ApprovedConnections = slices.Clone(s.ApprovedConnections)
 

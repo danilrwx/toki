@@ -15,8 +15,10 @@
 package agent
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -116,40 +118,58 @@ func (s *Session) LoadDraft() (Input, error) {
 	return input, err
 }
 
-func (s *Session) LoadDrafts() (Input, []Input, error) {
+// Commit approval for this exact local snapshot with the new connection.
+// A failed metadata replacement leaves the old binding and draft intact.
+func draftApproval(binding string, data []byte) string {
+	if len(data) == 0 {
+		return ""
+	}
+
+	return fmt.Sprintf("%s:%x", binding, sha256.Sum256(data))
+}
+
+func (s *Session) readDraft() (savedDraft, []byte, error) {
 	if s.dir == "" {
-		return Input{}, nil, nil
+		return savedDraft{}, nil, nil
 	}
 
 	path := filepath.Join(s.dir, "draft.json")
 
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return Input{}, nil, nil
+		return savedDraft{}, nil, nil
 	}
 
 	if err != nil {
-		return Input{}, nil, err
+		return savedDraft{}, nil, err
 	}
 
 	if !info.Mode().IsRegular() || info.Size() > draftLimit {
-		return Input{}, nil, errors.New("invalid draft file")
+		return savedDraft{}, nil, errors.New("invalid draft file")
 	}
 
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return Input{}, nil, err
+		return savedDraft{}, nil, err
 	}
 
 	var saved savedDraft
 	if err := json.Unmarshal(data, &saved); err != nil {
+		return savedDraft{}, nil, err
+	}
+
+	if saved.Binding != s.Binding && (s.DraftApproval == "" || s.DraftApproval != draftApproval(s.Binding, data)) {
+		return savedDraft{}, nil, errors.New("draft belongs to another connection")
+	}
+
+	return saved, data, nil
+}
+
+func (s *Session) LoadDrafts() (Input, []Input, error) {
+	saved, _, err := s.readDraft()
+	if err != nil {
 		return Input{}, nil, err
 	}
-
-	if saved.Binding != s.Binding {
-		return Input{}, nil, errors.New("draft belongs to another connection")
-	}
-
 	// Pending skills may precede the submitted input. A later identical
 	// prompt elsewhere in the journal must not consume this draft.
 	i := saved.Submitting

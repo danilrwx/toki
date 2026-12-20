@@ -54,6 +54,7 @@ type sessionMeta struct {
 	Daily               []DailyUsage      `json:"daily,omitempty"`
 	ModelChanges        []ModelChange     `json:"local_model_changes,omitempty"`
 	Binding             string            `json:"endpoint_binding,omitempty"`
+	DraftApproval       string            `json:"draft_approval,omitempty"`
 	ApprovedConnections []string          `json:"approved_connections,omitempty"`
 	PortableReplay      bool              `json:"portable_replay,omitempty"`
 	Failures            []Failure         `json:"local_failures,omitempty"`
