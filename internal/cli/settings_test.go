@@ -172,11 +172,11 @@ func TestSettingsDoNotApplyAfterFailedSave(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c.setInput("/settings extended off")
+	c.setInput("/settings extended on")
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
 
 	data, err := os.ReadFile(c.cfg.path)
-	if err != nil || string(data) != invalid || !c.cfg.Context.AllowsExtended() || !strings.Contains(c.View(), "not saved") {
+	if err != nil || string(data) != invalid || c.cfg.Context.AllowsExtended() || !strings.Contains(c.View(), "not saved") {
 		t.Fatal(err, c.View())
 	}
 }
@@ -189,5 +189,91 @@ func TestSettingsPreserveLegacyJSON(t *testing.T) {
 	data, err := os.ReadFile(c.cfg.path)
 	if err != nil || !json.Valid(data) || !strings.Contains(string(data), `"extended": false`) {
 		t.Fatal(err, string(data))
+	}
+}
+
+func TestSettingsEffortShowsConfiguredDefault(t *testing.T) {
+	c := testChat(t)
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+
+	c.setInput("/settings effort low")
+	c.key(enter)
+
+	if c.agent.Effort() != "low" || c.agent.Session().Effort != nil {
+		t.Fatal("saved effort was not applied as the chat default")
+	}
+
+	c.setInput("/effort default")
+	c.key(enter)
+
+	if c.agent.Effort() != "" {
+		t.Fatal("chat override was not applied")
+	}
+
+	c.setInput("/settings effort ")
+
+	if got := c.menu[c.selected].value; got != "/settings effort low" {
+		t.Fatal("settings selected the chat override:", got)
+	}
+
+	c.key(enter)
+
+	if c.agent.Effort() != "low" || c.agent.Session().Effort != nil {
+		t.Fatal("selecting the saved default did not clear the chat override")
+	}
+}
+
+func TestSettingsEffortPerModel(t *testing.T) {
+	c := testChat(t)
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+
+	const config = `models:
+  main: {id: model-primary, url: 'https://example.test'}
+  other: {id: model-secondary, url: 'https://example.test', efforts: [low]}
+  remote: {id: different, url: 'https://elsewhere.test', reasoning_effort: medium}
+`
+	if err := os.WriteFile(c.cfg.path, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := (appPaths{}).inspect(c.cfg.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c.cfg = cfg
+	c.setInput("/model other")
+	c.key(enter)
+
+	c.setInput("/settings effort ")
+
+	if len(c.menu) != 2 || c.menu[1].value != "/settings effort low" {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyDown})
+	c.key(enter)
+
+	if c.agent.Session().Alias != "other" || c.currentEffort() != "low" {
+		t.Fatal(c.View())
+	}
+
+	c.setInput("/model main")
+	c.key(enter)
+
+	if c.agent.Session().Alias != "main" || c.currentEffort() != "default" {
+		t.Fatal(c.View())
+	}
+
+	cfg, err = (appPaths{}).inspect(c.cfg.path)
+	if err != nil || len(cfg.Effort) != 1 || cfg.Effort["other"] != "low" {
+		t.Fatal(cfg.Effort, err)
+	}
+
+	for alias, want := range map[string]string{"main": "", "other": "low", "remote": "medium"} {
+		m, _, err := cfg.selectModel(alias)
+		if err != nil || m.Reasoning != want {
+			t.Errorf("select %s: effort %q, want %q; error: %v", alias, m.Reasoning, want, err)
+		}
 	}
 }

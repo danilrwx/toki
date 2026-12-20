@@ -120,7 +120,7 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Inspect MCP servers, tools and OAuth logins | `/mcp` |
 | Sign in / forget a local login | `/login` / `/logout` |
 | Open quick settings | `/settings` |
-| Choose a model / reasoning level | Ctrl+P or `/model` / `/effort` |
+| Choose a model / reasoning level | Ctrl+P or `/model` / `/reasoning` |
 | Show exact Bash commands instead of summaries | Ctrl+O or `/bash` |
 | Move the prompt to the top | Ctrl+L or `/clear`; scroll up or press PgUp to see earlier messages |
 | Scroll / jump to the beginning or end | Wheel or PgUp/PgDn / Ctrl+Home or Ctrl+End |
@@ -130,8 +130,9 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Quote text in the draft | Right drag and release, or double right-click to quote a whole line |
 | Select text for native copy | Shift+drag, or `/mouse` then drag |
 | Cancel the active turn / quit while idle | Esc / Ctrl+D on empty input or `/exit` |
+| Suspend Toki and resume from the shell | Ctrl+Z, then `fg` |
 
-**Quick settings.** `/settings` shows current values. Type to filter, use ↑/↓ and Enter to choose, and Esc to go back. Enter saves the choice to the active configuration file, including a custom `--config` file. For example, `/settings extended off` sets `context.extended: false` immediately and on future launches. Mouse and Bash display use `ui.mouse` and `ui.show_bash`. Effort is saved under `effort` by model alias. Model sets the launch default in `<config>.default-model` without switching the current chat. Use `/model`, `/effort`, `/mouse` or `/bash` for changes that leave these defaults alone. `keepalive` can incur charges; `environment all` may expose credentials. Existing `allow` and `deny` rules still apply.
+**Quick settings.** `/settings` shows current values. Type to filter, use ↑/↓ and Enter to choose, and Esc to go back. Enter saves the choice to the active configuration file, including a custom `--config` file. For example, `/settings extended off` sets `context.extended: false` immediately and on future launches. Mouse and Bash display use `ui.mouse` and `ui.show_bash`. `/settings effort low` saves `low` for the active model and applies it immediately. Other models keep their own defaults. `/reasoning` (also `/effort`) overrides it for the current chat. New chats use the saved default, and resumed chats keep their override only if that default has not changed. Model sets the launch default in `<config>.default-model` without switching the current chat. Use `/model`, `/effort`, `/mouse` or `/bash` for changes that leave these defaults alone. `keepalive` can incur charges; `environment all` may expose credentials. Existing `allow` and `deny` rules still apply.
 
 **Code copy and quotes.** Click `[ Copy ]` in a code block header to copy the original code. Left drag copies the selection. Right drag appends it to the draft as a Markdown quote without sending it. A double-click copies (left) or quotes (right) the whole line and briefly highlights it. You can scroll with the wheel while holding either button; the selection stays anchored to the transcript.
 
@@ -151,7 +152,7 @@ In `@` and `@@` menus, Ctrl+P selects the previous match and Ctrl+N the next. Ta
 
 On resume, the transcript shows saved turn errors and warnings about commands that may have run. These local diagnostics are not sent to the model. Toki stores recognized error codes or a generic failure category, not raw server errors.
 
-Sessions belong to the exact working directory, not the Git root. Subdirectories have separate histories; symlinks to the same directory share one. `tk -r` and `tk -c` resume the last saved chat opened here, including a chat selected with `/resume` or `--session` even if you sent nothing. An empty new chat does not replace it. A first failed request also becomes resumable once the diagnostic is saved. If the `latest` pointer is lost, Toki recovers the last explicit selection from local markers, not background cache writes. On interactive exit, Toki prints a command to reopen the **exact** saved session, including a custom `--config` if used. Run it from the same directory.
+Sessions belong to the exact working directory, not the Git root. Subdirectories have separate histories; symlinks to the same directory share one. `tk -r` and `tk -c` resume the last saved chat opened here, including a chat selected with `/resume` or `--session` even if you sent nothing. An empty new chat does not replace it. A first failed request also becomes resumable once the diagnostic is saved. If the `latest` pointer is lost, Toki recovers the last explicit selection from local markers, not background cache writes. On interactive exit, Toki prints the command to reopen the **exact** saved session on a separate line below the save confirmation, including a custom `--config` if used. Run it from the same directory.
 
 ```sh
 tk --session chat-1234567890      # example ID; use the one printed on exit
@@ -232,7 +233,7 @@ context:
   keep_turns: 2
 ```
 
-**Extended context** is on by default. To avoid the long-input rate on supported OpenAI models, select `/settings extended` → `off`, or set `context: {extended: false}` in YAML. This sets a local 272K input ceiling with a 5% safety margin. After normal compaction, Toki blocks estimates above 258,400 tokens, including handoffs and keepalives. The guard still applies with auto-compaction disabled. Use `/compact` or `/new` if the prompt is too large. No server-side mode is changed: local counts are estimates, not a billing guarantee. Other providers are unaffected.
+**Extended context** is off by default. On supported OpenAI models, Toki uses a local 272K input ceiling with a 5% safety margin. After normal compaction, Toki blocks estimates above 258,400 tokens, including handoffs and keepalives. The guard still applies with auto-compaction disabled. Use `/compact` or `/new` if the prompt is too large. To allow longer inputs at the long-input rate, run `/settings extended on` or set `context: {extended: true}` in YAML. No server-side mode is changed: local counts are estimates, not a billing guarantee. Other providers are unaffected.
 
 `/context` shows the last input tier. `/status` splits new requests with tiered rates into Standard and Extended. The provider’s full input count (including cache reads) determines the rate for that request, never the session sum. The estimates are API equivalents, not ChatGPT subscription quota multipliers. Older totals without a tier breakdown are not reclassified.
 

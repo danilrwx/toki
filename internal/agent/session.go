@@ -54,6 +54,7 @@ type Session struct {
 	Cache               CacheSample `json:"last_cache,omitzero"`
 	Total               Usage       `json:"usage"`
 	Effort              *string     `json:"effort,omitempty"`
+	EffortBase          *string     `json:"effort_base,omitempty"`
 	ContextTokens       int         `json:"context_tokens,omitempty"`
 	PromptTokens        int         `json:"prompt_tokens,omitempty"`
 	ModelID             string      `json:"model_id,omitempty"`
@@ -274,7 +275,16 @@ func (s *Session) Start(model Model, alias string, emit Emit, instructions strin
 		s.PromptTokens = 0
 		s.Cache = CacheSample{}
 		s.LastHit = time.Time{}
-		s.Effort = nil
+	}
+
+	// Old metadata has no baseline. Trust it only when no effort is configured.
+	base := ""
+	if s.EffortBase != nil {
+		base = *s.EffortBase
+	}
+
+	if s.ModelID != model.ID || s.Alias != alias || base != model.Reasoning {
+		s.Effort, s.EffortBase = nil, nil
 	} else if s.Effort != nil {
 		a.model.Reasoning = *s.Effort
 	}
@@ -563,7 +573,7 @@ func (a *Agent) switchModel(alias string, model Model, approved bool) error {
 		next.LastHit = time.Time{}
 	}
 
-	next.Effort = nil
+	next.Effort, next.EffortBase = nil, nil
 	next.ModelID = model.ID
 
 	next.Alias = alias
@@ -601,6 +611,8 @@ func (a *Agent) switchModel(alias string, model Model, approved bool) error {
 	a.idle = idleBudget{}
 
 	a.model = model.generation()
+	a.defaultEffort = model.Reasoning
+
 	if changed {
 		a.provider = model.provider()
 		a.backend = newHTTPModel(a.provider, s.paths.home)
@@ -686,9 +698,24 @@ func (s *Session) List() ([]Summary, error) {
 }
 
 func (a *Agent) SetEffort(effort string) error {
-	next := *a.session
+	return a.setEffort(&effort, a.defaultEffort)
+}
 
-	next.Effort = &effort
+// SetDefaultEffort applies the configured effort and removes the chat override.
+func (a *Agent) SetDefaultEffort(effort string) error {
+	return a.setEffort(nil, effort)
+}
+
+func (a *Agent) setEffort(override *string, base string) error {
+	next := *a.session
+	next.Effort, next.EffortBase = override, nil
+	effort := base
+
+	if override != nil {
+		next.EffortBase = &base
+		effort = *override
+	}
+
 	if next.stored > 0 || next.Saved() {
 		if err := next.save(); err != nil {
 			return fmt.Errorf("save reasoning effort: %w", err)
@@ -698,6 +725,7 @@ func (a *Agent) SetEffort(effort string) error {
 	*a.session = next
 	a.idle = idleBudget{}
 	a.model.Reasoning = effort
+	a.defaultEffort = base
 
 	return nil
 }
@@ -705,6 +733,10 @@ func (a *Agent) SetEffort(effort string) error {
 // Branch never replays shell commands. A fork needs independent copies of
 // output logs because the transcript refers to them relative to TOKI_OUTPUT.
 func (a *Agent) Branch(fork bool, instructions string) (*Session, *Agent, error) {
+	return a.branch(fork, fork, instructions)
+}
+
+func (a *Agent) branch(fork, inheritEffort bool, instructions string) (*Session, *Agent, error) {
 	s := a.session
 	if fork && !s.HasTurns() {
 		return nil, nil, errors.New("no completed turn to fork")
@@ -712,13 +744,19 @@ func (a *Agent) Branch(fork bool, instructions string) (*Session, *Agent, error)
 
 	next := &Session{root: s.root, store: s.store, paths: s.paths}
 
-	child, err := next.Start(a.config(), s.Alias, a.emit, instructions)
+	model := a.config()
+	model.Reasoning = a.defaultEffort
+
+	child, err := next.Start(model, s.Alias, a.emit, instructions)
 	if err != nil {
 		next.Close()
 		return nil, nil, err
 	}
 
-	next.Effort = s.Effort
+	if inheritEffort {
+		next.Effort, next.EffortBase = s.Effort, s.EffortBase
+		child.model.Reasoning = a.model.Reasoning
+	}
 
 	child.backend = a.backend
 	child.shell = a.shell

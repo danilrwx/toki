@@ -687,6 +687,11 @@ func TestStandardInputSetting(t *testing.T) {
 	c := testChat(t)
 	m := agent.Model{ID: "gpt-6.3-astra", ChatGPT: true, Provider: "openai", Responses: true}
 	c.cfg.Models["main"] = m
+
+	if n, _ := c.contextWindow(); n != 272000 || c.cfg.Context.AllowsExtended() {
+		t.Fatal("expected standard context by default", n)
+	}
+
 	c.setInput("/settings extended off")
 	c.settings("extended off")
 

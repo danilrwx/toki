@@ -302,3 +302,58 @@ func TestDirectorySessions(t *testing.T) {
 		s.Close()
 	}
 }
+
+func TestResumeEffortUsesCurrentDefault(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		base *string
+		want string
+	}{
+		{"legacy", nil, "low"},
+		{"changed", new("medium"), "low"},
+		{"unchanged", new("low"), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			a := persistedAgent(t, home)
+			s := a.Session()
+			s.Effort, s.EffortBase = new(""), tc.base
+
+			if err := s.save(); err != nil {
+				t.Fatal(err)
+			}
+
+			s.Close()
+
+			resumed, err := OpenSessionAt(home, home, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resumed.Close()
+
+			m := a.config()
+			m.Reasoning = "low"
+
+			b, err := resumed.Start(m, "test", nil, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := b.Effort(); got != tc.want {
+				t.Fatalf("resumed effort = %q, want %q", got, tc.want)
+			}
+
+			next, child, err := b.Branch(false, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer next.Close()
+
+			if child.Effort() != "low" || next.Effort != nil {
+				t.Fatal("new chat inherited session effort instead of the configured default")
+			}
+		})
+	}
+}

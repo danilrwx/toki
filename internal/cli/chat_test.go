@@ -581,6 +581,7 @@ func TestContextReport(t *testing.T) {
 
 func TestSubscriptionContextPercent(t *testing.T) {
 	c := testChat(t)
+	c.cfg.Context.Extended = new(true)
 	m := agent.Model{ID: "gpt-6.3-astra", Provider: "openai", ChatGPT: true}
 	c.cfg.Models["main"] = m
 	c.agent.Session().PromptTokens = 453970
@@ -622,7 +623,7 @@ func TestLimitLabel(t *testing.T) {
 func TestSubscriptionFooter(t *testing.T) {
 	c := testChat(t)
 	c.cfg.Models["main"] = agent.Model{ID: "gpt-6.3-astra", Provider: "openai", ChatGPT: true}
-	c.agent.Session().PromptTokens = 453970
+	c.agent.Session().PromptTokens = 141712
 	now := time.Now()
 	c.codexLimits.Weekly = agent.Quota{Remaining: 92, Seen: now}
 
@@ -636,7 +637,7 @@ func TestSubscriptionFooter(t *testing.T) {
 		c.width = w
 
 		got := c.status()
-		if ansi.StringWidth(got) > w || !strings.Contains(got, "~52.1%/872K") || !strings.Contains(got, "75%") || !strings.HasSuffix(got, "92% left") {
+		if ansi.StringWidth(got) > w || !strings.Contains(got, "~52.1%/272K") || !strings.Contains(got, "75%") || !strings.HasSuffix(got, "92% left") {
 			t.Fatal(w, got)
 		}
 	}
@@ -1097,5 +1098,20 @@ func TestScaleIbisEngravesOnlyEnlargedPlumage(t *testing.T) {
 
 	if strings.Count(strings.Join(large, ""), "⣿") >= 16*26 {
 		t.Fatal("enlarged neck has no feather detail")
+	}
+}
+
+func TestCtrlZSuspendPreservesDraft(t *testing.T) {
+	c := testChat(t)
+	c.setInput("unfinished draft")
+	c.confirmModel = &modelChoice{}
+
+	_, cmd := c.Update(tea.KeyMsg{Type: tea.KeyCtrlZ})
+	if cmd == nil {
+		t.Fatal("Ctrl+Z returned no command")
+	}
+
+	if _, ok := cmd().(tea.SuspendMsg); !ok || c.editor.Value() != "unfinished draft" || c.confirmModel == nil {
+		t.Fatal("Ctrl+Z did not suspend with the draft and dialog intact")
 	}
 }

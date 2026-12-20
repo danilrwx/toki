@@ -74,7 +74,7 @@ type ContextPolicy struct {
 	Window        int    `yaml:"-"`
 }
 
-func (p ContextPolicy) AllowsExtended() bool { return p.Extended == nil || *p.Extended }
+func (p ContextPolicy) AllowsExtended() bool { return p.Extended != nil && *p.Extended }
 
 // A safety margin covers message framing, tools and uncertainty in the tail.
 // This is an estimate, not a server-enforced token ceiling.

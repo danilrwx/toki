@@ -266,11 +266,13 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 		fmt.Fprintf(log, "\n%s › ", alias)
 
 		if !scanner.Scan() {
+			fmt.Fprintln(log)
 			return scanner.Err()
 		}
 
 		input = scanner.Text()
 		if input == "/exit" {
+			fmt.Fprintln(log)
 			return nil
 		}
 
@@ -470,11 +472,17 @@ func (cfg configFile) selectModel(alias string) (agent.Model, string, error) {
 		return agent.Model{}, "", fmt.Errorf("unknown model: %q", alias)
 	}
 
-	if effort, ok := cfg.Effort[alias]; ok {
-		model.Reasoning = effort
-	}
+	model.Reasoning = cfg.modelEffort(alias, model)
 
 	return cfg.priceModel(model), alias, nil
+}
+
+func (cfg configFile) modelEffort(alias string, model agent.Model) string {
+	if effort, ok := cfg.Effort[alias]; ok {
+		return effort
+	}
+
+	return model.Reasoning
 }
 
 func printResume(w io.Writer, s *agent.Session, config string) {
@@ -503,7 +511,7 @@ func printResume(w io.Writer, s *agent.Session, config string) {
 		command += " --config " + quote(config)
 	}
 
-	fmt.Fprintln(w, "Resume:", command)
+	fmt.Fprintf(w, "Chat saved. To continue, run:\n%s\n", command)
 }
 
 func (cfg configFile) configureContext(a *agent.Agent) {

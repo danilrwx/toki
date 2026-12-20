@@ -60,7 +60,7 @@ func TestStandardLimitBlocksBeforeTransport(t *testing.T) {
 	a := persistedAgent(t, t.TempDir())
 	count := 0
 	a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) { count++; return completion{}, nil })
-	policy := ContextPolicy{Extended: new(false), StandardLimit: 272000, Window: 272000, Budget: DisabledBudget}
+	policy := ContextPolicy{StandardLimit: 272000, Window: 272000, Budget: DisabledBudget}
 	a.SetContextPolicy(policy)
 
 	a.session.ContextTokens = 258400
