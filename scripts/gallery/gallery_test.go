@@ -322,5 +322,5 @@ providers:
 	for range 4 {
 		keys("Down", "Down", "Down", "Down")
 	}
-	wait("[ 7 days ]", "All projects", "All models", "23.2K", "6K")
+	wait("[ 7 days ]", "All models", "23.2K", "6K")
 }

@@ -16,6 +16,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -62,7 +63,7 @@ func (p statsPanel) activityTab() bool { return p.period >= 0 && p.period < len(
 
 func (c *chat) loadStatusTab() {
 	p := c.statsPanel
-	if p.period == len(terminal.Periods) && p.savings == nil {
+	if p.period == len(terminal.Periods) && p.savings == nil && c.cancel == nil {
 		stats := c.agent.ContextStats()
 		p.savings = &stats
 	}
@@ -196,8 +197,8 @@ func (p statsPanel) view(width, height int) string {
 		return p.contextView(width, height)
 	}
 
-	w := min(104, width-2)
-	margin := strings.Repeat(" ", (width-w)/2)
+	w := max(1, width)
+	margin := ""
 	hint := "← → tabs · ↑↓ scroll · Esc back"
 	column, comparison := "Last turn", p.card.turn
 
@@ -236,26 +237,29 @@ func (p statsPanel) view(width, height int) string {
 		available -= 2
 	}
 
+	if p.period == len(terminal.Periods) && p.savings == nil {
+		rows = []string{"Savings are available after the current operation finishes."}
+
+		if framed {
+			inner := w - 4
+
+			rows = nil
+			for _, line := range strings.Split(ansi.Hardwrap("Savings are available after the current operation finishes.", inner, true), "\n") {
+				rows = append(rows, terminal.Dim.Render("│ ")+line+strings.Repeat(" ", max(0, inner-ansi.StringWidth(line)))+terminal.Dim.Render(" │"))
+			}
+		}
+	}
+
 	if p.activityTab() {
 		inner := w
 		if framed {
 			inner -= 4
 		}
 
-		lines := terminal.Periods[p.period].ActivityLines(inner, activity, p.now, p.all, p.card == nil)
-		if p.loadErr {
-			lines = []string{"Cannot read session counters"}
-		}
+		lines := p.activityRows(inner, activity)
+		rows = nil
 
-		for i, line := range lines {
-			if i == 0 || strings.HasPrefix(line, "All models") {
-				line = terminal.Accent.Render(line)
-			} else if strings.HasPrefix(line, "Model ") || strings.HasPrefix(line, "─") {
-				line = terminal.Dim.Render(line)
-			} else if strings.ContainsAny(line, "▁▂▃▄▅▆▇█") {
-				line = terminal.Marker.Render(line)
-			}
-
+		for _, line := range lines {
 			for _, part := range strings.Split(ansi.Hardwrap(line, inner, true), "\n") {
 				if framed {
 					part = terminal.Dim.Render("│ ") + part + strings.Repeat(" ", max(0, inner-ansi.StringWidth(part))) + terminal.Dim.Render(" │")
@@ -297,4 +301,110 @@ func (p statsPanel) view(width, height int) string {
 	}
 
 	return strings.Join(append(screen, margin+terminal.Dim.Render(ansi.Truncate(hint, w, "…"))), "\n")
+}
+
+// activityRows keeps period data separate from the current session. On wide
+// terminals, the model breakdown stays next to the summary, not at the edge.
+func (p statsPanel) activityRows(width int, activity agent.Activity) []string {
+	if p.loadErr {
+		return []string{"Cannot read session counters"}
+	}
+
+	period := terminal.Periods[p.period]
+
+	scope := "This project"
+	if p.all {
+		scope = "All projects"
+	}
+
+	left := []string{
+		terminal.Accent.Render(period.Label + " · " + scope),
+		fmt.Sprintf("%d sessions · %d projects · %d active days", activity.Sessions, activity.Projects, len(activity.Days)),
+	}
+
+	if activity.Skipped > 0 {
+		left = append(left, fmt.Sprintf("Skipped %d unreadable sessions", activity.Skipped))
+	}
+
+	left = append(left, "", terminal.Accent.Render("Token usage · "+period.Label))
+
+	for _, key := range []string{"Requests", "Input", "  Uncached", "  Cache read", "  Cache write", "Output", "Total", "Without reads", "Est. cost"} {
+		value := terminal.UsageCell(activity.Total, key)
+		if key == "  Cache write" && activity.Total.CacheWrite == 0 || key == "Est. cost" && value == "—" {
+			continue
+		}
+
+		label := key
+		if key == "  Uncached" {
+			label = "  Fresh input"
+		}
+
+		left = append(left, fmt.Sprintf("%-16s %s", label, value))
+	}
+
+	if activity.Total.Standard.Requests+activity.Total.Extended.Requests > 0 {
+		left = append(left, "", terminal.Accent.Render("Input tiers · "+period.Label+" · measured requests"))
+		for _, tier := range []struct {
+			name  string
+			usage agent.TierUsage
+		}{{"Standard", activity.Total.Standard}, {"Extended", activity.Total.Extended}} {
+			left = append(left, fmt.Sprintf("%-16s %s", tier.name, terminal.TierCell(tier.usage)))
+			if tier.usage.Requests > 0 {
+				left = append(left, fmt.Sprintf("%-16s %s", "  Input", terminal.TierCount(tier.usage)))
+			}
+		}
+	}
+
+	if activity.Total.ReferenceCost {
+		left = append(left, "API equivalent · not subscription charges")
+	}
+
+	if period.Days != 1 && len(activity.Days) > 0 {
+		lines := period.ActivityLines(min(width, 56), activity, p.now, p.all, false)
+		for i, line := range lines {
+			if strings.HasPrefix(line, "Requests per day") && i+1 < len(lines) {
+				left = append(left, "", terminal.Accent.Render("Activity"), line, terminal.Marker.Render(lines[i+1]))
+				break
+			}
+		}
+	}
+
+	models := append([]string{terminal.Accent.Render("Models · " + period.Label + " · estimated API cost")}, terminal.ModelTable(activity, min(width, 80))...)
+	if width < 100 {
+		return append(append(left, ""), models...)
+	}
+
+	leftWidth := min(56, (width-4)/2)
+	rightWidth := min(80, width-leftWidth-4)
+	models = append([]string{terminal.Accent.Render("Models · " + period.Label + " · estimated API cost")}, terminal.ModelTable(activity, rightWidth)...)
+	// Wrap before joining so neither column can overwrite its neighbour.
+	var wrapped []string
+	for _, line := range left {
+		wrapped = append(wrapped, strings.Split(ansi.Hardwrap(line, leftWidth, true), "\n")...)
+	}
+
+	left = wrapped
+
+	wrapped = nil
+	for _, line := range models {
+		wrapped = append(wrapped, strings.Split(ansi.Hardwrap(line, rightWidth, true), "\n")...)
+	}
+
+	models = wrapped
+
+	rows := make([]string, max(len(left), len(models)))
+	for i := range rows {
+		l, r := "", ""
+		if i < len(left) {
+			l = left[i]
+		}
+
+		if i < len(models) {
+			r = models[i]
+		}
+
+		rows[i] = l + strings.Repeat(" ", max(0, leftWidth-ansi.StringWidth(l))) + "    " + r
+	}
+
+	return rows
 }

@@ -219,6 +219,40 @@ func (c *chat) continueWork(ok bool) tea.Cmd {
 		}
 	}
 
+	if c.nextEffort != nil {
+		label := *c.nextEffort
+		c.nextEffort = nil
+
+		effort := label
+		if effort == "default" {
+			effort = ""
+		}
+
+		if !slices.Contains(c.efforts(), label) {
+			c.add("! Reasoning level not available for the selected model")
+
+			ok = false
+		} else if err := c.agent.SetEffort(effort); err != nil {
+			c.add("! " + err.Error())
+
+			ok = false
+		} else {
+			c.add("Reasoning · " + label)
+		}
+	}
+
+	if c.nextTitle != nil {
+		title := *c.nextTitle
+
+		c.nextTitle = nil
+		if err := c.agent.Session().Rename(title); err != nil {
+			c.add("! " + err.Error())
+		} else {
+			c.sessions = nil
+			c.add("Session · " + c.agent.Session().Title)
+		}
+	}
+
 	if c.steer.Len() == 0 && len(c.queue) == 0 {
 		return nil
 	}

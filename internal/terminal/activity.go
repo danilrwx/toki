@@ -117,7 +117,7 @@ func ModelTable(a agent.Activity, width int) []string {
 	names := slices.Sorted(maps.Keys(a.Models))
 	slices.SortStableFunc(names, func(x, y string) int { return cmp.Compare(a.Models[y].Requests, a.Models[x].Requests) })
 
-	keys := []string{"Total", "Without reads", "Output"}
+	keys := []string{"Total", "Without reads", "Output", "Est. cost"}
 	sizes := make([]int, len(keys))
 	space := width
 

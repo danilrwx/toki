@@ -15,6 +15,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -395,14 +396,75 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 				command = c.menu[c.selected].value
 			}
 
-			name, _, _ := strings.Cut(command, " ")
+			name, arg, _ := strings.Cut(command, " ")
+
+			name = canonicalCommand(name)
+			if c.operation == answering && c.cancel != nil {
+				switch name {
+				case "/q", "/exit":
+					if arg != "" {
+						c.add("Unexpected argument for " + name)
+						return nil
+					}
+
+					if len(c.images) > 0 {
+						c.add("Send the images first or press Esc to remove them")
+						return nil
+					}
+
+					c.restoreDraft()
+
+					c.quitAfterTurn = !c.quitAfterTurn
+					if c.quitAfterTurn {
+						c.add("Will quit after this response · /q again to cancel")
+					} else {
+						c.add("Quit cancelled")
+					}
+
+					return nil
+				case "/effort":
+					if arg != "" {
+						if !slices.Contains(c.efforts(), arg) {
+							c.add("! Unknown effort")
+							return nil
+						}
+
+						if len(c.images) > 0 {
+							c.add("Send the images first or press Esc to remove them")
+							return nil
+						}
+
+						c.nextEffort = &arg
+						c.restoreDraft()
+						c.add("Next reasoning · " + arg)
+
+						return nil
+					}
+				case "/rename":
+					if strings.TrimSpace(arg) != "" {
+						if len(c.images) > 0 {
+							c.add("Send the images first or press Esc to remove them")
+							return nil
+						}
+
+						title := strings.TrimSpace(c.expand(arg))
+						c.nextTitle = &title
+						c.restoreDraft()
+						c.add("Will rename after this response")
+
+						return nil
+					}
+				}
+			}
+
 			if name != "/paste" && name != "/queue" && name != "/steer" && name != "/clip" && name != "/copy" {
 				if len(c.images) > 0 {
 					c.add("Send the images first or press Esc to remove them")
 					return nil
 				}
 
-				if c.cancel != nil && (name != "/model" || c.operation != answering) {
+				if c.cancel != nil && (c.operation != answering || !slices.Contains([]string{"/model", "/effort", "/rename", "/status", "/usage", "/help", "/bash", "/clear", "/mouse", "/search", "/prompts", "/statusline"}, name)) {
+					c.add("Wait for the current response to finish before using " + name)
 					return nil
 				}
 			}

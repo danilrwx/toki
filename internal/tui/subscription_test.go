@@ -180,6 +180,20 @@ func TestStatusCommandAndAlias(t *testing.T) {
 	}
 }
 
+func TestStatusUsesFullTerminalWidth(t *testing.T) {
+	c := testChat(t)
+	c.openStatus("")
+
+	for _, width := range []int{48, 80, 132, 200} {
+		c.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+
+		rows := strings.Split(ansi.Strip(c.View()), "\n")
+		if got := ansi.StringWidth(rows[1]); got != width || !strings.HasPrefix(rows[1], "╭") || !strings.HasSuffix(rows[1], "╮") {
+			t.Fatalf("width %d: frame width %d: %q", width, got, rows[1])
+		}
+	}
+}
+
 func TestStatusSubscriptionCard(t *testing.T) {
 	now := time.Now()
 	s := statusCard{model: "fixture", at: now, used: 512, window: 1024, source: "ChatGPT", limits: agent.Limits{Weekly: agent.Quota{Remaining: 92, Seen: now, Reset: now.Add(time.Hour)}}}
@@ -297,9 +311,62 @@ func TestStatusSharedFrameAndTokenUnits(t *testing.T) {
 				top, bottom = rows[1], rows[28]
 			}
 
-			if rows[1] != top || rows[28] != bottom || !strings.Contains(screen, "392.2K") || !strings.Contains(screen, "18.4M") || lipgloss.Width(screen) > width {
+			if rows[1] != top || rows[28] != bottom || (period < 0 && (!strings.Contains(screen, "392.2K") || !strings.Contains(screen, "18.4M"))) || lipgloss.Width(screen) > width {
 				t.Fatal(screen)
 			}
+		}
+	}
+}
+
+func TestStatusActivityLayout(t *testing.T) {
+	c := testChat(t)
+	c.openStatus("today")
+	p := c.statsPanel
+	usage := agent.Usage{Requests: 2, Input: 1000, Cached: 750, Output: 20, Complete: true, CacheKnown: true}
+
+	activity := agent.Activity{Total: usage, Sessions: 1, Models: map[string]agent.Usage{"provider/model": usage}}
+	for _, width := range []int{38, 80, 120, 200} {
+		rows := p.activityRows(width, activity)
+
+		text := ansi.Strip(strings.Join(rows, "\n"))
+		for _, want := range []string{"Today · All projects", "Fresh input", "250", "provider/model"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("width %d missing %q: %s", width, want, text)
+			}
+		}
+
+		if strings.Contains(text, "Requests per day") {
+			t.Fatal(text)
+		}
+
+		if width >= 100 && !strings.Contains(ansi.Strip(rows[0]), "Models") {
+			t.Fatal(text)
+		}
+
+		for _, row := range rows {
+			if width >= 100 && ansi.StringWidth(row) > width {
+				t.Fatalf("width %d: %s", width, row)
+			}
+		}
+	}
+}
+
+func TestStatusPeriodLabels(t *testing.T) {
+	c := testChat(t)
+	activity := agent.Activity{Undated: 1525, Total: agent.Usage{Requests: 1, Complete: true, Standard: agent.TierUsage{Requests: 1}}}
+
+	for _, tc := range []struct{ arg, label string }{{"today", "Today"}, {"week", "7 days"}, {"month", "30 days"}, {"all", "All time"}} {
+		c.openStatus(tc.arg)
+
+		text := ansi.Strip(strings.Join(c.statsPanel.activityRows(96, activity), "\n"))
+		for _, want := range []string{"Token usage · " + tc.label, "Input tiers · " + tc.label, "Models · " + tc.label} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("%s: missing %q in %s", tc.arg, want, text)
+			}
+		}
+
+		if strings.Contains(text, "older requests") {
+			t.Fatal(text)
 		}
 	}
 }

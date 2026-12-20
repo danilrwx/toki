@@ -150,7 +150,7 @@ func (s *statusCard) renderUsage(w int, column string, comparison agent.Usage, l
 
 	gauge := func(name, value string, pct float64) {
 		label := terminal.Dim.Render(fmt.Sprintf("%-10s", name))
-		if size := min(18, w-12-ansi.StringWidth(value)); size >= 6 {
+		if size := min(30, w-12-ansi.StringWidth(value)); size >= 6 {
 			label += meter(pct, size) + "  "
 		}
 
@@ -220,15 +220,15 @@ func (s *statusCard) renderUsage(w int, column string, comparison agent.Usage, l
 				return
 			}
 
-			col := (w - 16) / 2
+			col := min(24, (w-16)/2)
 
-			formatted := fmt.Sprintf("%-*s%*s%*s", w-2*col, label, col, left, col, right)
+			formatted := fmt.Sprintf("%-16s%*s%*s", label, col, left, col, right)
 			switch label {
 			case "Tokens":
 				line(terminal.Accent.Render(formatted))
 			case "Without reads":
 				line(terminal.Marker.Render(formatted))
-			case "  Cache read", "  Uncached", "  Cache write":
+			case "  Cache read", "  Cache write":
 				line(terminal.Dim.Render(formatted))
 			default:
 				line(formatted)

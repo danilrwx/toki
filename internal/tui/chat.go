@@ -71,14 +71,17 @@ type inputState struct {
 	menu          []choice
 }
 type chat struct {
-	lastActive time.Time
-	recapShown bool
-	gallery    galleryState
-	notices    notificationState
-	lastEscape time.Time
-	statsPanel *statsPanel
-	lastAnswer string
-	nextModel  *modelChoice
+	lastActive    time.Time
+	recapShown    bool
+	gallery       galleryState
+	notices       notificationState
+	lastEscape    time.Time
+	statsPanel    *statsPanel
+	lastAnswer    string
+	nextModel     *modelChoice
+	nextEffort    *string
+	nextTitle     *string
+	quitAfterTurn bool
 
 	statuslineEdit *config.Statusline
 	terminalActions
@@ -442,10 +445,17 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.message("stats", label)
 		}
 
-		cmd = c.continueWork(m.err == nil)
+		quitting := c.quitAfterTurn
+		if quitting {
+			c.quitAfterTurn = false
+			cmd = tea.Quit
+		} else {
+			cmd = c.continueWork(m.err == nil)
+		}
+
 		c.notify(m)
 
-		if m.err == nil {
+		if m.err == nil && !quitting {
 			cmd = tea.Batch(cmd, c.pollLimits(time.Now(), time.Minute))
 		}
 	case editedDraft:
@@ -566,6 +576,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	if c.frame > 0 && c.editor.LineCount() > 1 {
 		c.frame = 0
+	}
+
+	if c.statsPanel != nil && c.cancel == nil && c.statsPanel.contextPanel == nil && c.statsPanel.recap == "" {
+		c.loadStatusTab()
 	}
 
 	c.refreshQueuePicker()
