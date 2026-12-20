@@ -35,12 +35,13 @@ func TestPackageBoundaries(t *testing.T) {
 		"tui":          {"agent", "codex", "config", "mcp", "skills", "terminal", "update"},
 		"terminal":     {"agent", "mcp", "update"},
 		"codex":        {"agent", "proxyenv"},
-		"agent":        {"agent/output", "auth", "mcp", "proxyenv"},
+		"agent":        {"agent/output", "auth", "filelock", "mcp", "proxyenv"},
 		"agent/output": {},
 		"mcp":          {"auth", "proxyenv"},
 		"proxyenv":     {},
 		"skills":       {},
-		"auth":         {},
+		"auth":         {"filelock"},
+		"filelock":     {},
 		"update":       {},
 	}
 

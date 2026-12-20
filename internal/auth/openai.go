@@ -42,10 +42,10 @@ const (
 	directScope  = "chatgpt.tokens.use.direct"
 )
 
-func (p Profile) hostID() (string, error) {
+func (p Profile) hostID(ctx context.Context) (string, error) {
 	var id string
 
-	err := p.locked(func(path string) error {
+	err := p.lockedContext(ctx, func(path string) error {
 		file := filepath.Join(filepath.Dir(path), "device.json")
 
 		data, err := os.ReadFile(file)
@@ -74,7 +74,7 @@ func (p Profile) Login(ctx context.Context, out io.Writer) error {
 		return errors.New("invalid ChatGPT profile")
 	}
 
-	id, err := p.hostID()
+	id, err := p.hostID(ctx)
 	if err != nil {
 		return err
 	}
@@ -94,7 +94,7 @@ func (p Profile) Login(ctx context.Context, out io.Writer) error {
 		return err
 	}
 
-	return p.locked(func(path string) error { return save(path, c) })
+	return p.lockedContext(ctx, func(path string) error { return save(path, c) })
 }
 
 func (p Profile) authorize(ctx context.Context, l net.Listener, out io.Writer, id, endpoint string) (credential, error) {

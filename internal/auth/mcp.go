@@ -56,7 +56,7 @@ func (p Profile) MCPToken(ctx context.Context) (string, error) {
 
 	var access string
 
-	err = p.locked(func(path string) error {
+	err = p.lockedContext(ctx, func(path string) error {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err

@@ -36,12 +36,12 @@ func TestLoginCallback(t *testing.T) {
 
 	p := Profile{Name: "openai", Base: OpenAI, ChatGPT: true}
 
-	id, err := p.hostID()
+	id, err := p.hostID(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if again, err := p.hostID(); err != nil || again != id || !strings.HasPrefix(id, "urn:uuid:") {
+	if again, err := p.hostID(t.Context()); err != nil || again != id || !strings.HasPrefix(id, "urn:uuid:") {
 		t.Fatal(again, err)
 	}
 

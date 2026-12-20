@@ -25,8 +25,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
+
+	"github.com/danilrwx/toki/internal/filelock"
 )
 
 const OpenAI = "https://api.openai.com/v1"
@@ -104,6 +105,10 @@ func save(path string, v any) error {
 
 // Serialize refresh-token rotation and logout across terminal sessions.
 func (p Profile) locked(fn func(string) error) error {
+	return p.lockedContext(context.Background(), fn)
+}
+
+func (p Profile) lockedContext(ctx context.Context, fn func(string) error) error {
 	path, err := p.path()
 	if err != nil {
 		return err
@@ -114,18 +119,7 @@ func (p Profile) locked(fn func(string) error) error {
 		return err
 	}
 
-	f, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-
-	defer func() { _ = f.Close() }()
-
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
-
-	return fn(path)
+	return filelock.WithDir(ctx, dir, func() error { return fn(path) })
 }
 
 func (p Profile) Logout() error {
@@ -178,7 +172,7 @@ func (p Profile) token(ctx context.Context, endpoint string) (string, error) {
 		return c.Access, nil
 	}
 
-	err = p.locked(func(path string) error {
+	err = p.lockedContext(ctx, func(path string) error {
 		current, err := read(path)
 		if err != nil {
 			return err
