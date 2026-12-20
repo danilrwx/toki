@@ -44,6 +44,12 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 
+	if c.queuePicker != nil {
+		if k.Paste || c.queuePickerKey(k.String()) {
+			return nil
+		}
+	}
+
 	if k.Paste {
 		if c.confirmModel != nil {
 			return nil
@@ -160,6 +166,11 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 			return nil
 		}
 
+		if value == "" && c.queueDraft != nil {
+			c.afterDraftSent()
+			return nil
+		}
+
 		if value == "" && key == "ctrl+c" {
 			return tea.Quit
 		}
@@ -189,6 +200,11 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		}
 
 		if value == "" && c.cancel == nil {
+			if c.queueDraft != nil {
+				c.afterDraftSent()
+				return nil
+			}
+
 			return tea.Quit
 		}
 	case "ctrl+p":
@@ -240,7 +256,15 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 			return nil
 		}
 	case "alt+up":
-		c.editPending()
+		if !c.pasting && !c.stopping && c.picker == "" && c.editIndex == 0 {
+			c.queuePicker = &queuePicker{}
+			c.refreshQueuePicker()
+
+			if len(c.queuePicker.items) == 0 {
+				c.queuePicker = nil
+			}
+		}
+
 		return nil
 	case "tab":
 		if c.modelMenu() && len(c.menu) > 0 {
@@ -295,7 +319,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 			}
 
 			name, _, _ := strings.Cut(command, " ")
-			if name != "/paste" && name != "/queue" && name != "/clip" && name != "/copy" {
+			if name != "/paste" && name != "/queue" && name != "/steer" && name != "/clip" && name != "/copy" {
 				if len(c.images) > 0 {
 					c.add("Send the images first or press Esc to remove them")
 					return nil
@@ -336,17 +360,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		}
 
 		if c.cancel != nil {
-			input := agent.Input{Text: value, Images: c.images}
-			if c.steer.Push(input) {
-				c.history = append(c.history, input)
-				c.pos = len(c.history)
-				c.pending = append(c.pending, input)
-				c.images = nil
-				c.pastes = nil
-				c.setInput("")
-			} else {
-				c.add("Steering queue full · draft kept")
-			}
+			c.pushSteering(value)
 
 			return nil
 		}
@@ -357,6 +371,8 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		label := attachmentLine(len(c.images))
 
 		cmd := c.send(value)
+		c.afterDraftSent()
+
 		if display != value {
 			c.thread[len(c.thread)-1].text = label + strings.Map(clean, display)
 			c.reflow()

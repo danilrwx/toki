@@ -229,9 +229,11 @@ providers:
 	if queue {
 		keys("Check the timeout path too. Start with the retry policy.", "Enter")
 		wait("Working")
-		keys("Add a regression test for zero retries.", "C-q", "Run the full test suite.", "C-q", "Keep the public API unchanged.")
+		keys("Add a regression test for zero retries.", "C-q", "Run the full test suite.", "C-q", "Keep the public API unchanged.", "Enter")
 
-		frames["queue"] = wait("Queued: Run the full test suite.", "Keep the public API unchanged.")
+		wait("Queued: Run the full test suite.", "Keep the public API unchanged.")
+		keys("M-Up")
+		frames["queue"] = wait("Queue · Run the full test suite.", "Steering · Keep the public API unchanged.", "Tab Move")
 
 		return
 	}

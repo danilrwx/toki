@@ -140,3 +140,53 @@ func TestPromptRecallKeepsAttachmentsSeparate(t *testing.T) {
 		t.Fatal("editing aliased history")
 	}
 }
+
+func TestIndependentSteeringAndQueue(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.send("start")
+	defer c.cancel()
+
+	send := func(text string, key tea.KeyType) { c.setInput(text); c.Update(tea.KeyMsg{Type: key}) }
+	for range 4 {
+		send("now", tea.KeyEnter)
+		send("later", tea.KeyCtrlQ)
+	}
+
+	send("/steer fix", tea.KeyEnter)
+	send("/queue test", tea.KeyEnter)
+
+	screen := c.View()
+	for _, want := range []string{"Steering: (+3) now", "Queued: (+3) later", "Steering: fix", "Queued: test"} {
+		if !strings.Contains(screen, want) {
+			t.Fatal(screen)
+		}
+	}
+
+	for range 11 {
+		send("more", tea.KeyEnter)
+	}
+
+	send("last", tea.KeyCtrlQ)
+
+	if c.steer.Len() != 16 || len(c.queue) != 6 || c.queue[5].Text != "last" {
+		t.Fatal("steering displaced queue")
+	}
+
+	updates := c.steer.Take()
+	c.showDelivered()
+
+	if len(updates) != 16 || updates[4].Text != "fix" || len(c.queue) != 6 || c.queue[4].Text != "test" {
+		t.Fatal("wrong delivery order")
+	}
+
+	for range 10 {
+		send("later", tea.KeyCtrlQ)
+	}
+
+	send("urgent", tea.KeyEnter)
+
+	if c.steer.Len() != 1 || len(c.queue) != 16 || c.steer.snapshot()[0].Text != "urgent" {
+		t.Fatal("queue displaced steering")
+	}
+}

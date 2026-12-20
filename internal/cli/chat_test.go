@@ -221,26 +221,70 @@ func TestSteeringInput(t *testing.T) {
 	}
 }
 
-func TestEditSteering(t *testing.T) {
+func TestQueuePickerEditMoveRemove(t *testing.T) {
 	c := testChat(t)
 
 	_ = c.send("start")
 	defer c.cancel()
 
-	for _, msg := range []string{"first", "second"} {
-		c.setInput(msg)
-		c.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	}
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
 
-	if v := ansi.Strip(c.View()); !strings.Contains(v, "Steering: first") || !strings.Contains(v, "Alt+↑") {
+	c.setInput("first")
+	press(tea.KeyEnter)
+	c.setDraft(agent.Input{Text: "second", Images: []string{"data:image/png;base64,QQ=="}})
+	c.enqueue("second")
+	c.enqueue("third")
+	c.setDraft(agent.Input{Text: "draft", Images: []string{"data:image/png;base64,Qg=="}})
+	c.Update(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
+
+	if v := ansi.Strip(c.View()); !strings.Contains(v, "Steering · first") || !strings.Contains(v, "Queue · third") {
 		t.Fatal(v)
 	}
 
-	c.setInput("draft")
-	c.Update(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
+	press(tea.KeyDelete) // Only the first steering message is removed.
+	press(tea.KeyTab)    // Move second to steering, with its attachment.
 
-	if c.editor.Value() != "first\nsecond\ndraft" || c.steer.Len() != 0 || len(c.history) != 1 {
+	if c.steer.Len() != 1 || len(c.queue) != 1 || c.queue[0].Text != "third" {
 		t.Fatal(c.View())
+	}
+
+	press(tea.KeyTab) // Move it back, at the end of Queue.
+	press(tea.KeyEnter)
+
+	if c.queuePicker != nil || c.editor.Value() != "second" || len(c.queue) != 1 || !slices.Equal(c.images, []string{"data:image/png;base64,QQ=="}) {
+		t.Fatal(c.View())
+	}
+
+	c.enqueue("second edited")
+
+	if c.editor.Value() != "draft" || !slices.Equal(c.images, []string{"data:image/png;base64,Qg=="}) || len(c.queue) != 2 || c.queue[1].Text != "second edited" || len(c.history) != 1 {
+		t.Fatal(c.View())
+	}
+}
+
+func TestQueuePickerDoesNotActOnAcceptedSteering(t *testing.T) {
+	for _, key := range []tea.KeyType{tea.KeyEnter, tea.KeyDelete, tea.KeyTab} {
+		c := testChat(t)
+		_ = c.send("start")
+		c.pushSteering("accepted")
+		c.enqueue("next")
+		c.setInput("draft")
+		c.Update(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
+
+		c.steer.Take()
+		c.Update(tea.KeyMsg{Type: key})
+
+		if c.queuePicker == nil || c.editor.Value() != "draft" || c.steer.Len() != 0 || len(c.queue) != 1 || c.queue[0].Text != "next" || len(c.history) != 2 {
+			t.Fatal(c.View())
+		}
+
+		c.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
+		if c.queuePicker != nil || c.stopping || c.editor.Value() != "draft" {
+			t.Fatal(c.View())
+		}
+
+		c.cancel()
 	}
 }
 

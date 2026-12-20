@@ -41,6 +41,7 @@ var commands = []choice{
 	{"/new", "Start a new chat"},
 	{"/fork", "Branch the current chat"},
 	{"/queue", "After this turn · Ctrl+Q"},
+	{"/steer", "During this turn · Enter"},
 	{"/handoff", "Draft a new chat for a goal · 1 request"},
 	{"/status", "Session, limits and activity by period"},
 	{"/compact", "Archive old tool data, reasoning and images locally"},
@@ -54,6 +55,10 @@ var commands = []choice{
 }
 
 func (c *chat) visible() int {
+	if c.queuePicker != nil {
+		return 0
+	}
+
 	return min(len(c.menu), 6, max(0, c.height-c.editor.Height()-4-c.activityRows()-c.queueHeight()))
 }
 func (c *chat) setInput(text string) { c.editor.SetValue(text); c.suggest() }
@@ -275,10 +280,12 @@ func (c *chat) execute(text string) tea.Cmd {
 		return c.login(name, arg)
 	}
 
-	if name == "/queue" {
+	if name == "/queue" || name == "/steer" {
 		if c.cancel == nil {
 			c.setInput(arg)
 			c.add("Idle · Enter to send")
+		} else if name == "/steer" {
+			c.pushSteering(c.expand(arg))
 		} else {
 			c.enqueue(arg)
 		}
@@ -394,7 +401,7 @@ func (c *chat) execute(text string) tea.Cmd {
 			lines = append(lines, item.value+"  "+item.detail)
 		}
 
-		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\nCtrl+Q queue · Alt+↑ edit queue · Ctrl+End latest · Shift+drag select\nEnter while working: steer · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Ctrl+J newline · Esc cancel · Ctrl+D quit\nBash and MCP run without confirmation.")
+		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\nCtrl+Q queue · Alt+↑ manage queue · Ctrl+End latest · Shift+drag select\nEnter while working: steer · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Ctrl+J newline · Esc cancel · Ctrl+D quit\nBash and MCP run without confirmation.")
 	case "/session":
 		c.add(fmt.Sprintf("%s · %s · %s · %d saved messages", c.agent.Session().ID(), c.agent.Session().Alias, c.cfg.Models[c.agent.Session().Alias].ID, c.agent.Session().MessageCount()))
 	case "/model", "/skills":

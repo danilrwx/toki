@@ -141,9 +141,9 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 
 **While Toki works**, choose when your next message should take effect:
 
-- **Enter steers the current task.** The running command finishes. Toki skips unstarted commands in the batch and sends your correction at the next step. If a final answer was already in flight, it follows up automatically.
+- **Enter or `/steer TEXT` steers the current task.** Up to 16 corrections can wait independently of the follow-up queue. The running command finishes. Toki skips unstarted commands in the batch and sends your correction at the next step. If a final answer was already in flight, it follows up automatically.
 - **Ctrl+Q or `/queue TEXT` schedules a separate task.** Up to 16 tasks wait in order. Each starts after the previous answer is saved. Ctrl+Enter also works when the terminal distinguishes it from Enter.
-- **Alt+↑** returns pending messages to the draft for editing. A failure or cancellation restores unsent text and screenshots instead of running the queue. Ctrl+R and ↑/↓ recall screenshots from the current chat; other chats contribute only text. Esc cannot undo commands that already ran.
+- **Alt+↑** opens the Steering and Queue lists. Use ↑/↓ to select a message, Enter to edit it with its images, Delete (or Ctrl+D) to remove it, Tab to move it to the end of the other list, and Esc to close the lists. Messages already accepted by the agent cannot be changed here. If you had a draft, it returns after you submit the edit. A failure or cancellation restores unsent text and screenshots instead of running the queue. Ctrl+R and ↑/↓ recall screenshots from the current chat; other chats contribute only text. Esc cannot undo commands that already ran.
 
 In `@` and `@@` menus, Ctrl+P selects the previous match and Ctrl+N the next. Tab or Enter inserts the selection. `@` inserts a path, not file contents. The picker scans up to 20,000 files, skipping `.git`, `node_modules`, `.venv`, `target` and `vendor`. Large pastes over 1,000 characters appear as a short marker. The full paste is sent and saved on submission: this saves screen space, not tokens.
 

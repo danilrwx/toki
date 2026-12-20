@@ -49,18 +49,22 @@ func TestSteering(t *testing.T) {
 	defer server.Close()
 
 	var (
-		queue Steering
+		queue []Input
 		calls []string
 	)
 
 	a := New(Model{ID: "test", URL: server.URL, KeyEnv: "TEST_KEY"}, func(e ToolEvent) {
 		calls = append(calls, e.Command)
 
-		queue.Push(Input{Text: "stop after this"})
-		queue.Push(Input{Text: "report only"})
+		queue = append(queue, Input{Text: "stop after this"}, Input{Text: "report only"})
 	}, "")
 
-	answer, err := a.TurnWithSteering(t.Context(), Input{Text: "check"}, &queue)
+	answer, err := a.TurnWithSteering(t.Context(), Input{Text: "check"}, func() []Input {
+		items := queue
+		queue = nil
+
+		return items
+	})
 	if a.Usage() != (Usage{Requests: 2, Input: 24, Output: 8, Complete: true}) {
 		t.Fatal(a.Usage())
 	}
@@ -104,7 +108,7 @@ func TestLastRequestReportsProgress(t *testing.T) {
 			err    error
 		)
 		if limit == 128 {
-			answer, err = a.TurnWithSteering(t.Context(), Input{Text: "check"}, &Steering{})
+			answer, err = a.TurnWithSteering(t.Context(), Input{Text: "check"}, nil)
 		} else {
 			answer, err = a.Turn(t.Context(), "check")
 		}

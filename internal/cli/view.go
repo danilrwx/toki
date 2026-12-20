@@ -219,32 +219,41 @@ func (c *chat) viewScreen() string {
 		}
 	}
 
-	if h := c.queueHeight(); h > 0 {
-		total := len(c.pending) + len(c.queue)
+	if c.queuePicker != nil {
+		rows = append(rows, c.queuePickerRows()...)
+	} else if pending := c.steer.snapshot(); c.queuePreviewHeight(len(pending)) > 0 {
+		h := c.queuePreviewHeight(len(pending))
+		// Reserve space for both lists before spending a row on the hint.
+		both := len(pending) > 0 && len(c.queue) > 0
 
-		count := min(total, max(1, h-1))
-		for i := range count {
-			label := "Steering: "
+		count := max(1, h-1)
+		if both {
+			count = min(h, max(2, count))
+		}
 
-			var text string
-			if i < len(c.pending) {
-				text = imageLabel(len(c.pending[i].Images)) + c.pending[i].Text
-			} else {
-				label = "Queued: "
-				queued := c.queue[i-len(c.pending)]
-				text = imageLabel(len(queued.Images)) + queued.Text
+		show := func(label string, items []queuedInput, n int) {
+			hidden := len(items) - n
+			for i, item := range items[hidden:] {
+				prefix := label + ": "
+				if i == 0 && hidden > 0 {
+					prefix += fmt.Sprintf("(+%d) ", hidden)
+				}
+
+				line := accent.Render(prefix) + queueItemText(item)
+				rows = append(rows, ansi.Truncate(line, c.width, "…"))
 			}
+		}
 
-			if i == count-1 && count < total {
-				label = fmt.Sprintf("%s(+%d) ", label, total-count)
-			}
-
-			line := accent.Render(label) + strings.Join(strings.Fields(strings.Map(clean, text)), " ")
-			rows = append(rows, ansi.Truncate(line, c.width, "…"))
+		if both && h == 1 {
+			rows = append(rows, ansi.Truncate(fmt.Sprintf("Steering: %d · Queued: %d", len(pending), len(c.queue)), c.width, "…"))
+		} else {
+			n := min(len(pending), max((count+1)/2, count-len(c.queue)))
+			show("Steering", pending, n)
+			show("Queued", c.queue, count-n)
 		}
 
 		if h > count {
-			rows = append(rows, dim.Render(ansi.Truncate("• Alt+↑ to edit all queued messages", c.width, "…")))
+			rows = append(rows, dim.Render(ansi.Truncate("• Alt+↑ manage pending messages", c.width, "…")))
 		}
 	}
 
@@ -382,6 +391,8 @@ func (c *chat) editorHint() string {
 		spacer = dim.Render(ansi.Truncate(c.picker+" · ↑↓ select · Enter edit · Esc cancel", c.width, "…"))
 	} else if c.editIndex != 0 {
 		spacer = dim.Render(ansi.Truncate("Edit · Enter branches here · Esc cancel", c.width, "…"))
+	} else if strings.HasPrefix(c.editor.Value(), "/steer ") {
+		spacer = dim.Render(ansi.Truncate("Steer · Enter redirects this turn", c.width, "…"))
 	} else if strings.HasPrefix(c.editor.Value(), "/queue ") {
 		spacer = dim.Render(ansi.Truncate("Queue · send after active turn", c.width, "…"))
 	} else if strings.HasPrefix(c.editor.Value(), "/handoff ") {

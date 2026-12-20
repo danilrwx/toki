@@ -84,7 +84,7 @@ func (c *chat) runTurn(input agent.Input) tea.Cmd {
 	return c.begin(answering, func(ctx context.Context) tea.Msg {
 		start := time.Now()
 
-		answer, err := a.TurnWithSteering(ctx, input, &c.steer)
+		answer, err := a.TurnWithSteering(ctx, input, c.steer.Take)
 		if err == nil {
 			err = ctx.Err()
 		}

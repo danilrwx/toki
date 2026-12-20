@@ -16,11 +16,156 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/danilrwx/toki/internal/agent"
 )
+
+const queueLimit = 16
+
+type queuedInput struct {
+	agent.Input
+	id uint64
+}
+
+// The worker takes pending inputs under the same lock used by picker edits.
+// Once taken, only delivery notices remain for the UI to display.
+type steeringQueue struct {
+	mu        sync.Mutex
+	pending   []queuedInput
+	delivered []agent.Input
+}
+
+func (q *steeringQueue) push(item queuedInput) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if len(q.pending) == queueLimit {
+		return false
+	}
+
+	q.pending = append(q.pending, item)
+
+	return true
+}
+
+func (q *steeringQueue) Len() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	return len(q.pending)
+}
+
+func (q *steeringQueue) snapshot() []queuedInput {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	return slices.Clone(q.pending)
+}
+
+func (q *steeringQueue) remove(id uint64) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	return removeQueued(&q.pending, id)
+}
+
+func removeQueued(items *[]queuedInput, id uint64) bool {
+	for i, item := range *items {
+		if item.id == id {
+			*items = slices.Delete(*items, i, i+1)
+			return true
+		}
+	}
+
+	return false
+}
+
+func (q *steeringQueue) Take() []agent.Input {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	var inputs []agent.Input
+	for _, item := range q.pending {
+		inputs = append(inputs, item.Input)
+	}
+
+	q.delivered = append(q.delivered, inputs...)
+	q.pending = nil
+
+	return inputs
+}
+
+func (q *steeringQueue) drain() []queuedInput {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	items := q.pending
+	q.pending = nil
+
+	return items
+}
+
+func (q *steeringQueue) deliveredInputs() []agent.Input {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	items := q.delivered
+	q.delivered = nil
+
+	return items
+}
+
+func (q *steeringQueue) next() (agent.Input, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if len(q.pending) == 0 {
+		return agent.Input{}, false
+	}
+
+	first := q.pending[0].Input
+	q.pending = slices.Delete(q.pending, 0, 1)
+
+	return first, true
+}
+
+func (c *chat) newQueued(text string) queuedInput {
+	c.queueID++
+	return queuedInput{Input: agent.Input{Text: text, Images: c.images}, id: c.queueID}
+}
+
+func (c *chat) afterDraftSent() {
+	if c.queueDraft != nil {
+		c.setDraft(*c.queueDraft)
+		c.queueDraft = nil
+	} else {
+		c.images, c.pastes = nil, nil
+		c.setInput("")
+	}
+
+	c.pos = len(c.history)
+}
+
+func (c *chat) pushSteering(value string) {
+	if strings.TrimSpace(value) == "" {
+		if len(c.images) == 0 {
+			c.setInput("/steer ")
+			return
+		}
+
+		value = imagePrompt
+	}
+
+	if c.steer.push(c.newQueued(value)) {
+		c.afterDraftSent()
+	} else {
+		c.add("Steering queue full · draft kept")
+	}
+}
 
 func (c *chat) enqueue(text string) {
 	if c.cancel == nil || c.stopping || c.operation == generatingBrief {
@@ -36,16 +181,13 @@ func (c *chat) enqueue(text string) {
 		return
 	}
 
-	if len(c.queue) >= 16 {
+	if len(c.queue) >= queueLimit {
 		c.add("Queue full · draft kept")
 		return
 	}
 
-	c.queue = append(c.queue, agent.Input{Text: c.expand(text), Images: c.images})
-	c.images = nil
-	c.pastes = nil
-	c.setInput("")
-	c.pos = len(c.history)
+	c.queue = append(c.queue, c.newQueued(c.expand(text)))
+	c.afterDraftSent()
 }
 
 // A queued message starts its own turn only after a successful save. Late
@@ -74,25 +216,22 @@ func (c *chat) continueWork(ok bool) tea.Cmd {
 	}
 
 	if !ok || c.stopping {
-		c.editPending()
+		c.recoverPending()
 		c.add("Not sent · restored to draft")
 
 		return nil
 	}
 
-	if first, ok := c.steer.Next(); ok {
-		cmd := c.runTurn(first)
+	if first, ok := c.steer.next(); ok {
 		c.showDelivered()
+		c.showQueuedInput(first)
 
-		return cmd
+		return c.runTurn(first)
 	}
 
-	next := c.queue[0]
-	c.queue[0] = agent.Input{}
-	c.queue = c.queue[1:]
-	c.history = append(c.history, next)
-	c.pos = len(c.history)
-	c.message(inputPrompt, attachmentLine(len(next.Images))+previewPrompt(next.Text))
+	next := c.queue[0].Input
+	c.queue = slices.Delete(c.queue, 0, 1)
+	c.showQueuedInput(next)
 
 	return c.runTurn(next)
 }
@@ -115,30 +254,42 @@ func isCtrlEnter(msg tea.Msg) bool {
 }
 
 func (c *chat) queueHeight() int {
-	if len(c.pending)+len(c.queue) == 0 {
+	if c.queuePicker != nil {
+		return c.queuePickerHeight()
+	}
+
+	return c.queuePreviewHeight(c.steer.Len())
+}
+
+func (c *chat) queuePreviewHeight(steering int) int {
+	n := steering + len(c.queue)
+	if n == 0 {
 		return 0
 	}
 
-	return min(len(c.pending)+len(c.queue)+1, 5, max(0, c.height-c.editor.Height()-4-c.activityRows()))
+	return min(n+1, 5, max(0, c.height-c.editor.Height()-4-c.activityRows()))
+}
+
+func (c *chat) showQueuedInput(input agent.Input) {
+	if c.pos == len(c.history) {
+		c.pos++
+	}
+
+	c.history = append(c.history, input)
+	c.message(inputPrompt, attachmentLine(len(input.Images))+previewPrompt(input.Text))
 }
 
 func (c *chat) showDelivered() {
-	for n := c.steer.Len(); len(c.pending) > n; {
-		c.message(inputPrompt, attachmentLine(len(c.pending[0].Images))+previewPrompt(c.pending[0].Text))
-		c.pending[0] = agent.Input{}
-		c.pending = c.pending[1:]
+	for _, input := range c.steer.deliveredInputs() {
+		c.showQueuedInput(input)
 	}
 }
 
-func (c *chat) editPending() {
-	updates := c.steer.Take()
+func (c *chat) recoverPending() {
+	updates := c.steer.drain()
 	if len(updates)+len(c.queue) == 0 {
 		return
 	}
-
-	c.pending = c.pending[:len(c.pending)-len(updates)]
-	c.history = c.history[:len(c.history)-len(updates)]
-	c.pos = len(c.history)
 
 	var texts, images []string
 	for _, msg := range append(updates, c.queue...) {

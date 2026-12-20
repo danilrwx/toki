@@ -94,17 +94,23 @@ func (a *Agent) Usage() Usage {
 	return a.usage
 }
 
+// Input keeps attachments with the user message they describe.
+type Input struct {
+	Text   string
+	Images []string
+}
+
 func (a *Agent) Turn(ctx context.Context, input string) (string, error) {
 	return a.turn(ctx, Input{Text: input}, nil, printRequests)
 }
 
 // TurnWithSteering checks for new instructions between commands. The caller
 // owns the buffered queue and handles any messages left after the final reply.
-func (a *Agent) TurnWithSteering(ctx context.Context, input Input, steer *Steering) (string, error) {
-	return a.turn(ctx, input, steer, chatRequests)
+func (a *Agent) TurnWithSteering(ctx context.Context, input Input, takeSteering func() []Input) (string, error) {
+	return a.turn(ctx, input, takeSteering, chatRequests)
 }
 
-func (a *Agent) turn(ctx context.Context, input Input, steer *Steering, maxRequests int) (answer string, turnErr error) {
+func (a *Agent) turn(ctx context.Context, input Input, takeSteering func() []Input, maxRequests int) (answer string, turnErr error) {
 	s := a.session
 	started := a.clock()
 
@@ -188,8 +194,12 @@ func (a *Agent) turn(ctx context.Context, input Input, steer *Steering, maxReque
 
 	repaired, retried := false, false
 
+	if takeSteering == nil {
+		takeSteering = func() []Input { return nil }
+	}
+
 	for step := 1; ; step++ {
-		for _, update := range steer.Take() {
+		for _, update := range takeSteering() {
 			correction = ""
 
 			s.Messages = append(s.Messages, message{Role: "user", Content: update.Text, Images: update.Images})
@@ -294,7 +304,7 @@ func (a *Agent) turn(ctx context.Context, input Input, steer *Steering, maxReque
 				return "", err
 			}
 
-			if updates := steer.Take(); len(updates) > 0 {
+			if updates := takeSteering(); len(updates) > 0 {
 				// Complete the protocol exchange without executing stale commands.
 				for _, pending := range reply.Calls[i:] {
 					s.Messages = append(s.Messages, message{Role: "tool", CallID: pending.ID, Content: "Skipped: user changed instructions."})
