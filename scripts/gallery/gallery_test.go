@@ -310,6 +310,8 @@ providers:
 	keys("/cache", "Enter")
 
 	frames["cache"] = wait("Retention · provider default", "Session alerts", "key stable · history append-only")
+	keys("Escape")
+	wait("gpt-5.4 · medium")
 	keys("C-l")
 	resize(90, 22)
 	wait("gpt-5.4 · medium")
