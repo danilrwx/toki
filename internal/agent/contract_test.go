@@ -1011,3 +1011,45 @@ func TestFailedLocalCommitPreservesTranscript(t *testing.T) {
 		t.Fatal(err, len(s.Messages), s.ContextTokens)
 	}
 }
+
+func TestSelectionFailureDoesNotReplayTool(t *testing.T) {
+	home := t.TempDir()
+	a := persistedAgent(t, home)
+	s := a.session
+	s.store = failedSelection{}
+	runs, warnings, requests := 0, 0, 0
+	a.emit = func(e ToolEvent) {
+		if e.SelectionError != nil {
+			warnings++
+		}
+	}
+	a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) {
+		runs++
+		return shellOutput{Text: "observed"}, nil
+	})
+
+	a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) {
+		requests++
+		if requests == 1 {
+			return completion{message: message{Role: "assistant", Calls: []call{invocationFor("once", "bash", `{"command":"fixture"}`)}}}, nil
+		}
+
+		return completion{message: message{Role: "assistant", Content: "finished"}}, nil
+	})
+	if answer, err := a.Turn(t.Context(), "task"); err != nil || answer != "finished" || warnings != 1 || runs != 1 {
+		t.Fatal(answer, err, warnings, runs)
+	}
+
+	s.Close()
+
+	disk, err := OpenSessionAt(home, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer disk.Close()
+
+	tail := disk.Messages[len(disk.Messages)-2:]
+	if tail[0].CallID != "once" || tail[1].Content != "finished" || disk.Running || len(disk.Failures) != 0 {
+		t.Fatal("wrong journal after reopen")
+	}
+}
