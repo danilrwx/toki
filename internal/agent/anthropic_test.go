@@ -115,3 +115,14 @@ func TestAnthropicIncompleteDoesNotExecute(t *testing.T) {
 		t.Fatal("guessed cache write pricing", err)
 	}
 }
+
+func TestAnthropicRejectedUsageMatchesSuccessfulUsage(t *testing.T) {
+	raw := `{"error":{"type":"invalid_request_error"},"usage":{"input_tokens":10,"output_tokens":3,"cache_read_input_tokens":80,"cache_creation_input_tokens":20}}`
+	res := &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(raw))}
+	reply, err := rejectedHTTP(res, nil, true)
+
+	u := measure(reply, nil)
+	if err == nil || u.Input != 110 || u.Cached != 80 || u.CacheWrite != 20 || u.Output != 3 || !u.Complete || !u.CacheKnown {
+		t.Fatal(u, err)
+	}
+}

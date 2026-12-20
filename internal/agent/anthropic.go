@@ -127,16 +127,7 @@ func parseAnthropic(raw []byte, allowTools bool) (completion, error) {
 }
 
 func (r anthropicReply) validate(allowTools bool, err error) (completion, error) {
-	var result completion
-
-	u := r.Usage
-	if u.Input != nil && *u.Input >= 0 && u.Read >= 0 && u.Write >= 0 && *u.Input <= math.MaxInt-u.Read && *u.Input+u.Read <= math.MaxInt-u.Write {
-		total := *u.Input + u.Read + u.Write
-		result.setUsage(&total, u.Output, &u.Read)
-		result.cacheWrite = u.Write
-	} else {
-		result.setUsage(nil, u.Output, nil)
-	}
+	result := r.Usage.completion()
 
 	if err != nil {
 		return result, err
@@ -225,4 +216,18 @@ type anthropicUsage struct {
 	Output *int `json:"output_tokens"`
 	Read   int  `json:"cache_read_input_tokens"`
 	Write  int  `json:"cache_creation_input_tokens"`
+}
+
+func (u anthropicUsage) completion() completion {
+	var result completion
+
+	if u.Input != nil && *u.Input >= 0 && u.Read >= 0 && u.Write >= 0 && *u.Input <= math.MaxInt-u.Read && *u.Input+u.Read <= math.MaxInt-u.Write {
+		total := *u.Input + u.Read + u.Write
+		result.setUsage(&total, u.Output, &u.Read)
+		result.cacheWrite = u.Write
+	} else {
+		result.setUsage(nil, u.Output, nil)
+	}
+
+	return result
 }

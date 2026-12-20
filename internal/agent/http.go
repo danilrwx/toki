@@ -283,8 +283,7 @@ func httpFailure(res *http.Response, body map[string]any, anthropic bool) (compl
 		failure struct {
 			Error providerFailure
 			Usage struct {
-				Input      *int `json:"input_tokens"`
-				Output     *int `json:"output_tokens"`
+				anthropicUsage
 				Prompt     *int `json:"prompt_tokens"`
 				Completion *int `json:"completion_tokens"`
 				Chat       struct {
@@ -307,7 +306,11 @@ func httpFailure(res *http.Response, body map[string]any, anthropic bool) (compl
 		}
 
 		u := failure.Usage
-		if u.Input != nil || u.Output != nil {
+		if anthropic && (u.Input != nil || u.Output != nil) {
+			usage := u.completion()
+			usage.permanent = result.permanent
+			result = usage
+		} else if u.Input != nil || u.Output != nil {
 			result.setUsage(u.Input, u.Output, u.Responses.Cached)
 		} else {
 			result.setUsage(u.Prompt, u.Completion, u.Chat.Cached)
