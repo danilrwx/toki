@@ -20,8 +20,8 @@ type recapResult struct {
 	text  string
 }
 
-func (c *chat) previewSession() tea.Cmd {
-	if len(c.menu) == 0 || c.cancel != nil {
+func (c *sessionBrowser) previewSession() tea.Cmd {
+	if len(c.menu) == 0 {
 		return nil
 	}
 
@@ -151,7 +151,7 @@ func (c *chat) returnToChat(now time.Time) {
 	}, "\n"))
 }
 
-func (c *chat) splitRecap() string {
+func (c *sessionBrowser) splitRecap() string {
 	inner, n := panelSize(c.width, c.height)
 	left := (inner - 3) / 2
 	right := c.statsPanel.recapRows(inner-left-3, n-1)
@@ -178,4 +178,22 @@ func (c *chat) splitRecap() string {
 	}
 
 	return panelScreen("Resume session", rows, recapHint, c.width, c.height)
+}
+
+func (p *statsPanel) recapKey(key tea.KeyMsg) bool {
+	if key.Paste {
+		return false
+	}
+
+	switch key.String() {
+	case "ctrl+r", "esc", "q", "ctrl+c", "enter":
+		p.stopRecap()
+		return true
+	case "up", "k", "ctrl+p":
+		p.offset = max(0, p.offset-1)
+	case "down", "j", "ctrl+n":
+		p.offset++
+	}
+
+	return false
 }

@@ -55,9 +55,7 @@ type inputState struct {
 	searchFilter, matchPos   int
 	matches                  []int
 	matchQuery               string
-	renameID, renameText     string
 	effortAlias, effortValue string
-	panelNotice              string
 	confirmation             [32]byte
 	pastedShell              bool
 	draftDirty               bool
@@ -73,10 +71,9 @@ type inputState struct {
 	historyLoaded            bool
 	editor                   textarea.Model
 	history                  []agent.Input
-	pos, selected            int
+	pos                      int
 	draft                    *agent.Input
 	historyDraft             agent.Input
-	menu                     []choice
 }
 type chat struct {
 	onRetry       func(agent.RetryWait)
@@ -113,19 +110,17 @@ type chat struct {
 	queueDraft    *agent.Input
 	warned        time.Time
 	startupSkills []string
-	sessions      []agent.Summary
-	browser       *agent.Session // Project handle before a chat is opened.
-	resumeTree    bool
-	toolFinished  func(agent.ToolFinished)
-	emit          func(agent.ToolEvent)
-	ctx           context.Context
-	cfg           config.File
-	agent         *agent.Agent
-	terminal      io.Writer
-	width, height int
-	initial       string
-	workspace     skills.Workspace
-	steer         steeringQueue
+	sessionListing
+	toolFinished func(agent.ToolFinished)
+	emit         func(agent.ToolEvent)
+	ctx          context.Context
+	cfg          config.File
+	agent        *agent.Agent
+	terminal     io.Writer
+	choiceList
+	initial   string
+	workspace skills.Workspace
+	steer     steeringQueue
 }
 
 type result struct {
@@ -141,7 +136,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 
 	c := &chat{
 		terminal: out, ctx: ctx, cfg: cfg, initial: input, workspace: workspace,
-		inputState: inputState{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, width: 80, height: 24,
+		inputState: inputState{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, choiceList: choiceList{width: 80, height: 24},
 	}
 	c.commandUsage = readCommandUsage(cfg.Paths.Config)
 	c.editor.ShowLineNumbers = false

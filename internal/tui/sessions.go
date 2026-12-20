@@ -19,9 +19,6 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/terminal"
 )
@@ -69,6 +66,8 @@ func (c *chat) open(a *agent.Agent) {
 	c.view.GotoTop()
 	c.inputState = inputState{editor: c.editor}
 	c.sessions = nil
+	c.panelNotice = ""
+	c.renameID, c.renameText = "", ""
 	c.warned = time.Time{}
 	c.lastActive = time.Now()
 	c.recapShown = false
@@ -171,171 +170,8 @@ func (c *chat) resume(id string) error {
 	return nil
 }
 
-func (c *chat) resumePanel() bool {
-	return c.cancel == nil && c.editIndex == 0 && c.picker == "" && len(c.images) == 0 && c.height >= 8 && c.width >= 32 && strings.HasPrefix(c.editor.Value(), "/resume ")
-}
+func (c *chat) resumePanel() bool { return c.height >= 8 && c.width >= 32 && c.browsingSessions() }
 
-// Keep the metadata columns together even on very wide terminals.
-func treeColumns(s agent.Summary, width int) (int, string) {
-	meta := "#" + shortSessionID(s.ID)
-
-	if width >= 72 {
-		date := "—"
-		if !s.Updated.IsZero() {
-			date = s.Updated.Local().Format("02 Jan 15:04")
-		}
-
-		alias := ansi.Truncate(singleLine(s.Alias), 18, "…")
-		meta = alias + strings.Repeat(" ", 18-ansi.StringWidth(alias)) + "  " + date + strings.Repeat(" ", 12-ansi.StringWidth(date)) + "  " + meta
-	}
-
-	return min(110, width-2-ansi.StringWidth(meta)), meta
-}
-
-func (c *chat) sessionLabel(item choice, width int) string {
-	text := singleLine(item.detail)
-	if !c.resumeTree {
-		return text
-	}
-
-	id := strings.TrimPrefix(item.value, "/resume ")
-	for _, s := range c.sessions {
-		if s.ID != id {
-			continue
-		}
-
-		available, meta := treeColumns(s, width)
-		if available < 1 {
-			return text
-		}
-
-		text = ansi.Truncate(text, available, "…")
-
-		return text + strings.Repeat(" ", available-ansi.StringWidth(text)+2) + meta
-	}
-
-	return text
-}
-
-func (c *chat) treeTitlePreview(s agent.Summary) []string {
-	inner, body := panelSize(c.width, c.height-1)
-	limit := min(3, body-5) // Leave room for the filter, two choices, divider and metadata.
-
-	available, _ := treeColumns(s, inner-3)
-	if limit < 1 || ansi.StringWidth(c.menu[c.selected].detail) <= available {
-		return nil
-	}
-
-	lines := strings.Split(ansi.Wrap(singleLine(s.Title), inner, ""), "\n")
-	if len(lines) > limit {
-		lines = lines[:limit]
-		lines[limit-1] = ansi.Truncate(lines[limit-1]+"…", inner, "…")
-	}
-
-	return lines
-}
-
-func (c *chat) resumeDetails() []string {
-	detail := "Filter by title, model or ID"
-
-	var preview []string
-
-	if len(c.menu) > 0 {
-		id := strings.TrimPrefix(c.menu[c.selected].value, "/resume ")
-		for _, s := range c.sessions {
-			if s.ID == id {
-				detail = singleLine(s.Alias) + " · #" + s.ID + " " + usageFooter(s.Total) + " " + costLabel(s.Total)
-
-				if c.resumeTree {
-					preview = c.treeTitlePreview(s)
-
-					relation := "Root session"
-					if s.Parent != "" {
-						relation = "Parent: #" + shortSessionID(s.Parent)
-						for _, parent := range c.sessions {
-							if parent.ID == s.Parent && parent.Title != "" {
-								relation += " " + singleLine(parent.Title)
-								break
-							}
-						}
-					}
-
-					detail = relation + " · " + s.Updated.Local().Format("02 Jan 15:04") + " · " + detail
-				}
-
-				break
-			}
-		}
-	}
-
-	if c.panelNotice != "" {
-		detail = c.panelNotice
-	}
-
-	if c.renameID != "" {
-		detail = "New title: " + c.renameText + "▏"
-	}
-
-	return append(preview, detail)
-}
-
-func (c *chat) resumeView() string {
-	inner, _ := panelSize(c.width, c.height-1)
-
-	title, toggle := "Resume session", "Tab Tree"
-	if c.resumeTree {
-		title, toggle = "Resume session · Tree", "Tab List"
-	}
-
-	hint := toggle + " · Enter Resume · Ctrl+R Preview · Ctrl+F Pin · Ctrl+T Rename · Esc Back"
-
-	if c.renameID != "" {
-		hint = "Enter Rename · Esc Cancel"
-	}
-
-	return c.choicePanel(title, strings.TrimPrefix(c.editor.Value(), "/resume "), hint, c.resumeDetails(), func(item choice) string { return c.sessionLabel(item, inner-3) })
-}
-
-func (c *chat) refreshListing(id string, err error) {
-	if err != nil {
-		c.panelNotice = singleLine(err.Error())
-		return
-	}
-
-	c.sessions = nil
-	c.suggest()
-	c.selectSession(id)
-}
-
-func (c *chat) selectSession(id string) {
-	for i, item := range c.menu {
-		if item.value == "/resume "+id {
-			c.selected = i
-			break
-		}
-	}
-}
-
-func (c *chat) renameKey(k tea.KeyMsg) {
-	switch k.Type {
-	case tea.KeyEsc, tea.KeyCtrlC:
-		c.renameID, c.renameText = "", ""
-	case tea.KeyEnter:
-		id, title := c.renameID, c.renameText
-		c.renameID, c.renameText = "", ""
-		c.refreshListing(id, c.sessionSource().RenameSaved(id, title))
-	case tea.KeyBackspace:
-		if text := []rune(c.renameText); len(text) > 0 {
-			c.renameText = string(text[:len(text)-1])
-		}
-	case tea.KeySpace, tea.KeyRunes:
-		text := singleLine(string(k.Runes))
-		if k.Type == tea.KeySpace {
-			text = " "
-		}
-
-		if len(c.renameText)+len(text) <= 512 {
-			c.renameText += text
-		}
-	}
+func (c *chat) browsingSessions() bool {
+	return c.cancel == nil && c.editIndex == 0 && c.picker == "" && len(c.images) == 0 && strings.HasPrefix(c.editor.Value(), "/resume ")
 }

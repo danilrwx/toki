@@ -1907,9 +1907,14 @@ func TestStartupPicker(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c := &chat{ctx: t.Context(), browser: base, width: 90, height: 18, inputState: inputState{editor: textarea.New()}}
-	c.setInput("/resume ")
-	p := startupPicker{c: c}
+	list, err := base.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := newStartupPicker(t.Context(), base, list, "")
+	c := p.c
+	p.Update(tea.WindowSizeMsg{Width: 90, Height: 18})
 
 	key := func(k tea.KeyType) tea.Cmd { _, cmd := p.Update(tea.KeyMsg{Type: k}); return cmd }
 	if !strings.Contains(p.View(), "Local Bash") || key(tea.KeyEnter) != nil || !strings.Contains(p.View(), "open elsewhere") {
@@ -1945,5 +1950,26 @@ func TestStartupPicker(t *testing.T) {
 
 	if list, err := base.List(); err != nil || len(list) != 1 {
 		t.Fatal(err, len(list))
+	}
+}
+
+func TestSessionBrowserHosts(t *testing.T) {
+	c := testChat(t)
+	c.sessions = []agent.Summary{{ID: "chat-1", Title: "one"}, {ID: "chat-2", Title: "two"}}
+	c.setInput("/resume ")
+	p := newStartupPicker(t.Context(), c.agent.Session(), c.sessions, "")
+	p.Update(tea.WindowSizeMsg{Width: c.width, Height: c.height})
+
+	for _, msg := range []tea.KeyMsg{{Type: tea.KeyCtrlN}, {Type: tea.KeyTab}, {Type: tea.KeyCtrlP}, {Type: tea.KeyPgDown}, {Type: tea.KeyCtrlT}, {Type: tea.KeyRunes, Runes: []rune("title")}, {Type: tea.KeyEsc}, {Type: tea.KeyRunes, Runes: []rune("two")}, {Type: tea.KeyCtrlU}, {Type: tea.KeySpace}, {Type: tea.KeyCtrlN}, {Type: tea.KeyEsc}} {
+		c.key(msg)
+		p.Update(msg)
+
+		if c.browser().selectedID() != p.c.selectedID() || c.browser().query != p.c.query || !strings.HasPrefix(c.View(), p.View()) {
+			t.Fatalf("%s: %s vs %s", msg, c.View(), p.View())
+		}
+	}
+
+	if c.editor.Value() != "/resume " || len(c.menu) != 2 {
+		t.Fatal("filter clear left browser")
 	}
 }

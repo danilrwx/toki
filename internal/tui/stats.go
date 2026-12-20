@@ -110,15 +110,8 @@ func (c *chat) statsKey(key tea.KeyMsg) tea.Cmd {
 	}
 
 	if p.recap != "" {
-		switch key.String() {
-		case "ctrl+r", "esc", "q", "ctrl+c", "enter":
-			p.stopRecap()
-
+		if p.recapKey(key) {
 			c.statsPanel = nil
-		case "up", "k":
-			p.offset = max(0, p.offset-1)
-		case "down", "j":
-			p.offset++
 		}
 
 		return nil

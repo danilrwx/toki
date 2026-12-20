@@ -71,7 +71,7 @@ func (c *chat) modelMenu() bool {
 	return c.picker == "" && c.editIndex == 0 && (strings.HasPrefix(c.editor.Value(), "/model ") || strings.HasPrefix(c.editor.Value(), "/models "))
 }
 
-func (c *chat) menuStart(n int) int { return min(max(0, c.selected-n/2), len(c.menu)-n) }
+func (c *choiceList) menuStart(n int) int { return min(max(0, c.selected-n/2), len(c.menu)-n) }
 
 func (c *chat) View() string {
 	screen := c.flashLine(c.viewScreen())
@@ -107,14 +107,14 @@ func (c *chat) viewScreen() string {
 
 	if c.statsPanel != nil {
 		if c.statsPanel.recap != "" && c.resumePanel() && c.width >= 96 {
-			return c.splitRecap()
+			return c.browser().splitRecap()
 		}
 
 		return c.statsPanel.view(c.width, c.height)
 	}
 
 	if c.resumePanel() {
-		return c.resumeView()
+		return c.browser().resumeView() + c.panelStatus()
 	}
 
 	if c.modelPanel() {
@@ -178,7 +178,7 @@ func (c *chat) viewScreen() string {
 			if c.picker != "" || strings.HasPrefix(c.mention, "@@") || strings.HasPrefix(item.value, "/resume ") {
 				label = item.detail
 				if c.picker == "" && c.resumeTree && strings.HasPrefix(item.value, "/resume ") {
-					label = c.sessionLabel(item, c.width-3)
+					label = c.browser().sessionLabel(item, c.width-3)
 				}
 
 				if c.picker == "search" {

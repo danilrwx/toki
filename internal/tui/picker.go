@@ -192,7 +192,7 @@ func (c *chat) forkForEdit() error {
 
 func (c *chat) sessionMenu(query string, reference bool) {
 	if c.sessions == nil {
-		list, err := c.sessionSource().List()
+		list, err := c.agent.Session().List()
 		if err != nil {
 			c.add("! " + err.Error())
 			return
@@ -201,12 +201,16 @@ func (c *chat) sessionMenu(query string, reference bool) {
 		c.sessions = list
 	}
 
-	if c.resumeTree && !reference {
-		c.menu = sessionTree(c.sessions, strings.ToLower(strings.TrimSpace(query)))
-		return
+	c.menu = sessionChoices(c.sessions, query, c.resumeTree, reference)
+}
+
+func sessionChoices(list []agent.Summary, query string, tree, reference bool) []choice {
+	if tree && !reference {
+		return sessionTree(list, strings.ToLower(strings.TrimSpace(query)))
 	}
 
-	list := c.sessions
+	var menu []choice
+
 	if !reference {
 		list = slices.Clone(list)
 		slices.SortStableFunc(list, func(a, b agent.Summary) int {
@@ -273,9 +277,11 @@ func (c *chat) sessionMenu(query string, reference bool) {
 				value = s.ID
 			}
 
-			c.menu = append(c.menu, choice{value, strings.Map(terminal.Clean, label)})
+			menu = append(menu, choice{value, strings.Map(terminal.Clean, label)})
 		}
 	}
+
+	return menu
 }
 
 func shortSessionID(id string) string { return id[max(0, len(id)-5):] }

@@ -36,7 +36,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	}
 
 	if c.renameID != "" {
-		c.renameKey(k)
+		c.browser().renameKey(k)
 		return nil
 	}
 
@@ -96,6 +96,21 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	if c.queuePicker != nil {
 		if k.Paste || c.queuePickerKey(k.String()) {
 			return nil
+		}
+	}
+
+	if c.browsingSessions() {
+		b := c.browser()
+
+		query := b.query
+		if cmd, handled := b.key(k); handled {
+			if query != b.query {
+				c.editor.SetValue("/resume " + b.query)
+			}
+
+			c.statsPanel = b.statsPanel
+
+			return cmd
 		}
 	}
 
@@ -196,25 +211,6 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 
 	value := c.editor.Value()
 
-	if c.resumePanel() && len(c.menu) > 0 {
-		id := strings.TrimPrefix(c.menu[c.selected].value, "/resume ")
-
-		switch key {
-		case " ":
-			if value == "/resume " {
-				return c.previewSession()
-			}
-		case "ctrl+f":
-			c.refreshListing(id, c.sessionSource().TogglePin(id))
-			return nil
-		case "ctrl+t":
-			c.renameID = id
-			c.renameText = ""
-
-			return nil
-		}
-	}
-
 	if key == " " && c.settingsPanel() && value == settingsPrefix && len(c.menu) > 0 {
 		switch strings.TrimPrefix(c.menu[c.selected].value, settingsPrefix) {
 		case "resume", "welcome", "updates", "quota", "mouse", "bash":
@@ -225,7 +221,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	switch key {
 	case "ctrl+r":
 		if strings.HasPrefix(value, "/resume ") {
-			return c.previewSession()
+			return nil
 		}
 
 		if c.cancel == nil && c.editIndex == 0 && c.draft == nil {
@@ -415,19 +411,6 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 			if len(c.menu) > 0 {
 				c.setInput(c.menu[c.selected].value)
 			}
-
-			return nil
-		}
-
-		if strings.HasPrefix(value, "/resume ") {
-			var id string
-			if len(c.menu) > 0 {
-				id = strings.TrimPrefix(c.menu[c.selected].value, "/resume ")
-			}
-
-			c.resumeTree = !c.resumeTree
-			c.suggest()
-			c.selectSession(id)
 
 			return nil
 		}

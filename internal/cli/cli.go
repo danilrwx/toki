@@ -88,7 +88,7 @@ func (r sessionRequest) mode() (sessionMode, error) {
 	}
 }
 
-func (r sessionRequest) open(ctx context.Context, paths appPaths, in, out *os.File, cfg config.File) (*agent.Session, error) {
+func (r sessionRequest) open(ctx context.Context, paths appPaths, in, out *os.File, mouseEnabled bool) (*agent.Session, error) {
 	mode, err := r.mode()
 	if err != nil {
 		return nil, err
@@ -113,7 +113,7 @@ func (r sessionRequest) open(ctx context.Context, paths appPaths, in, out *os.Fi
 
 	switch mode {
 	case pickChat:
-		return tui.PickSession(ctx, in, out, base, cfg, notice)
+		return tui.PickSession(ctx, in, out, base, mouseEnabled, notice)
 	case openByID:
 		return base.OpenSaved(r.id)
 	default:
@@ -182,7 +182,7 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 	interactive := tty && !print && term.IsTerminal(in.Fd()) && term.IsTerminal(file.Fd())
 	request := sessionRequest{id: sessionID, resume: c.Bool("resume"), cont: c.Bool("continue"), interactive: interactive, prompt: input != "", lastViewed: cfg.UI.ResumeLastViewed}
 
-	session, err := request.open(ctx, paths, in, file, cfg)
+	session, err := request.open(ctx, paths, in, file, cfg.UI.Mouse == nil || *cfg.UI.Mouse)
 	if err != nil || session == nil {
 		return err
 	}
