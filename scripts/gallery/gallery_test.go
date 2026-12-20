@@ -121,10 +121,12 @@ func TestGallery(t *testing.T) {
 	checkArtifact(t, filepath.Join(out, "terminal-demo.gif"), dark)
 	checkArtifact(t, filepath.Join(out, "terminal-demo-light.gif"), light)
 
+	checkArtifact(t, "../../docs/benchmark.svg", benchmarkChart(t))
+
 	// Keep the ibis pixels and the chart scales identical in both themes.
 	night := strings.NewReplacer(
-		"#304b43", "#f3ddba", "#708183", "#849bb0", "#343a39", "#dce1e8",
-		"#535f5b", "#acb8c5", "#fbf6ed", "#0c1118", "#e4ece3", "#1c2520", "#bdc9c4", "#31414c",
+		"#304b43", "#f3ddba", "#708183", "#849bb0",
+		"#535f5b", "#acb8c5", "#bdc9c4", "#45545a",
 	)
 	for _, name := range []string{"mascot", "benchmark"} {
 		base := filepath.Join("../../docs", name)
