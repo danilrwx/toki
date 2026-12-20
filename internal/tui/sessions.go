@@ -171,30 +171,53 @@ func (c *chat) resumePanel() bool {
 	return c.cancel == nil && c.editIndex == 0 && c.picker == "" && len(c.images) == 0 && c.height >= 8 && c.width >= 32 && strings.HasPrefix(c.editor.Value(), "/resume ")
 }
 
-// Reserve the ID before truncating a tree label, including in split previews.
+// Keep the metadata columns together even on very wide terminals.
+func treeColumns(s agent.Summary, width int) (int, string) {
+	meta := "#" + shortSessionID(s.ID)
+
+	if width >= 72 {
+		date := "—"
+		if !s.Updated.IsZero() {
+			date = s.Updated.Local().Format("02 Jan 15:04")
+		}
+
+		alias := ansi.Truncate(singleLine(s.Alias), 18, "…")
+		meta = alias + strings.Repeat(" ", 18-ansi.StringWidth(alias)) + "  " + date + strings.Repeat(" ", 12-ansi.StringWidth(date)) + "  " + meta
+	}
+
+	return min(110, width-2-ansi.StringWidth(meta)), meta
+}
+
 func (c *chat) sessionLabel(item choice, width int) string {
 	text := singleLine(item.detail)
 	if !c.resumeTree {
 		return text
 	}
 
-	id := "#" + shortSessionID(strings.TrimPrefix(item.value, "/resume "))
+	id := strings.TrimPrefix(item.value, "/resume ")
+	for _, s := range c.sessions {
+		if s.ID != id {
+			continue
+		}
 
-	gap := width - ansi.StringWidth(id)
-	if gap < 3 {
-		return text
+		available, meta := treeColumns(s, width)
+		if available < 1 {
+			return text
+		}
+
+		text = ansi.Truncate(text, available, "…")
+
+		return text + strings.Repeat(" ", available-ansi.StringWidth(text)+2) + meta
 	}
 
-	text = ansi.Truncate(text, gap-2, "…")
-
-	return text + strings.Repeat(" ", gap-ansi.StringWidth(text)) + id
+	return text
 }
 
 func (c *chat) treeTitlePreview(s agent.Summary) []string {
 	inner, body := panelSize(c.width, c.height-1)
 	limit := min(3, body-5) // Leave room for the filter, two choices, divider and metadata.
 
-	available := inner - 3 - 2 - ansi.StringWidth("#"+shortSessionID(s.ID))
+	available, _ := treeColumns(s, inner-3)
 	if limit < 1 || ansi.StringWidth(c.menu[c.selected].detail) <= available {
 		return nil
 	}

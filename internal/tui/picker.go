@@ -343,7 +343,7 @@ func sessionTree(list []agent.Summary, query string) []choice {
 	}
 	for _, s := range list {
 		if visible[s.ID] && !visible[s.Parent] {
-			marker := "◆ "
+			marker := ""
 			if s.Parent != "" {
 				marker = "↳ "
 			}

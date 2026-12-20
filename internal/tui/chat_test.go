@@ -1798,7 +1798,7 @@ func TestResumeTreeBranches(t *testing.T) {
 	tab := func() { c.key(tea.KeyMsg{Type: tea.KeyTab}) }
 	tab()
 
-	for i, label := range []string{"◆ Plan", "├─ API", "│  └─ Fix", "└─ UI"} {
+	for i, label := range []string{"Plan", "├─ API", "│  └─ Fix", "└─ UI"} {
 		if !strings.HasPrefix(c.menu[i].detail, label) {
 			t.Fatal(c.menu)
 		}
@@ -1847,5 +1847,39 @@ func TestTreeTitleAndIDFit(t *testing.T) {
 	c.statsPanel = &statsPanel{recap: "Preview"}
 	if !strings.Contains(ansi.Strip(c.View()), "#12345") {
 		t.Fatal(c.View())
+	}
+}
+
+func TestTreeRootColumns(t *testing.T) {
+	c := testChat(t)
+	updated := time.Date(2026, time.March, 9, 15, 4, 0, 0, time.Local)
+	c.sessions = []agent.Summary{{ID: "10181", Title: "hi", Current: true, Updated: updated, Alias: "main"}, {ID: "29278", Title: "ф /status", Alias: "модель界", Updated: updated}, {ID: "97837", Title: "test", Pinned: true, Alias: "other", Updated: updated}}
+	c.resumeTree = true
+	c.setInput("/resume ")
+
+	c.selected = 1
+	for _, width := range []int{189, 80, 40} {
+		c.Update(tea.WindowSizeMsg{Width: width, Height: 16})
+		screen := ansi.Strip(c.View())
+
+		rows := strings.Split(screen, "\n")[2:5]
+		if strings.Contains(screen, "◆") || !strings.Contains(rows[0], "● hi") || !strings.Contains(rows[1], "❯ ф /status") || !strings.Contains(rows[2], "★ test") {
+			t.Fatal(screen)
+		}
+
+		col := -1
+
+		for _, row := range rows {
+			before, _, ok := strings.Cut(row, "#")
+			if !ok || col >= 0 && ansi.StringWidth(before) != col || strings.Contains(row, "09 Mar 15:04") != (width >= 80) {
+				t.Fatal(screen)
+			}
+
+			col = ansi.StringWidth(before)
+		}
+
+		if strings.Contains(rows[1], "модель界") != (width >= 80) {
+			t.Fatal(screen)
+		}
 	}
 }
