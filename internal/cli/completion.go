@@ -37,11 +37,13 @@ const completionFlag = "--generate-shell-completion"
 
 func configureCompletion(c *command.Command) {
 	c.Hidden = false
+	c.ShellComplete = completeNames
 	c.Usage = "Generate shell completion"
 	c.Description = ""
 
 	c.Commands = slices.DeleteFunc(c.Commands, func(child *command.Command) bool { return child.Name == "pwsh" })
 	for _, child := range c.Commands {
+		child.ShellComplete = completeNames
 		generate := child.Action
 		child.Action = func(ctx context.Context, cmd *command.Command) error {
 			root := cmd.Root()
@@ -65,9 +67,20 @@ func configureCompletion(c *command.Command) {
 // Adapt the upstream templates, not the command tree. Never eval a command
 // line on Tab. Toki emits plain candidates: ':' belongs to a qualified name.
 func writeCompletion(out io.Writer, shell, script string) error {
+	// Fail closed if a dependency update changes any expected template fragment.
+	valid := true
+	replace := func(old, new string) {
+		if strings.Count(script, old) != 1 {
+			valid = false
+			return
+		}
+
+		script = strings.Replace(script, old, new, 1)
+	}
+
 	switch shell {
 	case "bash":
-		script = strings.Replace(script, `__tk_init_completion -n "=:" || return`, `local prefix="" last="${words[cword-1]}"
+		replace(`__tk_init_completion -n "=:" || return`, `local prefix="" last="${words[cword-1]}"
     if [[ $last == : && $cword -ge 3 ]]; then
       prefix="${words[cword-2]}:"
       ((cword-=2))
@@ -79,27 +92,27 @@ func writeCompletion(out io.Writer, shell, script string) error {
       while IFS= read -r file; do COMPREPLY+=("$file"); done < <(compgen -f -- "$cur")
       compopt -o filenames 2>/dev/null || :
       return 0
-    fi`, 1)
-		script = strings.Replace(script, `request_comp="$(__tk_build_completion_request)"`+"\n"+`    opts=$(eval "${request_comp}" 2>/dev/null)`, `opts=$(command tk "${words[@]:1:cword-1}" --generate-shell-completion 2>/dev/null)`, 1)
-		script = strings.Replace(script, `if [[ "${line}" == *:* ]]; then
+    fi`)
+		replace(`request_comp="$(__tk_build_completion_request)"`+"\n"+`    opts=$(eval "${request_comp}" 2>/dev/null)`, `opts=$(command tk "${words[@]:1:cword-1}" --generate-shell-completion 2>/dev/null)`)
+		replace(`if [[ "${line}" == *:* ]]; then
         token="${line%%:*}"
         description="${line#*:}"
       fi`, `if [[ -n "$prefix" ]]; then
         [[ $line == "$prefix"* ]] || continue
         token=${line#"$prefix"}
-      fi`, 1)
+      fi`)
 	case "zsh":
-		script = strings.Replace(script, `local current`, `local current
- local -a words=("${words[@]:0:$CURRENT}")`, 1)
-		script = strings.Replace(script, `"-"*`, `--*=*`, 1)
-		script = strings.Replace(script, `_describe 'values' opts`, `compadd -a opts`, 1)
+		replace(`local current`, `local current
+ local -a words=("${words[@]:0:$CURRENT}")`)
+		replace(`"-"*`, `--*=*`)
+		replace(`_describe 'values' opts`, `compadd -a opts`)
 	case "fish":
-		script = strings.Replace(script, `"-*"`, `"--*=*"`, 1)
-		script = strings.Replace(script, `string split -m 1 ":"`, `string split -m 1 \t`, 1)
-		script = strings.Replace(script, "complete -c tk -f -a", "complete -c tk -a", 1)
+		replace(`"-*"`, `"--*=*"`)
+		replace(`string split -m 1 ":"`, `string split -m 1 \t`)
+		replace("complete -c tk -f -a", "complete -c tk -a")
 	}
 
-	if strings.Contains(script, "eval ") || strings.Contains(script, `token="${line%%:*}"`) || !strings.Contains(script, completionFlag) {
+	if !valid || strings.Contains(script, "eval ") || strings.Contains(script, `token="${line%%:*}"`) || !strings.Contains(script, completionFlag) {
 		return errors.New("unsupported completion template")
 	}
 
@@ -110,28 +123,28 @@ func writeCompletion(out io.Writer, shell, script string) error {
 
 var safeWord = regexp.MustCompile(`^[-a-zA-Z0-9_./:+@]+$`)
 
-func (paths appPaths) complete(ctx context.Context, root *command.Command, args []string) error {
-	if len(args) == 0 {
-		return nil
-	}
-
-	prefix, words := args[len(args)-1], args[:len(args)-1]
-
-	var attach string
-
-	if name, part, ok := strings.Cut(prefix, "="); ok && strings.HasPrefix(name, "--") {
-		words = append(slices.Clone(words), name)
-		attach, prefix = name+"=", part
-	}
-
+func (paths appPaths) complete(ctx context.Context, root *command.Command, words []string, prefix string) error {
 	if slices.Contains(words, "--") {
 		return nil
 	}
 
-	var value string
-	if len(words) > 0 && slices.Contains([]string{"--skill", "--session", "--model", "--config"}, words[len(words)-1]) {
-		value = words[len(words)-1]
-		words = words[:len(words)-1]
+	var attach, value string
+
+	if name, part, ok := strings.Cut(prefix, "="); ok && strings.HasPrefix(name, "--") {
+		if !safeWord.MatchString(name) {
+			return nil
+		}
+
+		value, attach, prefix = name, name+"=", part
+	} else if n := len(words); n > 0 {
+		name, ok := strings.CutPrefix(words[n-1], "--")
+		if flag, found := rootFlag(root, name).(command.DocGenerationFlag); ok && found && flag.TakesValue() {
+			value, words = words[n-1], words[:n-1]
+		}
+	}
+
+	if value == "--config" {
+		return nil
 	}
 
 	service := serviceMode(words, root)
@@ -139,68 +152,79 @@ func (paths appPaths) complete(ctx context.Context, root *command.Command, args 
 		root.Commands = nil
 	}
 
-	finish := func(_ context.Context, c *command.Command) {
-		if c.Bool("version") {
-			return
-		}
-
-		matches := paths.candidates(c, value)
-		slices.Sort(matches)
-
-		for _, word := range slices.Compact(matches) {
-			if strings.HasPrefix(word, prefix) && safeWord.MatchString(word) {
-				fmt.Fprintln(root.Writer, attach+word)
-			}
-		}
-	}
+	// urfave's default reads os.Args and emits name:description. Use its
+	// parsed command tree, but keep qualified names such as demo:fix intact.
 	root.EnableShellCompletion = true
 
 	root.ConfigureShellCompletionCommand = func(c *command.Command) {
 		configureCompletion(c)
 		c.Hidden = !service
-		c.ShellComplete = finish
 	}
-	if err := root.Walk(func(c *command.Command) error { c.ShellComplete = finish; return nil }); err != nil {
+	if value != "" {
+		root.ShellComplete = func(_ context.Context, c *command.Command) {
+			if c.Bool("version") || c.Args().Present() {
+				return
+			}
+
+			switch value {
+			case "--session":
+				emit(c, paths.sessionIDs())
+			case "--skill":
+				emit(c, paths.availableSkills())
+			case "--model":
+				cfg := paths.completionConfig(c.String("config"))
+				cfg.LoadCatalogs()
+				cfg.IncludePresets()
+				emit(c, slices.Collect(maps.Keys(cfg.Models)))
+			}
+		}
+	}
+	// Only --flag=value and the legacy --words protocol carry a partial word.
+	argv := append(append([]string{"tk"}, words...), completionFlag)
+	if prefix == "" && attach == "" {
+		return root.Run(ctx, argv)
+	}
+
+	out := root.Writer
+
+	var matches strings.Builder
+
+	root.Writer = &matches
+	if err := root.Run(ctx, argv); err != nil {
 		return err
 	}
 
-	return root.Run(ctx, append(append([]string{"tk"}, words...), completionFlag))
+	for word := range strings.Lines(matches.String()) {
+		word = strings.TrimSuffix(word, "\n")
+		if strings.HasPrefix(word, prefix) && safeWord.MatchString(word) {
+			fmt.Fprintln(out, attach+word)
+		}
+	}
+
+	return nil
 }
 
-func (paths appPaths) candidates(c *command.Command, value string) []string {
-	skillsRoot := filepath.Join(paths.Config, "skills")
-	available := func() []string {
-		names, _ := skills.Discover(skillsRoot, paths.Home, paths.Project).Available()
-		return names
-	}
+func emit(c *command.Command, names []string) {
+	slices.Sort(names)
 
-	opts := readOptions(c)
-	if value != "" {
-		if c != c.Root() || c.Args().Present() {
-			return nil
-		}
-
-		switch value {
-		case "--config":
-			return nil
-		case "--skill":
-			return available()
-		case "--session":
-			return paths.sessionIDs()
-		case "--model":
-			cfg := paths.completionConfig(opts.config)
-			cfg.LoadCatalogs()
-
-			cfg.IncludePresets()
-
-			return slices.Collect(maps.Keys(cfg.Models))
+	for _, name := range slices.Compact(names) {
+		if safeWord.MatchString(name) {
+			fmt.Fprintln(c.Root().Writer, name)
 		}
 	}
+}
 
-	var names []string
+func completeNames(_ context.Context, c *command.Command) {
+	if c == c.Root() && c.Bool("version") {
+		return
+	}
 
+	suggest(c, nil)
+}
+
+func suggest(c *command.Command, names []string) {
 	if !c.Args().Present() {
-		for _, f := range c.VisibleFlags() {
+		for _, f := range append(c.VisibleFlags(), c.VisiblePersistentFlags()...) {
 			for _, name := range f.Names() {
 				prefix := "--"
 				if len(name) == 1 {
@@ -216,50 +240,68 @@ func (paths appPaths) candidates(c *command.Command, value string) []string {
 		}
 	}
 
-	lineage := c.Lineage()
-	if len(lineage) > 1 {
-		parent := lineage[1]
-		switch parent.Name {
-		case "mcp":
-			if !c.Args().Present() && c.Name != "list" {
-				servers, _ := mcp.Load(paths.Config)
-				names = append(names, slices.Collect(maps.Keys(servers))...)
-			}
-		case "sessions":
-			if !c.Args().Present() && slices.Contains([]string{"export", "remove"}, c.Name) {
-				names = append(names, paths.sessionIDs()...)
-			}
-		case "plugins":
-			if c.Name == "list" || c.Name == "update" || c.Name == "remove" && !c.Args().Present() {
-				plugins, _ := skills.Plugins(filepath.Join(paths.Config, "plugins"))
-				names = append(names, plugins...)
-			}
-		case "skills":
-			if c.Name == "info" && !c.Args().Present() {
-				names = append(names, available()...)
-			}
+	emit(c, names)
+}
 
-			if c.Name == "remove" || c.Name == "update" {
-				installed, _ := skills.List(skillsRoot)
-				names = append(names, installed...)
-			}
+func (paths appPaths) completeProviders(_ context.Context, c *command.Command) {
+	cfg := paths.completionConfig(c.String("config"))
+	if c.Args().Present() {
+		if c.Name == "models" && c.NArg() == 1 && cfg.Providers[c.Args().First()].Discovery {
+			emit(c, []string{"--refresh"})
+		}
+
+		return
+	}
+
+	var names []string
+
+	for name, p := range cfg.Providers {
+		if c.Name == "models" || p.Auth != "none" {
+			names = append(names, name)
 		}
 	}
 
-	if !c.Args().Present() && slices.Contains([]string{"models", "login", "logout"}, c.Name) {
-		cfg := paths.completionConfig(opts.config)
-		for name, p := range cfg.Providers {
-			if c.Name == "models" || p.Auth != "none" {
-				names = append(names, name)
-			}
-		}
+	suggest(c, names)
+}
+
+func (paths appPaths) completeSessions(_ context.Context, c *command.Command) {
+	if !c.Args().Present() {
+		suggest(c, paths.sessionIDs())
+	}
+}
+
+func (paths appPaths) completeServers(_ context.Context, c *command.Command) {
+	if !c.Args().Present() {
+		servers, _ := mcp.Load(paths.Config)
+		suggest(c, slices.Collect(maps.Keys(servers)))
+	}
+}
+
+func (paths appPaths) completePlugins(_ context.Context, c *command.Command) {
+	if c.Name == "remove" && c.Args().Present() {
+		return
 	}
 
-	if c.Name == "models" && c.Args().Len() == 1 && paths.completionConfig(opts.config).Providers[c.Args().First()].Discovery {
-		names = append(names, "--refresh")
-	}
+	names, _ := skills.Plugins(filepath.Join(paths.Config, "plugins"))
+	suggest(c, names)
+}
 
+func (paths appPaths) availableSkills() []string {
+	names, _ := skills.Discover(filepath.Join(paths.Config, "skills"), paths.Home, paths.Project).Available()
 	return names
+}
+
+func (paths appPaths) completeSkills(_ context.Context, c *command.Command) {
+	if c.Name == "info" {
+		if !c.Args().Present() {
+			suggest(c, paths.availableSkills())
+		}
+
+		return
+	}
+
+	names, _ := skills.List(filepath.Join(paths.Config, "skills"))
+	suggest(c, names)
 }
 
 func (paths appPaths) completionConfig(file string) config.File {

@@ -106,16 +106,7 @@ func (paths appPaths) configCommand(ctx context.Context, action, path string, in
 	}
 }
 
-func (paths appPaths) doctor(args []string, version string, out io.Writer) error {
-	if len(args) != 0 {
-		if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
-			fmt.Fprintln(out, "usage: tk doctor (local checks only)")
-			return nil
-		}
-
-		return errors.New("usage: tk doctor")
-	}
-
+func (paths appPaths) doctor(version string, out io.Writer) error {
 	fmt.Fprintf(out, "Toki %s · %s/%s\n", version, runtime.GOOS, runtime.GOARCH)
 
 	for _, tool := range []string{"bash", "git", "ssh-add", "codex"} {
@@ -180,16 +171,7 @@ func writeAuth(out io.Writer, cfg config.File) {
 	}
 }
 
-func (paths appPaths) whoami(args []string, out io.Writer) error {
-	if len(args) != 0 {
-		if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
-			fmt.Fprintln(out, "usage: tk whoami")
-			return nil
-		}
-
-		return errors.New("usage: tk whoami")
-	}
-
+func (paths appPaths) whoami(out io.Writer) error {
 	cfg, err := paths.Inspect(paths.ConfigPath(""))
 	if err != nil {
 		return errors.New("configuration missing or invalid · tk config validate")

@@ -33,27 +33,27 @@ import (
 	"github.com/danilrwx/toki/internal/update"
 )
 
-type options struct {
-	print, resume, noColor, sessionSet bool
-	config, sessionID, alias           string
-	names                              []string
-}
-
 func rootFlags() []command.Flag {
 	return []command.Flag{
-		&command.BoolFlag{Name: "resume", Aliases: []string{"r", "continue", "c"}, Usage: "Continue the last session in this directory"},
-		&command.BoolFlag{Name: "print", Aliases: []string{"p"}, Usage: "Read optional stdin and print the answer"},
-		&command.BoolFlag{Name: "version", Aliases: []string{"v"}, Usage: "Print the version"},
+		&command.BoolFlag{Name: "resume", Local: true, Aliases: []string{"r", "continue", "c"}, Usage: "Continue the last session in this directory"},
+		&command.BoolFlag{Name: "print", Local: true, Aliases: []string{"p"}, Usage: "Read optional stdin and print the answer"},
+		&command.BoolFlag{Name: "version", Local: true, Aliases: []string{"v"}, Usage: "Print the version"},
 		&command.BoolFlag{Name: "no-color", Usage: "Disable terminal styling"},
 		&command.StringFlag{Name: "config", Usage: "Read configuration from FILE"},
-		&command.StringFlag{Name: "model", Usage: "Select a model or alias"},
-		&command.StringFlag{Name: "session", Usage: "Continue a specific chat in this directory"},
-		&command.StringSliceFlag{Name: "skill", Usage: "Load a skill (repeatable)"},
+		&command.StringFlag{Name: "model", Local: true, Usage: "Select a model or alias"},
+		&command.StringFlag{Name: "session", Local: true, Usage: "Continue a specific chat in this directory"},
+		&command.StringSliceFlag{Name: "skill", Local: true, Usage: "Load a skill (repeatable)"},
 	}
 }
 
-func readOptions(c *command.Command) options {
-	return options{print: c.Bool("print"), resume: c.Bool("resume"), noColor: c.Bool("no-color"), sessionSet: c.IsSet("session"), config: c.String("config"), sessionID: c.String("session"), alias: c.String("model"), names: c.StringSlice("skill")}
+func rootFlag(root *command.Command, name string) command.Flag {
+	for _, f := range root.Flags {
+		if slices.Contains(f.Names(), name) {
+			return f
+		}
+	}
+
+	return nil
 }
 
 // Select a command tree, not argument values. urfave parses both trees.
@@ -70,13 +70,14 @@ func serviceMode(args []string, root *command.Command) bool {
 		}
 
 		name, _, hasValue := strings.Cut(strings.TrimLeft(word, "-"), "=")
-		switch name {
-		case "print", "p", "resume", "r", "continue", "c", "model", "session", "skill", "version", "v":
+
+		flag := rootFlag(root, name)
+		if local, ok := flag.(command.LocalFlag); ok && local.IsLocal() {
 			return false
-		case "config":
-			if !hasValue {
-				i++
-			}
+		}
+
+		if doc, ok := flag.(command.DocGenerationFlag); ok && doc.TakesValue() && !hasValue {
+			i++
 		}
 	}
 
@@ -85,18 +86,22 @@ func serviceMode(args []string, root *command.Command) bool {
 
 func (paths appPaths) run(ctx context.Context, args []string, version string, in *os.File, out, log io.Writer) error {
 	root := paths.commandTree(version, in, out, log)
-	// The native scripts omit a partial positional word; the shell filters it.
+	// Native shells filter the last word unless completing --flag=value.
 	if len(args) > 0 && args[len(args)-1] == completionFlag {
 		words := args[:len(args)-1]
-		if len(words) == 0 || !strings.HasPrefix(words[len(words)-1], "--") || !strings.Contains(words[len(words)-1], "=") {
-			words = append(slices.Clone(words), "")
+		if n := len(words); n > 0 && strings.HasPrefix(words[n-1], "--") && strings.Contains(words[n-1], "=") {
+			return paths.complete(ctx, root, words[:n-1], words[n-1])
 		}
 
-		return paths.complete(ctx, root, words)
+		return paths.complete(ctx, root, words, "")
 	}
-	// Previously installed shell scripts still use this entry point.
+	// Previously installed shell scripts also pass the partial word.
 	if len(args) >= 2 && args[0] == "completion" && args[1] == "--words" {
-		return paths.complete(ctx, root, args[2:])
+		if len(args) == 2 {
+			return nil
+		}
+
+		return paths.complete(ctx, root, args[2:len(args)-1], args[len(args)-1])
 	}
 
 	if serviceMode(args, root) {
@@ -111,14 +116,19 @@ func (paths appPaths) run(ctx context.Context, args []string, version string, in
 func (paths appPaths) commandTree(version string, in *os.File, out, log io.Writer) *command.Command {
 	stop := 1
 	root := &command.Command{
-		Name: "tk", Usage: "Terminal coding agent", ArgsUsage: "[prompt]", Version: version, HideVersion: true, Flags: rootFlags(), Writer: out, ErrWriter: log, HideHelpCommand: true, DisableSliceFlagSeparator: true, StopOnNthArg: &stop, OnUsageError: usageError,
+		Name: "tk", Usage: "Terminal coding agent", ShellComplete: completeNames,
+		Description: "Chat: / commands · Tab complete · Ctrl+P models · Esc cancel\nBash and MCP run without confirmation or sandbox",
+		ArgsUsage:   "[prompt]", Version: version, HideVersion: true,
+		Flags: rootFlags(), Writer: out, ErrWriter: log,
+		HideHelpCommand: true, DisableSliceFlagSeparator: true,
+		StopOnNthArg: &stop, OnUsageError: usageError,
 		Action: func(ctx context.Context, c *command.Command) error {
 			if c.Bool("version") {
 				fmt.Fprintln(out, "tk", version)
 				return nil
 			}
 
-			return paths.conversation(ctx, readOptions(c), c.Args().Slice(), version, in, out, log)
+			return paths.conversation(ctx, c, in)
 		},
 	}
 	root.Commands = paths.services(version, in, out, log)
@@ -130,64 +140,72 @@ func (paths appPaths) commandTree(version string, in *os.File, out, log io.Write
 func usageError(_ context.Context, _ *command.Command, err error, _ bool) error { return err }
 
 func leaf(name, usage, args string, min, max int, action command.ActionFunc) *command.Command {
-	return &command.Command{Name: name, Usage: usage, ArgsUsage: args, HideHelpCommand: true, OnUsageError: usageError, Action: func(ctx context.Context, c *command.Command) error {
-		if o := readOptions(c); o.print || o.resume || o.sessionSet || o.alias != "" || len(o.names) > 0 {
-			return errors.New("chat flags must precede the prompt, not a subcommand")
-		}
+	return &command.Command{
+		Name: name, Usage: usage, ArgsUsage: args, Action: action,
+		HideHelpCommand: true, ShellComplete: completeNames, OnUsageError: usageError,
+		ArgValidator: func(_ context.Context, c *command.Command) error {
+			n := c.NArg()
+			if n < min || max >= 0 && n > max {
+				return errors.New(strings.TrimSpace("usage: " + c.FullName() + " " + c.ArgsUsage))
+			}
 
-		n := c.Args().Len()
-		if n < min || max >= 0 && n > max {
-			return fmt.Errorf("usage: %s %s", c.FullName(), args)
-		}
-
-		return action(ctx, c)
-	}}
+			return nil
+		},
+	}
 }
 
 func group(name, usage string, children ...*command.Command) *command.Command {
-	return &command.Command{Name: name, Usage: usage, Commands: children, HideHelpCommand: true, OnUsageError: usageError, Action: func(ctx context.Context, c *command.Command) error {
-		if c.Args().Present() {
-			return fmt.Errorf("unknown %s command", name)
-		}
+	return &command.Command{
+		Name: name, Usage: usage, Commands: children,
+		HideHelpCommand: true, ShellComplete: completeNames, OnUsageError: usageError,
+		Action: func(_ context.Context, c *command.Command) error {
+			if c.Args().Present() {
+				return fmt.Errorf("unknown %s command", name)
+			}
 
-		return command.ShowSubcommandHelp(c)
-	}}
+			return command.ShowSubcommandHelp(c)
+		},
+	}
 }
 
 func (paths appPaths) services(version string, in *os.File, out, log io.Writer) []*command.Command {
-	load := func(c *command.Command, bootstrap bool) (config.File, error) {
+	account := func(ctx context.Context, c *command.Command) error {
 		explicit := c.String("config")
 
 		path := paths.ConfigPath(explicit)
-		if bootstrap && explicit == "" {
+		if explicit == "" {
 			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 				if err := config.Create(path); err != nil {
-					return config.File{}, err
+					return err
 				}
 			}
 		}
 
-		return paths.Read(path)
-	}
-	account := func(ctx context.Context, c *command.Command) error {
-		cfg, err := load(c, true)
+		cfg, err := paths.Read(path)
 		if err != nil {
 			return err
 		}
 
-		args := append([]string{c.Name}, c.Args().Slice()...)
-		if c.Name == "login" || c.Name == "logout" {
-			return login(ctx, cfg, args, in, log)
+		switch c.Name {
+		case "login", "logout":
+			return login(ctx, cfg, c.Name, c.Args().First(), in, log)
+		case "providers":
+			return providers(cfg, out, log)
+		case "models":
+			return models(ctx, cfg, c.Args().First(), c.Bool("refresh"), out, log)
 		}
 
-		if c.Bool("refresh") {
-			args = append(args, "--refresh")
-		}
-
-		return catalog(ctx, cfg, args, out, log)
+		return fmt.Errorf("unknown account command %q", c.Name)
 	}
-	models := leaf("models", "List model choices", "[PROVIDER]", 0, 1, account)
-	models.Flags = []command.Flag{&command.BoolFlag{Name: "refresh", Usage: "Refresh the selected provider catalog"}}
+	signIn := leaf("login", "Sign in to a provider", "[PROVIDER]", 0, 1, account)
+	signOut := leaf("logout", "Remove local provider credentials", "[PROVIDER]", 0, 1, account)
+
+	listModels := leaf("models", "List model choices", "[PROVIDER]", 0, 1, account)
+	for _, cmd := range []*command.Command{signIn, signOut, listModels} {
+		cmd.ShellComplete = paths.completeProviders
+	}
+
+	listModels.Flags = []command.Flag{&command.BoolFlag{Name: "refresh", Usage: "Refresh the selected provider catalog"}}
 
 	configs := group("config", "Inspect or edit configuration")
 	for _, name := range []string{"show", "validate", "edit"} {
@@ -211,6 +229,10 @@ func (paths appPaths) services(version string, in *os.File, out, log io.Writer) 
 		child := leaf(name, name+" saved sessions", arg, n, n, func(_ context.Context, c *command.Command) error {
 			return paths.sessions(c.Name, c.Args().First(), c.Bool("json"), c.Bool("apply"), c.Duration("older-than"), out)
 		})
+		if n == 1 {
+			child.ShellComplete = paths.completeSessions
+		}
+
 		if name == "prune" {
 			child.Flags = []command.Flag{&command.DurationFlag{Name: "older-than", Value: 30 * 24 * time.Hour, Usage: "Select chats older than this duration"}, &command.BoolFlag{Name: "apply", Usage: "Delete chats instead of previewing"}}
 		}
@@ -229,11 +251,10 @@ func (paths appPaths) services(version string, in *os.File, out, log io.Writer) 
 	usageCmd.Flags = []command.Flag{&command.BoolFlag{Name: "json", Usage: "Print JSON"}, &command.StringFlag{Name: "period", Usage: "today, week (7 days), month (30 days) or all"}, &command.BoolFlag{Name: "all-projects", Usage: "Combine all local projects"}}
 
 	return []*command.Command{
-		leaf("login", "Sign in to a provider", "[PROVIDER]", 0, 1, account),
-		leaf("logout", "Remove local provider credentials", "[PROVIDER]", 0, 1, account),
-		leaf("providers", "List provider connections", "", 0, 0, account), models,
-		leaf("doctor", "Check the local setup without network calls", "", 0, 0, func(_ context.Context, _ *command.Command) error { return paths.doctor(nil, version, out) }),
-		leaf("whoami", "Show local authorization status", "", 0, 0, func(_ context.Context, _ *command.Command) error { return paths.whoami(nil, out) }),
+		signIn, signOut,
+		leaf("providers", "List provider connections", "", 0, 0, account), listModels,
+		leaf("doctor", "Check the local setup without network calls", "", 0, 0, func(_ context.Context, _ *command.Command) error { return paths.doctor(version, out) }),
+		leaf("whoami", "Show local authorization status", "", 0, 0, func(_ context.Context, _ *command.Command) error { return paths.whoami(out) }),
 		leaf("update", "Check for a newer binary", "", 0, 0, func(ctx context.Context, _ *command.Command) error {
 			tag, err := update.Run(ctx, version, false)
 			if err != nil {
@@ -254,12 +275,14 @@ func (paths appPaths) services(version string, in *os.File, out, log io.Writer) 
 
 func (paths appPaths) extensionCommands(out io.Writer) *command.Command {
 	action := func(ctx context.Context, c *command.Command) error {
-		return mcpCommand(ctx, paths.Config, append([]string{c.Name}, c.Args().Slice()...), out)
+		return mcpCommand(ctx, paths.Config, c.Name, c.Args().First(), out)
 	}
 
 	m := group("mcp", "Manage MCP server connections", leaf("list", "List MCP servers", "", 0, 0, action))
 	for _, name := range []string{"tools", "login", "logout"} {
-		m.Commands = append(m.Commands, leaf(name, name+" MCP server", "SERVER", 1, 1, action))
+		child := leaf(name, name+" MCP server", "SERVER", 1, 1, action)
+		child.ShellComplete = paths.completeServers
+		m.Commands = append(m.Commands, child)
 	}
 
 	m.Action = func(ctx context.Context, c *command.Command) error {
@@ -267,7 +290,7 @@ func (paths appPaths) extensionCommands(out io.Writer) *command.Command {
 			return errors.New("unknown MCP command")
 		}
 
-		return mcpCommand(ctx, paths.Config, nil, out)
+		return mcpCommand(ctx, paths.Config, "list", "", out)
 	}
 
 	return m
@@ -275,17 +298,33 @@ func (paths appPaths) extensionCommands(out io.Writer) *command.Command {
 
 func (paths appPaths) pluginCommands(out io.Writer) *command.Command {
 	action := func(ctx context.Context, c *command.Command) error {
-		return plugins(ctx, paths.Config, append([]string{c.Name}, c.Args().Slice()...), out)
+		return plugins(ctx, paths.Config, c.Name, c.Args(), out)
 	}
 
-	return group("plugins", "Manage Git plugins", leaf("install", "Install a plugin", "REPO [NAME]", 1, 2, action), leaf("list", "List plugins", "[NAME ...]", 0, -1, action), leaf("update", "Update plugins", "[NAME ...]", 0, -1, action), leaf("remove", "Remove a plugin", "NAME", 1, 1, action))
+	list := leaf("list", "List plugins", "[NAME ...]", 0, -1, action)
+	update := leaf("update", "Update plugins", "[NAME ...]", 0, -1, action)
+
+	remove := leaf("remove", "Remove a plugin", "NAME", 1, 1, action)
+	for _, cmd := range []*command.Command{list, update, remove} {
+		cmd.ShellComplete = paths.completePlugins
+	}
+
+	return group("plugins", "Manage Git plugins", leaf("install", "Install a plugin", "REPO [NAME]", 1, 2, action), list, update, remove)
 }
 
 func (paths appPaths) skillCommands(out io.Writer) *command.Command {
 	action := func(ctx context.Context, c *command.Command) error {
 		workspace := skills.Discover(filepath.Join(paths.Config, "skills"), paths.Home, paths.Project)
-		return manage(ctx, workspace, append([]string{c.Name}, c.Args().Slice()...), out)
+		return manage(ctx, workspace, c.Name, c.Args(), out)
 	}
 
-	return group("skills", "Manage available skills", leaf("install", "Install skills", "REPO [NAME ...]", 1, -1, action), leaf("list", "List skills", "", 0, 0, action), leaf("info", "Inspect a skill", "NAME", 1, 1, action), leaf("update", "Update skills", "[NAME ...]", 0, -1, action), leaf("remove", "Remove skills", "NAME ...", 1, -1, action))
+	info := leaf("info", "Inspect a skill", "NAME", 1, 1, action)
+	update := leaf("update", "Update skills", "[NAME ...]", 0, -1, action)
+
+	remove := leaf("remove", "Remove skills", "NAME ...", 1, -1, action)
+	for _, cmd := range []*command.Command{info, update, remove} {
+		cmd.ShellComplete = paths.completeSkills
+	}
+
+	return group("skills", "Manage available skills", leaf("install", "Install skills", "REPO [NAME ...]", 1, -1, action), leaf("list", "List skills", "", 0, 0, action), info, update, remove)
 }
