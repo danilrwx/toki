@@ -615,3 +615,50 @@ func TestFirstFailureCanResume(t *testing.T) {
 		t.Fatal("lost error or replayed rejected prompt")
 	}
 }
+
+func TestReplyStatsSurviveResumeAndStayLocal(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	a := persistedAgent(t, home)
+
+	a.model.Prices = &Prices{Input: 2, Output: 10, Cached: new(0.1), Reference: true}
+	if _, err := a.Turn(t.Context(), "priced"); err != nil {
+		t.Fatal(err)
+	}
+
+	before, ok := a.session.LastReplyStats()
+	if !ok || !before.Turn.CostKnown || !before.Turn.ReferenceCost {
+		t.Fatal(before)
+	}
+
+	a.session.Close()
+
+	resumed, err := OpenSessionAt(home, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resumed.Close()
+
+	if got, ok := resumed.LastReplyStats(); !ok || got != before {
+		t.Fatal("reply statistics changed", got)
+	}
+
+	found := 0
+
+	for entry := range resumed.Transcript {
+		if entry.Kind == AnswerEntry && entry.Reply != nil {
+			found++
+		}
+	}
+
+	if found != 2 {
+		t.Fatal("reply statistics lost")
+	}
+
+	for _, body := range []map[string]any{a.model.chatBody(resumed.projection()), a.model.responsesBody(resumed.projection())} {
+		raw, err := json.Marshal(body)
+		if err != nil || bytes.Contains(raw, []byte("local_reply_stats")) {
+			t.Fatal("stats crossed wire", err)
+		}
+	}
+}

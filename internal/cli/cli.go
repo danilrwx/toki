@@ -201,7 +201,7 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 			}
 		}
 
-		return runChat(ctx, in, file, session, cfg, "", input, workspace, names, onExit)
+		return runChat(ctx, in, file, session, cfg, agent.Model{}, "", input, workspace, names, onExit)
 	}
 
 	model, alias, err := cfg.selectModel(alias)
@@ -210,7 +210,7 @@ func (paths appPaths) conversation(ctx context.Context, opts options, args []str
 	}
 
 	if interactive {
-		return runChat(ctx, in, file, session, cfg, alias, input, workspace, names, onExit)
+		return runChat(ctx, in, file, session, cfg, model, alias, input, workspace, names, onExit)
 	}
 
 	instructions, err := workspace.Startup(names)
@@ -465,7 +465,7 @@ func (cfg configFile) selectModel(alias string) (agent.Model, string, error) {
 		return agent.Model{}, "", fmt.Errorf("unknown model: %q", alias)
 	}
 
-	return model, alias, nil
+	return cfg.priceModel(model), alias, nil
 }
 
 func printResume(w io.Writer, s *agent.Session, config string) {

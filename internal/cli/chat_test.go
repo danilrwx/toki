@@ -137,7 +137,7 @@ func TestMinimalPrompt(t *testing.T) {
 	c := testChat(t)
 
 	rows := strings.Split(ansi.Strip(c.View()), "\n")
-	if got := strings.TrimSpace(rows[0]); got != "┃" || strings.TrimSpace(rows[1]) != "model-primary · default · ctx —" {
+	if got := strings.TrimSpace(rows[0]); got != "┃" || strings.TrimSpace(rows[1]) != "model-primary · default · —" {
 		t.Fatalf("idle screen: %q", got)
 	}
 }
@@ -487,7 +487,7 @@ func TestContextUnits(t *testing.T) {
 	c := testChat(t)
 
 	c.agent.Session().PromptTokens = 138
-	if !strings.Contains(c.status(), "ctx 138 tok") {
+	if !strings.Contains(c.status(), "138 tok") {
 		t.Fatal(c.status())
 	}
 
@@ -496,7 +496,7 @@ func TestContextUnits(t *testing.T) {
 	c.cfg.Models["main"] = m
 
 	c.agent.Session().PromptTokens = 138000
-	if !strings.Contains(c.status(), "ctx 50.7%/272K") {
+	if !strings.Contains(c.status(), "50.7%/272K") {
 		t.Fatal(c.status())
 	}
 
@@ -511,7 +511,7 @@ func TestContextReport(t *testing.T) {
 	c.agent.Session().PromptTokens = 421024
 
 	c.agent.Session().Cache = agent.CacheSample{Input: 421024, Read: 418088}
-	if status := c.status(); !strings.Contains(status, "ctx 421K tok") || strings.Contains(status, "%") {
+	if status := c.status(); !strings.Contains(status, "421K tok") || strings.Contains(status, "%") {
 		t.Fatal(status)
 	}
 
@@ -536,7 +536,7 @@ func TestSubscriptionContextPercent(t *testing.T) {
 	c.agent.Session().PromptTokens = 453970
 
 	c.agent.Session().Cache = agent.CacheSample{Input: 453970, Read: 450000, Output: 362}
-	if got := c.status(); !strings.Contains(got, "ctx ~52.1%/872K") {
+	if got := c.status(); !strings.Contains(got, "~52.1%/872K") {
 		t.Fatal(got)
 	}
 
@@ -547,7 +547,7 @@ func TestSubscriptionContextPercent(t *testing.T) {
 	m.ContextWindow = 1000000
 
 	c.cfg.Models["main"] = m
-	if got := c.status(); !strings.Contains(got, "ctx 45.4%/1M") {
+	if got := c.status(); !strings.Contains(got, "45.4%/1M") {
 		t.Fatal(got)
 	}
 }
@@ -651,25 +651,27 @@ func TestWorkingUsagePerRequest(t *testing.T) {
 
 	c.live = agent.Stats{
 		Request: agent.Usage{Requests: 1, Input: 451000, Cached: 450188, Output: 320, Complete: true, CacheKnown: true},
-		Turn:    agent.Usage{Requests: 58, Input: 26100000, Cached: 26035100, Output: 18800, Complete: true, CacheKnown: true},
+		Turn:    agent.Usage{Requests: 1, Input: 451000, Cached: 450188, Output: 320, Complete: true, CacheKnown: true},
 	}
 
+	c.agent.Session().Total = agent.Usage{Requests: 58, Input: 26100000, Cached: 25900000, Output: 18800, Complete: true, CacheKnown: true}
+
 	screen := ansi.Strip(c.View())
-	if !strings.Contains(screen, "(↑812/451K ↓320)") || !strings.Contains(screen, "Σ ↑64.9K/26.1M ↓18.8K") || strings.Contains(screen, "reasoning") {
+	if !strings.Contains(screen, "(↑812/451K ↓320)") || !strings.Contains(screen, "Σ ↑200K/25.9M ↓18.8K") || strings.Contains(screen, "reasoning") {
 		t.Fatal(screen)
 	}
 
-	if !strings.Contains(screen, "ctx — · Σ ↑") || strings.Index(screen, "Σ ↑") < strings.LastIndex(screen, "┃") || strings.Count(screen, "26.1M") != 1 {
+	if !strings.Contains(screen, "— · Σ ↑") || strings.Index(screen, "Σ ↑") < strings.LastIndex(screen, "┃") || strings.Count(screen, "25.9M") != 1 {
 		t.Fatal(screen)
 	}
 }
 
-func TestUsageFooterFirstRequestAndLegacy(t *testing.T) {
+func TestUsageFooterCountsAllTurns(t *testing.T) {
 	c := testChat(t)
 	c.add("Resumed")
 
 	c.agent.Session().Total = agent.Usage{Requests: 8, Input: 10000, Cached: 7000, Output: 120, Complete: true, CacheKnown: true}
-	if !strings.Contains(ansi.Strip(c.View()), "Σ session ↑3K/10K ↓120") {
+	if !strings.Contains(ansi.Strip(c.View()), "Σ ↑3K/7K ↓120") {
 		t.Fatal(c.View())
 	}
 
@@ -677,7 +679,7 @@ func TestUsageFooterFirstRequestAndLegacy(t *testing.T) {
 	defer c.finish()
 
 	c.live.Turn = agent.Usage{Requests: 1, Input: 2000, Cached: 1500, Output: 15, Complete: true, CacheKnown: true}
-	if !strings.Contains(ansi.Strip(c.View()), "Σ ↑500/2K ↓15") {
+	if !strings.Contains(ansi.Strip(c.View()), "Σ ↑3K/7K ↓120") {
 		t.Fatal(c.View())
 	}
 }
@@ -689,14 +691,14 @@ func TestFooterUsesLastRowWithAndWithoutImage(t *testing.T) {
 	c.Update(clipboardResult{image: "fixture"})
 
 	rows := strings.Split(ansi.Strip(c.View()), "\n")
-	if len(rows) != c.height || strings.TrimSpace(rows[c.height-3]) != "[Image]" || !strings.Contains(rows[c.height-2], "┃ caption") || !strings.Contains(rows[c.height-1], "ctx") {
+	if len(rows) != c.height || strings.TrimSpace(rows[c.height-3]) != "[Image]" || !strings.Contains(rows[c.height-2], "┃ caption") || !strings.Contains(rows[c.height-1], "model-primary") {
 		t.Fatal(c.View())
 	}
 
 	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
 
 	rows = strings.Split(ansi.Strip(c.View()), "\n")
-	if !strings.Contains(rows[c.height-1], "ctx") || !strings.Contains(rows[c.height-2], "┃ caption") || strings.Contains(c.View(), "[Image]") {
+	if !strings.Contains(rows[c.height-1], "model-primary") || !strings.Contains(rows[c.height-2], "┃ caption") || strings.Contains(c.View(), "[Image]") {
 		t.Fatal(c.View())
 	}
 
@@ -761,5 +763,57 @@ func TestWorkingHasNoBlankRowBeforeInput(t *testing.T) {
 		if !strings.HasPrefix(rows[n+1], "┃") {
 			t.Fatal(c.View())
 		}
+	}
+}
+
+func TestPriceDisplayUsesTurnAndSession(t *testing.T) {
+	request := agent.Usage{Requests: 1, Input: 563000, Cached: 562537, Output: 146, Complete: true, CacheKnown: true, CostKnown: true, Cost: 0.0004}
+
+	turn := agent.Usage{Requests: 3, CostKnown: true, Cost: 0.0025}
+	if got := answerStats(time.Second, agent.Stats{Request: request, Turn: turn}); got != "1s (↑463/563K ↓146) · ~$0.002500" {
+		t.Fatal(got)
+	}
+
+	turn.CostKnown = false
+	if got := answerStats(time.Second, agent.Stats{Request: request, Turn: turn}); strings.Contains(got, "$") {
+		t.Fatal(got)
+	}
+
+	c := testChat(t)
+	c.width = 110
+
+	c.agent.Session().Total = agent.Usage{Requests: 20, Input: 10000, Output: 120, Complete: true, CostKnown: true, Cost: 0.1234}
+	if got := c.status(); !strings.Contains(got, "~$0.1234") {
+		t.Fatal(got)
+	}
+
+	c.agent.Session().Total.CostKnown = false
+	if got := c.status(); strings.Contains(got, "$") || strings.Contains(got, "session") || strings.Contains(got, "ctx ") {
+		t.Fatal(got)
+	}
+}
+
+func TestUsageFooterRequiresCacheBreakdown(t *testing.T) {
+	u := agent.Usage{Requests: 1, Input: 5600, Output: 14, Complete: true}
+	if got := usageFooter(u); got != "" {
+		t.Fatal(got)
+	}
+
+	u.CacheKnown = true
+	if got := usageFooter(u); got != "Σ ↑5.6K/0 ↓14" {
+		t.Fatal(got)
+	}
+}
+
+func TestRestoreReplyStats(t *testing.T) {
+	c := testChat(t)
+	if err := json.Unmarshal([]byte(`{"messages":[{"role":"system"},{"role":"user","content":"first"},{"role":"assistant","content":"older"},{"role":"user","content":"second"},{"role":"assistant","content":"answer","local_reply_stats":{"elapsed":4000000000,"request":{"Requests":1,"Input":5219,"Cached":5100,"Output":120,"Complete":true,"CacheKnown":true},"turn":{"Requests":1,"Cost":0.0025,"CostKnown":true}}}]}`), c.agent.Session()); err != nil {
+		t.Fatal(err)
+	}
+
+	c.showHistory()
+
+	if got := ansi.Strip(c.View()); !strings.Contains(got, "4s (↑119/5.2K ↓120) · ~$0.002500") || strings.Count(got, "↓120") != 1 {
+		t.Fatal(got)
 	}
 }

@@ -50,12 +50,16 @@ type Model struct {
 
 // Prices are optional USD per million tokens, including the cached input rate.
 type Prices struct {
-	Input  float64  `yaml:"input"`
-	Output float64  `yaml:"output"`
-	Cached *float64 `yaml:"cached"`
+	Reference bool     `yaml:"-" json:"-"`
+	Above     int      `yaml:"-" json:"-"`
+	Long      *Prices  `yaml:"-" json:"-"`
+	Input     float64  `yaml:"input"`
+	Output    float64  `yaml:"output"`
+	Cached    *float64 `yaml:"cached"`
 }
 
 type message struct {
+	Reply   *ReplyStats       `json:"local_reply_stats,omitempty"`
 	MCPOK   bool              `json:"mcp_ok,omitempty"`
 	BashOK  bool              `json:"bash_ok,omitempty"`
 	Images  []string          `json:"images,omitempty"`

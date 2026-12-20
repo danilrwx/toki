@@ -181,7 +181,7 @@ func (a *Agent) CachePlan(now time.Time) (bool, CacheDecision) {
 	used := float64(spent.Input - spent.Cached + spent.Output)
 	plan := CacheDecision{Total: input + refreshOutput, Uncached: fresh, Next: due}
 
-	if prices := a.model.Prices; prices != nil && prices.Cached != nil && *prices.Cached >= 0 && prices.Input > 0 && prices.Output > 0 {
+	if prices := a.model.Prices; prices != nil && !prices.Reference && prices.Cached != nil && *prices.Cached >= 0 && prices.Input > 0 && prices.Output > 0 {
 		cachedRate := *prices.Cached
 		cost = (float64(input-s.Read)*prices.Input + float64(s.Read)*cachedRate + refreshOutput*prices.Output) / 1e6
 		benefit = float64(reusable) * (prices.Input - cachedRate) / 1e6

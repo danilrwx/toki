@@ -106,6 +106,7 @@ func (a *Agent) TurnWithSteering(ctx context.Context, input Input, steer *Steeri
 
 func (a *Agent) turn(ctx context.Context, input Input, steer *Steering, maxRequests int) (answer string, turnErr error) {
 	s := a.session
+	started := a.clock()
 
 	remote := a.remote
 	defer remote.Close()
@@ -246,6 +247,8 @@ func (a *Agent) turn(ctx context.Context, input Input, steer *Steering, maxReque
 				a.idle.ready = true
 			}
 
+			stats := a.Stats()
+			reply.Reply = &ReplyStats{Elapsed: a.clock().Sub(started), Request: stats.Request, Turn: stats.Turn}
 			s.Messages = append(s.Messages, reply.message)
 
 			return reply.Content, nil
