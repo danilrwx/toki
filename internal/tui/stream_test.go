@@ -24,6 +24,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/danilrwx/toki/internal/agent"
 )
 
@@ -52,6 +54,23 @@ func TestStreamPreviewIsTransient(t *testing.T) {
 
 	if strings.Contains(c.content, "preview") || c.lastAnswer != "" || c.stream != nil {
 		t.Fatal(c.content)
+	}
+}
+
+func TestStreamPreviewWrapsToViewport(t *testing.T) {
+	c := testChat(t)
+	c.view.Width = 20
+	c.preview = "Привет **мир** " + strings.Repeat("длинный текст ", 8)
+	c.reflow()
+
+	for _, line := range strings.Split(c.content, "\n") {
+		if ansi.StringWidth(line) > c.view.Width {
+			t.Fatalf("line exceeds viewport: %q", line)
+		}
+	}
+
+	if !strings.Contains(c.content, "\n  ") {
+		t.Fatalf("preview did not wrap: %q", c.content)
 	}
 }
 

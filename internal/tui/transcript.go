@@ -137,7 +137,8 @@ func (c *transcript) reflow() {
 	}
 
 	if c.preview != "" {
-		text := terminal.Markdown(c.preview, max(1, c.view.Width-2))
+		width := max(1, c.view.Width-2)
+		text := ansi.Hardwrap(terminal.ExpandTabs(terminal.Markdown(c.preview, width)), width, true)
 		blocks = append(blocks, "  "+strings.ReplaceAll(text, "\n", "\n  "))
 	}
 
