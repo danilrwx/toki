@@ -340,6 +340,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = c.animate()
 		}
 	case tea.WindowSizeMsg:
+		c.flash = nil
 		c.lineClick = lineClick{}
 		wasVisible := c.showMascot()
 		c.drag = nil
@@ -460,6 +461,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			cmd = c.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(m.text), Paste: true})
 		}
+	case lineFlashDone:
+		if c.flash == m.flash {
+			c.flash = nil
+		}
 	case clipboardCopied:
 		if m.viaTerminal {
 			c.add("Sent to terminal clipboard")
@@ -469,6 +474,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pasteError:
 		c.add("! Clipboard: " + m.err.Error())
 	case tea.KeyMsg:
+		c.flash = nil
 		c.lineClick = lineClick{}
 		c.drag = nil
 		cmd = c.key(m)

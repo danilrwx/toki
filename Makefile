@@ -50,3 +50,8 @@ screenshots screenshots-check:
 	(cd scripts/gallery && $(GO) test -mod=readonly -count=1 -timeout=60s -tk "$$tmp/tk" $(if $(filter screenshots,$@),-update))
 
 .PHONY: screenshots screenshots-check
+
+social-preview:
+	cd scripts/gallery && $(GO) test -mod=readonly -run '^TestSocialPreview$$' -count=1 -social
+
+.PHONY: social-preview

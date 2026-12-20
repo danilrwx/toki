@@ -25,6 +25,7 @@ import (
 
 type transcript struct {
 	lineClick lineClick
+	flash     *lineFlash
 	content   string
 	buttons   map[int]replyButton
 	cleared   int

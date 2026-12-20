@@ -145,7 +145,7 @@ func (c *chat) modelMenu() bool {
 func (c *chat) menuStart(n int) int { return min(max(0, c.selected-n/2), len(c.menu)-n) }
 
 func (c *chat) View() string {
-	screen := c.viewScreen()
+	screen := c.flashLine(c.viewScreen())
 	if c.cfg.noColor {
 		return ansi.Strip(screen)
 	}
