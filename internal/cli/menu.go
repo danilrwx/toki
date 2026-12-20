@@ -184,7 +184,7 @@ func (c *chat) commandChoices(name, q, prefix string) {
 				continue
 			}
 
-			if shortcuts[alias] && alias != c.agent.Session().Alias && alias != c.cfg.Default {
+			if shortcuts[alias] && alias != q && alias != c.agent.Session().Alias && alias != c.cfg.Default {
 				continue
 			}
 

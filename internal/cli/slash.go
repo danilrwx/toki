@@ -137,6 +137,10 @@ func (c *chat) execute(text string) tea.Cmd {
 		return c.executePicker(name)
 	}
 
+	if name == "/model" {
+		return c.selectModel(arg)
+	}
+
 	c.restoreDraft()
 
 	if name == "/status" || name == "/usage" {
@@ -148,7 +152,7 @@ func (c *chat) execute(text string) tea.Cmd {
 		return nil
 	}
 
-	if arg != "" && name != "/model" && name != "/skills" && name != "/effort" {
+	if arg != "" && name != "/skills" && name != "/effort" {
 		c.add("Unexpected argument for " + name)
 		return nil
 	}
@@ -215,23 +219,13 @@ func (c *chat) execute(text string) tea.Cmd {
 		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\nCtrl+Q queue · Alt+↑ manage queue · Ctrl+End latest · Shift+drag select\nEnter while working: steer · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Ctrl+J newline · Esc cancel · Ctrl+D quit · Ctrl+Z suspend\nBash and MCP run without confirmation.")
 	case "/session":
 		c.add(fmt.Sprintf("%s · %s · %s · %d saved messages", c.agent.Session().ID(), c.agent.Session().Alias, c.cfg.Models[c.agent.Session().Alias].ID, c.agent.Session().MessageCount()))
-	case "/model", "/skills":
-		if name == "/model" {
-			model, alias, err := c.cfg.selectModel(arg)
-			if err != nil {
-				c.add("! " + err.Error())
-				return nil
-			}
-
-			return c.chooseModel(modelChoice{alias: alias, model: model})
+	case "/skills":
+		skill, err := c.workspace.Instructions([]string{arg})
+		if err != nil {
+			c.add("! " + err.Error())
 		} else {
-			skill, err := c.workspace.Instructions([]string{arg})
-			if err != nil {
-				c.add("! " + err.Error())
-			} else {
-				c.agent.AddSkill(skill)
-				c.add("Skill · " + arg)
-			}
+			c.agent.AddSkill(skill)
+			c.add("Skill · " + arg)
 		}
 	default:
 		c.add("Unknown command. Type / for commands.")

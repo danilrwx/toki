@@ -15,10 +15,10 @@
 package cli
 
 import (
-	"net/url"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/agent"
 )
@@ -47,23 +47,43 @@ type modelChoice struct {
 	approved bool
 }
 
-func (c *chat) chooseModel(p modelChoice) tea.Cmd {
-	needsApproval := false
-	if !c.agent.ConnectionApproved(p.model) && !p.approved {
-		// The running writer owns history; do not inspect it mid-turn.
-		needsApproval = c.cancel != nil || c.editor.Value() != "" || len(c.images) > 0 || c.agent.NeedsConnectionApproval(p.model)
+const shareModelAction = "Switch & share chat → "
+
+func (c *chat) sharesChat(m agent.Model) bool {
+	// The running writer owns history; do not inspect it mid-turn.
+	if c.cancel != nil || c.draft != nil && (c.draft.Text != "" || len(c.draft.Images) > 0) {
+		return !c.agent.ConnectionApproved(m)
 	}
 
-	if needsApproval {
-		c.confirmModel = &p
-		if u, err := url.Parse(p.model.URL); err == nil && u.Host != "" {
-			c.add("Share this chat with " + p.alias + " (" + u.Host + ")? · Y continue · Esc cancel")
-		} else {
-			c.add("Share this chat with " + p.alias + "? · Y continue · Esc cancel")
-		}
+	return c.agent.NeedsConnectionApproval(m)
+}
+
+func (c *chat) selectModel(arg string) tea.Cmd {
+	_, known := c.cfg.Models[arg]
+
+	model, alias, err := c.cfg.selectModel(arg)
+	if err != nil {
+		c.restoreDraft()
+		c.add("! " + err.Error())
 
 		return nil
 	}
+
+	p := modelChoice{alias: alias, model: model, approved: c.sharesChat(model)}
+	if p.approved {
+		if !known || !c.modelMenu() || len(c.menu) == 0 {
+			// A typed model reference can resolve to a model not yet listed.
+			c.setInput("/model " + alias)
+			return nil
+		}
+
+		if c.visible() == 0 || c.width <= 3+ansi.StringWidth(shareModelAction) {
+			c.add("Enlarge the terminal to see the share action")
+			return nil
+		}
+	}
+
+	c.restoreDraft()
 
 	if c.cancel != nil {
 		c.nextModel = &p
@@ -103,36 +123,4 @@ func (c *chat) applyModel(p modelChoice) bool {
 	c.add("Model · " + p.alias)
 
 	return true
-}
-
-func (c *chat) modelApproval(k string) tea.Cmd {
-	p := c.confirmModel
-
-	switch k {
-	case "y", "Y", "n", "N", "esc":
-		c.confirmModel = nil
-		resume := c.resumeQueue
-		c.resumeQueue = false
-
-		var cmd tea.Cmd
-
-		if k == "y" || k == "Y" {
-			p.approved = true
-			if resume {
-				if !c.applyModel(*p) {
-					return c.continueWork(false)
-				}
-
-				return tea.Batch(c.continueWork(true), c.pollLimits(time.Now(), 5*time.Minute))
-			}
-
-			cmd = c.chooseModel(*p)
-		} else if resume {
-			cmd = c.continueWork(true)
-		}
-
-		return cmd
-	}
-
-	return nil
 }
