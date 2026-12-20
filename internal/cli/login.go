@@ -234,7 +234,7 @@ func (c *chat) credentialsChanged(change credentialsChanged) {
 			if !c.agent.Session().HasTurns() && len(c.startupSkills) == 0 && c.editor.Value() == "" {
 				c.setInput("/model " + name + "/")
 			} else {
-				c.add("Ctrl+P · switching providers starts a new chat")
+				c.add("Ctrl+P · choose a provider or model")
 			}
 
 			return

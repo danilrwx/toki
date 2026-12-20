@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -29,6 +28,7 @@ type choice struct{ value, detail string }
 var commands = []choice{
 	{"/help", "Commands and shortcuts"},
 	{"/model", "Choose a model"},
+	{"/models", "Choose or mark a default model"},
 	{"/settings", "Model, UI, cache and Bash environment"},
 	{"/login", "Sign in to a provider"},
 	{"/logout", "Remove a saved credential"},
@@ -48,6 +48,7 @@ var commands = []choice{
 	{"/effort", "Choose reasoning effort"},
 	{"/mouse", "Toggle wheel scrolling / native selection"},
 	{"/paste", "Paste screenshot or text · Ctrl+V"},
+	{"/copy", "Copy the last answer as Markdown · Alt+C"},
 	{"/exit", "Quit"},
 }
 
@@ -57,6 +58,7 @@ func (c *chat) visible() int {
 func (c *chat) setInput(text string) { c.editor.SetValue(text); c.suggest() }
 func (c *chat) suggest() {
 	c.menu = nil
+
 	c.selected = 0
 
 	text := c.editor.Value()
@@ -93,6 +95,10 @@ func (c *chat) suggest() {
 		slices.SortStableFunc(c.menu, func(a, b choice) int { return rank(a.value, name) - rank(b.value, name) })
 
 		return
+	}
+
+	if name == "/models" {
+		name = "/model"
 	}
 
 	var choices []choice
@@ -145,7 +151,7 @@ func (c *chat) suggest() {
 				continue
 			}
 
-			if shortcuts[alias] && alias != c.agent.Session().Alias {
+			if shortcuts[alias] && alias != c.agent.Session().Alias && alias != c.cfg.Default {
 				continue
 			}
 
@@ -159,12 +165,14 @@ func (c *chat) suggest() {
 
 			if alias == c.agent.Session().Alias {
 				label = strings.TrimSpace(label + " · current")
-			} else if !c.agent.SameConnection(m) && m.Provider == "" {
-				label = strings.TrimSpace(label + " · different endpoint")
 			} else if !c.agent.SameConnection(m) && c.agent.Session().Alias != "" {
-				label = strings.TrimSpace(label + " · new chat")
+				label = strings.TrimSpace(label + " · different connection")
 			} else {
 				label = strings.TrimSpace(label)
+			}
+
+			if alias == c.cfg.Default {
+				label = strings.TrimSpace(label + " · ★ default")
 			}
 
 			choices = append(choices, choice{alias, label})
@@ -216,7 +224,7 @@ func (c *chat) suggest() {
 	}
 
 	for i, item := range c.menu {
-		if item.value == strings.TrimSpace(text) || q == "" && (item.value == "/model "+c.agent.Session().Alias || item.value == "/effort "+c.currentEffort()) {
+		if item.value == strings.TrimSpace(name+" "+q) || q == "" && (item.value == "/model "+c.agent.Session().Alias || item.value == "/effort "+c.currentEffort()) {
 			c.selected = i
 		}
 	}
@@ -228,6 +236,9 @@ func (c *chat) execute(text string) tea.Cmd {
 	}
 
 	name, arg, _ := strings.Cut(strings.TrimSpace(text), " ")
+	if name == "/models" {
+		name = "/model"
+	}
 
 	if name == "/settings" {
 		return c.settings(arg)
@@ -310,6 +321,8 @@ func (c *chat) execute(text string) tea.Cmd {
 	}
 
 	switch name {
+	case "/copy", "/clip":
+		return c.copyLastAnswer()
 	case "/paste":
 		return c.pasteClipboard()
 	case "/mouse":
@@ -359,25 +372,13 @@ func (c *chat) execute(text string) tea.Cmd {
 		c.add(fmt.Sprintf("%s · %s · %s · %d saved messages", c.agent.Session().ID(), c.agent.Session().Alias, c.cfg.Models[c.agent.Session().Alias].ID, c.agent.Session().MessageCount()))
 	case "/model", "/skills":
 		if name == "/model" {
-			previous := c.agent.Session()
-
 			model, alias, err := c.cfg.selectModel(arg)
-			if err == nil {
-				err = c.switchModel(alias, model)
-			}
-
 			if err != nil {
 				c.add("! " + err.Error())
-			} else {
-				label := "Model · " + alias
-				if previous != c.agent.Session() && previous.HasTurns() {
-					label += " · new chat"
-				}
-
-				c.add(label)
-
-				return c.pollLimits(time.Now(), 5*time.Minute)
+				return nil
 			}
+
+			return c.chooseModel(modelChoice{alias: alias, model: model})
 		} else {
 			skill, err := c.workspace.Instructions([]string{arg})
 			if err != nil {

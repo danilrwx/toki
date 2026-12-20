@@ -26,10 +26,11 @@ type Usage struct {
 	Complete, CacheKnown, CostKnown bool
 	Cost                            float64
 	ReferenceCost                   bool `json:",omitempty"`
+	CacheWrite                      int  `json:",omitempty"`
 }
 
 func measure(m completion, p *Prices) Usage {
-	u := Usage{Requests: 1, Input: m.promptTokens, Output: m.completionTokens, Complete: m.measured}
+	u := Usage{Requests: 1, Input: m.promptTokens, Output: m.completionTokens, Complete: m.measured, CacheWrite: m.cacheWrite}
 	if m.cached != nil {
 		u.CacheKnown = true
 		u.Cached = *m.cached
@@ -39,10 +40,14 @@ func measure(m completion, p *Prices) Usage {
 		p = p.Long
 	}
 
-	if p != nil && u.Complete && u.CacheKnown && p.Input > 0 && p.Output > 0 && validRate(p.Input) && validRate(p.Output) && (u.Cached == 0 || p.Cached != nil && validRate(*p.Cached)) {
-		u.Cost = float64(u.Input-u.Cached)*p.Input + float64(u.Output)*p.Output
+	if p != nil && (u.CacheWrite == 0 || p.CacheWrite != nil && validRate(*p.CacheWrite)) && u.Complete && u.CacheKnown && p.Input > 0 && p.Output > 0 && validRate(p.Input) && validRate(p.Output) && (u.Cached == 0 || p.Cached != nil && validRate(*p.Cached)) {
+		u.Cost = float64(u.Input-u.Cached-u.CacheWrite)*p.Input + float64(u.Output)*p.Output
 		if u.Cached > 0 {
 			u.Cost += float64(u.Cached) * (*p.Cached)
+		}
+
+		if u.CacheWrite > 0 {
+			u.Cost += float64(u.CacheWrite) * (*p.CacheWrite)
 		}
 
 		u.Cost /= 1e6
@@ -75,6 +80,7 @@ func (u *Usage) add(v Usage) {
 	u.Input += v.Input
 	u.Output += v.Output
 	u.Cached += v.Cached
+	u.CacheWrite += v.CacheWrite
 	u.Cost += v.Cost
 	u.Complete = u.Complete && v.Complete
 	u.CacheKnown = u.CacheKnown && v.CacheKnown

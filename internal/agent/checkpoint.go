@@ -89,6 +89,14 @@ type checkpointEntry struct {
 
 func (s *Session) inheritCheckpoint(parent *Session) {
 	s.ContextPaused = parent.ContextPaused
+
+	s.PortableReplay = parent.PortableReplay
+	for _, change := range parent.ModelChanges {
+		if change.After <= len(s.Messages) {
+			s.ModelChanges = append(s.ModelChanges, change)
+		}
+	}
+
 	for _, f := range parent.Failures {
 		if f.After <= len(s.Messages) {
 			s.Failures = append(s.Failures, f)

@@ -136,7 +136,7 @@ func (p provider) fetchCatalog(ctx context.Context, name string) (*modelCatalog,
 		return nil, err
 	}
 
-	if p.Auth == "bearer" {
+	if p.Auth == "bearer" || p.Auth == "x-api-key" {
 		key, err := p.profile(name).Token(ctx)
 		if err != nil {
 			return nil, err
@@ -146,7 +146,15 @@ func (p provider) fetchCatalog(ctx context.Context, name string) (*modelCatalog,
 			return nil, fmt.Errorf("missing API key: %s", p.KeyEnv)
 		}
 
-		req.Header.Set("Authorization", "Bearer "+key)
+		if p.Auth == "x-api-key" {
+			req.Header.Set("X-API-Key", key)
+		} else {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
+	}
+
+	if p.API == anthropicAPI {
+		req.Header.Set("Anthropic-Version", agent.AnthropicVersion)
 	}
 
 	client := http.Client{Transport: p.transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

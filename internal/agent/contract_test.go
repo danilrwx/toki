@@ -22,9 +22,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -660,5 +662,227 @@ func TestReplyStatsSurviveResumeAndStayLocal(t *testing.T) {
 		if err != nil || bytes.Contains(raw, []byte("local_reply_stats")) {
 			t.Fatal("stats crossed wire", err)
 		}
+	}
+}
+
+func TestCrossProtocolSwitchRoundTrip(t *testing.T) {
+	home := t.TempDir()
+
+	var calls atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		n := calls.Add(1)
+
+		if r.URL.Path == "/chat/completions" {
+			if bytes.Contains(raw, []byte("reasoning-fixture")) || !bytes.Contains(raw, []byte(`"tool_call_id":"call_toki_2_0"`)) {
+				t.Error("incorrect Chat Completions projection")
+			}
+
+			if bytes.Contains(raw, []byte(`"tool_call_id":"call_b"`)) {
+				_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"second answer"}}]}`)
+			} else {
+				_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"call_b","type":"function","function":{"name":"bash","arguments":"{\"command\":\"second\"}"}}]}}]}`)
+			}
+
+			return
+		}
+
+		var output string
+
+		switch n {
+		case 1:
+			output = `[{"type":"reasoning","encrypted_content":"reasoning-fixture"},{"type":"function_call","call_id":"call_a","name":"bash","arguments":"{\"command\":\"first\"}"}]`
+		case 2:
+			output = `[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"first answer"}]}]`
+		default:
+			if !bytes.Contains(raw, []byte("reasoning-fixture")) || !bytes.Contains(raw, []byte(`"call_id":"call_toki_6_0","name":"bash","type":"function_call"`)) {
+				t.Error("return lost replay or portable call")
+			}
+
+			output = `[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"restored"}]}]`
+		}
+
+		_, _ = fmt.Fprintf(w, "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":%s}}\n\n", output)
+	}))
+	defer srv.Close()
+
+	first := Model{ID: "a", Provider: "first", URL: srv.URL + "/responses", Responses: true, NoAuth: true}
+	second := Model{ID: "b", Provider: "second", URL: srv.URL + "/chat/completions", NoAuth: true}
+
+	s, err := OpenSessionAt(home, home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a, err := s.Start(first, "a", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	executed := 0
+
+	a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) {
+		executed++
+		return shellOutput{Text: "result"}, nil
+	})
+	if _, err := a.Turn(t.Context(), "question"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.SwitchModel("b", second); err == nil {
+		t.Fatal("switched without approval")
+	}
+
+	if err := a.ApproveConnection("b", second); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := a.Turn(t.Context(), "followup"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.SwitchModel("a", first); err != nil {
+		t.Fatal("old connection asked again", err)
+	}
+
+	if _, err := a.Turn(t.Context(), "back"); err != nil || executed != 2 || calls.Load() != 5 {
+		t.Fatal(err, executed, calls.Load())
+	}
+
+	s.Close()
+
+	resumed, err := OpenSessionAt(home, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resumed.Close()
+
+	if _, err := resumed.Start(first, "a", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFirstFailureDisplacesOlderChat(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	old := persistedAgent(t, home)
+	old.session.Close()
+
+	s, err := OpenSessionAt(home, home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a, err := s.Start(Model{ID: "fixture"}, "fixture", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) { return completion{}, context.DeadlineExceeded })
+	if _, err := a.Turn(t.Context(), "test"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+
+	id := s.ID()
+	s.Close()
+
+	resumed, err := OpenSessionAt(home, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resumed.Close()
+
+	if resumed.ID() != id || resumed.HasTurns() || len(resumed.Failures) != 1 {
+		t.Fatal("wrong chat or missing failure")
+	}
+}
+
+func TestLocalEventOrderAfterResume(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	a := persistedAgent(t, home)
+	model := a.config()
+
+	model.ID = "second"
+	if err := a.SwitchModel("second", model); err != nil {
+		t.Fatal(err)
+	}
+
+	a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) { return completion{}, context.DeadlineExceeded })
+	if _, err := a.Turn(t.Context(), "test"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+
+	a.session.Close()
+
+	resumed, err := OpenSessionAt(home, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resumed.Close()
+
+	var order []EntryKind
+
+	for entry := range resumed.Transcript {
+		if entry.Kind == ModelEntry || entry.Kind == FailureEntry {
+			order = append(order, entry.Kind)
+		}
+	}
+
+	if len(order) != 2 || order[0] != ModelEntry || order[1] != FailureEntry {
+		t.Fatal(order)
+	}
+}
+
+func TestReferenceChecksConnectionBinding(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+
+	source, other := persistedAgent(t, home), persistedAgent(t, home)
+	if _, err := other.session.Reference(source.session.ID()); err != nil {
+		t.Fatal(err)
+	}
+
+	other.session.Binding = "different"
+	if _, err := other.session.Reference(source.session.ID()); err == nil {
+		t.Fatal("accepted foreign binding")
+	}
+}
+
+func TestPruneRechecksSelection(t *testing.T) {
+	t.Parallel()
+	a := persistedAgent(t, t.TempDir())
+	s := a.session
+	s.Close()
+
+	age := time.Now().Add(-time.Hour)
+	old := age.Add(-time.Hour)
+
+	marker := filepath.Join(s.dir, "selected")
+	if err := os.Chtimes(marker, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := s.List()
+	if err != nil || len(list) != 1 || !list[0].Updated.Before(age) {
+		t.Fatal(list, err)
+	}
+
+	if err := s.activate(); err != nil {
+		t.Fatal(err)
+	}
+
+	if removed, err := s.PruneSaved(s.ID(), age); err != nil || removed || !s.Saved() {
+		t.Fatal("pruned a recently selected session", err)
+	}
+
+	if err := os.Chtimes(marker, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	if removed, err := s.PruneSaved(s.ID(), age); err != nil || !removed || s.Saved() {
+		t.Fatal("did not prune old session", err)
 	}
 }

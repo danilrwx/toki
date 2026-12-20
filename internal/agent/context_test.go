@@ -184,3 +184,35 @@ func TestLastRequestDistinctFromTurnAndSession(t *testing.T) {
 		t.Fatal(next)
 	}
 }
+
+func TestPortableReplayDoesNotReuseAnotherModelsItems(t *testing.T) {
+	a := New(Model{ID: "a", Provider: "fixture", URL: "https://fixture.invalid", Responses: true}, nil, "")
+	first := a.config()
+	m := message{Role: "assistant", Content: "visible", Items: []json.RawMessage{json.RawMessage(`{"type":"reasoning","encrypted_content":"fixture"}`)}, ReplayOrigin: a.replayOrigin()}
+	a.session.Messages = append(a.session.Messages, m)
+	other := first
+
+	other.ID = "b"
+	if err := a.SwitchModel("b", other); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := a.portableHistory(a.session.Messages)[1]; got.Content != "visible" || len(got.Items) != 0 {
+		t.Fatal("wrong projection", got)
+	}
+
+	if err := a.SwitchModel("a", first); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := a.portableHistory(a.session.Messages)[1]; len(got.Items) != 1 {
+		t.Fatal("original replay lost")
+	}
+
+	remapped := first
+
+	remapped.URL = "https://other.invalid"
+	if !a.NeedsConnectionApproval(remapped) || a.SwitchModel("a", remapped) == nil {
+		t.Fatal("changed endpoint inherited approval")
+	}
+}

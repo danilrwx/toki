@@ -51,6 +51,24 @@ func (c *chat) enqueue(text string) {
 // A queued message starts its own turn only after a successful save. Late
 // steering still takes precedence. The existing pulse timer continues.
 func (c *chat) continueWork(ok bool) tea.Cmd {
+	if c.nextModel != nil {
+		next := c.nextModel
+
+		c.nextModel = nil
+		if !c.applyModel(*next) {
+			ok = false
+		}
+	}
+
+	if c.confirmModel != nil && ok && !c.stopping {
+		c.resumeQueue = c.steer.Len() > 0 || len(c.queue) > 0
+		return nil
+	}
+
+	if !ok {
+		c.resumeQueue = false
+	}
+
 	if c.steer.Len() == 0 && len(c.queue) == 0 {
 		return nil
 	}

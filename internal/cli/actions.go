@@ -16,8 +16,11 @@ package cli
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/danilrwx/toki/internal/agent"
 )
@@ -96,6 +99,10 @@ func usageReport(total, last agent.Usage) string {
 			cache = fmt.Sprintf("Cache read %d%s · fresh input %d · without cache read %d", u.Cached, hit, u.Input-u.Cached, u.Input-u.Cached+u.Output)
 		}
 
+		if u.CacheWrite > 0 {
+			cache += fmt.Sprintf(" · cache write %d", u.CacheWrite)
+		}
+
 		cost := "—"
 		if u.CostKnown {
 			cost = fmt.Sprintf("$%.6f", u.Cost)
@@ -116,39 +123,98 @@ func usageReport(total, last agent.Usage) string {
 	return strings.Join(lines, "\n")
 }
 
-// Cross-provider choices always start a clean session. Never silently send
-// existing history, pasted data or a pending draft to a different endpoint.
-func (c *chat) switchModel(alias string, m agent.Model) error {
-	if c.agent.SameConnection(m) {
-		if err := c.agent.SwitchModel(alias, m); err != nil {
-			return err
-		}
+type modelChoice struct {
+	alias    string
+	model    agent.Model
+	approved bool
+}
 
-		c.cfg.configureContext(c.agent)
+func (c *chat) chooseModel(p modelChoice) tea.Cmd {
+	needsApproval := false
+	if !c.agent.ConnectionApproved(p.model) && !p.approved {
+		// The running writer owns history; do not inspect it mid-turn.
+		needsApproval = c.cancel != nil || c.editor.Value() != "" || len(c.images) > 0 || c.agent.NeedsConnectionApproval(p.model)
+	}
+
+	if needsApproval {
+		c.confirmModel = &p
+		if u, err := url.Parse(p.model.URL); err == nil && u.Host != "" {
+			c.add("Share this chat with " + p.alias + " (" + u.Host + ")? · Y continue · Esc cancel")
+		} else {
+			c.add("Share this chat with " + p.alias + "? · Y continue · Esc cancel")
+		}
 
 		return nil
 	}
 
-	if m.Provider == "" {
-		return fmt.Errorf("different endpoint · start tk --model %s", alias)
+	if c.cancel != nil {
+		c.nextModel = &p
+		c.add("Next model · " + p.alias)
+
+		return nil
 	}
 
-	if c.editor.Value() != "" || len(c.startupSkills) != 0 || c.pasting || len(c.images) != 0 || c.agent.Session().HasTurns() && !c.agent.Session().Saved() {
-		return fmt.Errorf("cannot move pending work or startup skills to another provider · start tk --model %s", alias)
+	if !c.applyModel(p) {
+		return nil
 	}
 
-	next, err := c.agent.Session().NewChat()
+	return c.pollLimits(time.Now(), 5*time.Minute)
+}
+
+func (c *chat) applyModel(p modelChoice) bool {
+	changed := !c.agent.SameConnection(p.model)
+
+	var err error
+	if p.approved {
+		err = c.agent.ApproveConnection(p.alias, p.model)
+	} else {
+		err = c.agent.SwitchModel(p.alias, p.model)
+	}
+
 	if err != nil {
-		return err
+		c.add("! " + err.Error())
+		return false
 	}
 
-	a, err := c.startAgent(next, m, alias, nil)
-	if err != nil {
-		next.Close()
-		return err
+	if changed {
+		c.stopLimits()
+		c.codexLimits = agent.Limits{}
 	}
 
-	c.open(a)
+	c.cfg.configureContext(c.agent)
+	c.add("Model · " + p.alias)
+
+	return true
+}
+
+func (c *chat) modelApproval(k string) tea.Cmd {
+	p := c.confirmModel
+
+	switch k {
+	case "y", "Y", "n", "N", "esc":
+		c.confirmModel = nil
+		resume := c.resumeQueue
+		c.resumeQueue = false
+
+		var cmd tea.Cmd
+
+		if k == "y" || k == "Y" {
+			p.approved = true
+			if resume {
+				if !c.applyModel(*p) {
+					return c.continueWork(false)
+				}
+
+				return tea.Batch(c.continueWork(true), c.pollLimits(time.Now(), 5*time.Minute))
+			}
+
+			cmd = c.chooseModel(*p)
+		} else if resume {
+			cmd = c.continueWork(true)
+		}
+
+		return cmd
+	}
 
 	return nil
 }
@@ -157,6 +223,8 @@ func (c *chat) switchModel(alias string, m agent.Model) error {
 func (c *chat) open(a *agent.Agent) {
 	c.agent.Session().Close()
 	c.agent = a
+	c.confirmModel, c.nextModel = nil, nil
+	c.resumeQueue = false
 	c.stopLimits()
 	c.codexLimits = agent.Limits{}
 	c.cfg.configureAgent(a)
@@ -262,11 +330,7 @@ func (c *chat) limitLabel(now time.Time) string {
 		return native
 	}
 
-	if fallback := formatLimits(c.codexLimits, now, limitCompact); fallback != "" {
-		return "Codex · " + fallback
-	}
-
-	return ""
+	return formatLimits(c.codexLimits, now, limitCompact)
 }
 
 func formatLimits(limits agent.Limits, now time.Time, style limitStyle) string {

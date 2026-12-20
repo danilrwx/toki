@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Provider support in Toki
 
-Toki supports named connections to **OpenAI-compatible Chat Completions** and **OpenAI Responses** endpoints. Start with the [quick start](../README.md#quick-start). The final section covers future protocols.
+Toki supports named connections to **OpenAI-compatible Chat Completions**, **OpenAI Responses** and **Anthropic Messages** endpoints. Start with the [quick start](../README.md#quick-start). The final section covers future protocols.
 
 ## One connection, many models
 
@@ -30,6 +30,7 @@ Run `tk providers` to see effective profiles. No YAML is needed for these connec
 |---|---|---|
 | `openai` | ChatGPT browser login | Responses, offline model suggestions |
 | `openai-api` | `OPENAI_API_KEY` | Responses, separately billed API |
+| `anthropic-native` | `ANTHROPIC_API_KEY` | Native Anthropic Messages and Models API |
 | `anthropic`, `gemini` | `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | OpenAI compatibility endpoints, not native Messages or GenerateContent |
 | `openrouter`, `flant`, `deepseek`, `xai` | `OPENROUTER_API_KEY`, `FLANT_API_KEY`, `DEEPSEEK_API_KEY`, `XAI_API_KEY` | Chat Completions |
 | `mistral`, `groq`, `cerebras`, `together` | `MISTRAL_API_KEY`, `GROQ_API_KEY`, `CEREBRAS_API_KEY`, `TOGETHER_API_KEY` | Chat Completions |
@@ -75,7 +76,7 @@ aliases:
   remote: router/vendor/model-name
 ```
 
-`api` accepts `openai-chat-completions` or `openai-responses`. Supply `key_env` for Bearer authentication or `auth: none` with no `key_env` for a server on `127.0.0.1`. Toki only requires credentials when contacting that provider. A local server still needs a model and chat template that support function calls.
+`api` accepts `openai-chat-completions`, `openai-responses` or `anthropic-messages`. Supply `key_env` for Bearer authentication or `auth: none` with no `key_env` for a server on `127.0.0.1`. Toki only requires credentials when contacting that provider. A local server still needs a model and chat template that support function calls.
 
 Provider and alias names start with an ASCII letter or digit and may also contain dots, underscores or hyphens. An alias must point directly to `provider/id`. Toki splits at the first slash and never guesses a provider based on model name. A model missing from discovery can still be selected directly.
 
@@ -148,6 +149,25 @@ Toki appends `/models`, `/responses` or `/chat/completions` to the API prefix, p
 
 Only sorted, unique IDs, optional context limits and recognized token prices are stored in the OS user cache (`~/.cache/toki/models/` by default on Linux). Files are private and atomically replaced. Different keys use different cache filenames. `tk models` and the picker can show previously cached IDs even when older than 24 hours. Run `tk models NAME` to revalidate an expired list. Network errors, HTTP 429 and server failures can fall back to cached IDs with a warning. HTTP 401/403 invalidates the entry. A catalog is not an entitlement check.
 
+### Anthropic Messages and compatible gateways
+
+Use `tk login anthropic-native` and `tk models anthropic-native` for the official API. The old `anthropic` compatibility profile is unchanged, so existing sessions do not switch wire protocols silently. To select a gateway that exposes Messages:
+
+```yaml
+providers:
+  my-gateway:
+    api: anthropic-messages
+    base_url: https://gateway.example/v1
+    key_env: GATEWAY_API_KEY
+    models:
+      my-model:
+        max_output_tokens: 8192
+```
+
+Toki appends `/messages`. For this protocol the default authentication header is `x-api-key`; set `auth: bearer` if the gateway requires `Authorization: Bearer`. The optional catalog uses `/models` with the same authentication and `anthropic-version` header. Set `discovery: true` only if the gateway supports it.
+
+The native adapter uses bounded non-streaming JSON responses. It supports text, inline images and tool-use/result pairs. `max_output_tokens` defaults to 4,096 for this protocol. Extended thinking and automatic prompt-cache writes are not enabled. Cache reads and cache creation that the provider reports are counted separately; if writes occur, set the model’s `prices.cache_write` (USD per million) before Toki can estimate their cost.
+
 ### Token prices
 
 Explicit per-model `prices` in YAML win. Otherwise a fresh `/models` catalog may supply prices. OpenRouter `pricing.prompt`, `pricing.completion` and optional `pricing.input_cache_read` are USD per token. For other gateways, rates are used only when `pricing` also declares `currency: USD` and `unit: per_token` or `per_million_tokens`. An ID-only response (including a Flant catalog without recognized price metadata) does not set a price. `tk models PROVIDER --refresh` updates the local catalog; Toki does not poll pricing endpoints.
@@ -164,7 +184,7 @@ Some of these services already have connection presets. Native adapters and comp
 | Local Chat Completions | llama.cpp, vLLM, Ollama, LM Studio | Explicit `auth: none` on loopback; verify tool support for the selected model and chat template. |
 | Responses | OpenAI API | Typed input/output items, call IDs, reasoning items, stream events and cached input. |
 | ChatGPT subscription | OpenAI direct access | Implemented using the Responses API. No Codex CLI dependency. Verify account eligibility during sign-in. |
-| Messages | Anthropic | System blocks, version header, tool use/results, cache read and cache creation. |
+| Messages | Anthropic and compatible gateways | Native adapter available. Validate gateway-specific model IDs and limits. |
 | GenerateContent | Gemini Developer API | Content parts, function responses, thought signatures and usage metadata. |
 | Cloud integrations | Azure OpenAI, Vertex AI, Amazon Bedrock | Deployment or regional URLs, identity and signing. Add only on demand using maintained SDKs where needed. |
 
@@ -172,7 +192,7 @@ A gateway can expose a model from another vendor. Choose the protocol the **gate
 
 ## Implementation order
 
-1. **Available now:** Chat Completions and Responses, ChatGPT sign-in, API-key login, aliases, optional discovery and a local picker.
+1. **Available now:** Chat Completions, Responses and Anthropic Messages, ChatGPT sign-in, API-key login, aliases, optional discovery and a local picker.
 2. **Streaming Chat Completions.** Assemble fragmented calls by index. Never execute partial arguments or retry an already executed batch. Capture final usage even when it arrives after the last content chunk.
 3. **Incremental Responses display.** Render text deltas while waiting for the final validated item sequence.
 4. **Messages and GenerateContent.** Add only after recorded synthetic fixtures cover tool calls, cancellation, resume and usage. Defer cloud-specific authentication until there is a concrete user.

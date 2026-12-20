@@ -260,7 +260,7 @@ func (paths appPaths) sessions(action, id string, asJSON, apply bool, age time.D
 		enc := json.NewEncoder(out)
 
 		for entry := range s.Transcript {
-			kind := map[agent.EntryKind]string{agent.UserEntry: "User", agent.AnswerEntry: "Assistant", agent.FailureEntry: "Error", agent.CommandEntry: "Command"}[entry.Kind]
+			kind := map[agent.EntryKind]string{agent.UserEntry: "User", agent.AnswerEntry: "Assistant", agent.FailureEntry: "Error", agent.ModelEntry: "Model", agent.CommandEntry: "Command"}[entry.Kind]
 			if asJSON {
 				err = enc.Encode(struct {
 					Kind    string `json:"kind"`
@@ -299,8 +299,13 @@ func (paths appPaths) sessions(action, id string, asJSON, apply bool, age time.D
 			}
 
 			if apply {
-				if err := base.RemoveSaved(s.ID); err != nil {
+				removed, err := base.PruneSaved(s.ID, cutoff)
+				if err != nil {
 					return fmt.Errorf("%s: %w", s.ID, err)
+				}
+
+				if !removed {
+					continue
 				}
 			}
 

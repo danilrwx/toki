@@ -15,7 +15,6 @@
 package cli
 
 import (
-	"io"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -26,21 +25,96 @@ import (
 type selection struct {
 	screen     string
 	start, end tea.MouseMsg
+	moved      bool
+	button     *replyButton
+	history    *selectionHistory
+}
+
+// A drag starting in the transcript can scroll its frozen history. Once the
+// wheel moves, Y coordinates refer to transcript rows, not terminal rows.
+type selectionHistory struct {
+	content               string
+	rows                  []string
+	offset, height, width int
+	footer                string
+}
+
+func (s *selection) scroll(m tea.MouseMsg, delta int) bool {
+	h := s.history
+	if h == nil {
+		return false
+	}
+
+	if h.rows == nil {
+		h.rows = strings.Split(h.content, "\n")
+		screen := strings.SplitN(s.screen, "\n", h.height+1)
+
+		h.footer = ""
+		if len(screen) > h.height {
+			h.footer = "\n" + screen[h.height]
+		}
+
+		s.start.Y += h.offset
+	}
+
+	h.offset = max(0, min(h.offset+delta, len(h.rows)-h.height))
+
+	s.track(m)
+	s.moved = true
+
+	return true
+}
+
+func (s *selection) track(m tea.MouseMsg) {
+	if h := s.history; h != nil && h.rows != nil {
+		m.Y = h.offset + max(0, min(m.Y, h.height-1))
+	}
+
+	s.end = m
+	if m.X != s.start.X || m.Y != s.start.Y {
+		s.moved = true
+	}
 }
 
 func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 	if m.Action == tea.MouseActionPress {
 		c.drag = nil
-		c.drag = &selection{c.View(), m, m}
+		drag := &selection{screen: c.View(), start: m, end: m}
+
+		height := c.visibleRows()
+		if m.Y >= 0 && m.Y < height && c.content != "" {
+			drag.history = &selectionHistory{content: c.content, offset: c.view.YOffset, height: height, width: c.view.Width}
+		}
+
+		if m.Button == tea.MouseButtonLeft && m.Y >= 0 && m.Y < height && c.confirmModel == nil {
+			if button, ok := c.buttons[c.view.YOffset+m.Y]; ok && m.X >= 2+button.start && m.X < 2+button.end {
+				drag.button = &button
+			}
+		}
+
+		c.drag = drag
 
 		return nil
 	}
 
-	if c.drag == nil {
+	if c.drag == nil || m.Button != c.drag.start.Button && (m.Action != tea.MouseActionRelease || m.Button != tea.MouseButtonNone) {
 		return nil
 	}
 
-	if m.Action == tea.MouseActionRelease && c.modelMenu() && c.cancel == nil && c.drag.start.X == m.X && c.drag.start.Y == m.Y && c.drag.end.X == m.X && c.drag.end.Y == m.Y {
+	c.drag.track(m)
+
+	if m.Action == tea.MouseActionRelease && !c.drag.moved && c.drag.button != nil {
+		b := c.drag.button
+
+		c.drag = nil
+		if c.confirmModel != nil {
+			return nil
+		}
+
+		return c.copyClipboard(b.text, true)
+	}
+
+	if m.Action == tea.MouseActionRelease && c.drag.start.Button == tea.MouseButtonLeft && !c.drag.moved && c.modelMenu() && (c.cancel == nil || c.operation == answering) && c.drag.start.X == m.X && c.drag.start.Y == m.Y && c.drag.end.X == m.X && c.drag.end.Y == m.Y {
 		row := m.Y
 
 		if height := c.visibleRows(); height > 0 {
@@ -56,91 +130,147 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 		}
 	}
 
-	c.drag.end = m
 	if m.Action != tea.MouseActionRelease {
 		return nil
 	}
 
-	_, text := c.drag.render()
+	text := c.drag.text()
+	quote := c.drag.start.Button == tea.MouseButtonRight
 	c.drag = nil
 
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
 
-	out := c.terminal
-
-	write := c.copyText
-	if write == nil {
-		ctx := c.ctx
-		write = func(text string) error { return writeClipboard(ctx, text) }
-	}
-
-	return func() tea.Msg {
-		if err := write(text); err != nil {
-			if out == nil {
-				return pasteError{err}
-			}
-			// SSH and headless sessions may have clipboard tools but no display.
-			if _, err := io.WriteString(out, ansi.SetSystemClipboard(text)); err != nil {
-				return pasteError{err}
-			}
+	if quote {
+		if c.confirmModel == nil && c.picker == "" {
+			c.quoteDraft(text)
 		}
 
 		return nil
 	}
+
+	return c.copyClipboard(text, false)
 }
 
-func (s *selection) render() (string, string) {
+func (s *selection) bounds() (tea.MouseMsg, tea.MouseMsg) {
 	a, b := s.start, s.end
+	if a.Y > b.Y || a.Y == b.Y && a.X > b.X {
+		return b, a
+	}
+
+	return a, b
+}
+
+func selectedColumns(row string, y int, a, b tea.MouseMsg) (int, int) {
+	left, right := 0, ansi.StringWidth(row)
+	if y == a.Y {
+		left = max(0, a.X)
+	}
+
+	if y == b.Y {
+		right = min(right, b.X+1)
+	}
+
+	return left, right
+}
+
+func (s *selection) text() string {
+	a, b := s.bounds()
 	if a.Y == b.Y && a.X == b.X {
-		return s.screen, ""
+		return ""
 	}
 
-	if a.Y > b.Y || (a.Y == b.Y && a.X > b.X) {
-		a, b = b, a
+	var rows []string
+	if h := s.history; h != nil && h.rows != nil {
+		rows = h.rows
+	} else {
+		rows = strings.Split(s.screen, "\n")
 	}
-
-	rows := strings.Split(s.screen, "\n")
 
 	var parts []string
 
 	for i := max(0, a.Y); i <= b.Y && i < len(rows); i++ {
 		row := rows[i]
-
-		left, right := 0, ansi.StringWidth(row)
-		if i == a.Y {
-			left = max(0, a.X)
+		if h := s.history; h != nil && h.rows != nil {
+			row = ansi.Truncate(row, h.width, "")
 		}
 
-		if i == b.Y {
-			right = min(right, b.X+1)
-		}
+		left, right := selectedColumns(row, i, a, b)
 
 		part := ""
 		if left < right {
 			part = ansi.Cut(ansi.Strip(row), left, right)
-			rows[i] = ansi.Truncate(row, left, "") + "\x1b[7m" + part + "\x1b[0m" + ansi.TruncateLeft(row, right, "")
 		}
 
 		parts = append(parts, strings.TrimRight(part, " "))
 	}
 
-	return strings.Join(rows, "\n"), strings.Join(parts, "\n")
+	return strings.Join(parts, "\n")
+}
+
+func (s *selection) highlight() string {
+	a, b := s.bounds()
+
+	empty := a.Y == b.Y && a.X == b.X
+	if empty && (s.history == nil || s.history.rows == nil) {
+		return s.screen
+	}
+
+	offset := 0
+	footer := ""
+
+	var rows []string
+	if h := s.history; h != nil && h.rows != nil {
+		offset = h.offset
+
+		footer = h.footer
+		for _, row := range h.rows[offset:min(offset+h.height, len(h.rows))] {
+			row = ansi.Truncate(row, h.width, "")
+			rows = append(rows, row+strings.Repeat(" ", max(0, h.width-ansi.StringWidth(row))))
+		}
+	} else {
+		rows = strings.Split(s.screen, "\n")
+	}
+
+	for i := max(0, a.Y-offset); !empty && i <= b.Y-offset && i < len(rows); i++ {
+		row := rows[i]
+
+		left, right := selectedColumns(row, i+offset, a, b)
+		if left < right {
+			part := ansi.Cut(ansi.Strip(row), left, right)
+			rows[i] = ansi.Truncate(row, left, "") + "\x1b[7m" + part + "\x1b[0m" + ansi.TruncateLeft(row, right, "")
+		}
+	}
+
+	return strings.Join(rows, "\n") + footer
 }
 
 func (c *chat) mouse(m tea.MouseMsg) tea.Cmd {
 	// Legacy X10 releases do not identify a button. Only accept one if
-	// Toki already owns a selection started with the left button.
+	// Toki already owns an active selection.
 	legacyRelease := c.drag != nil && m.Action == tea.MouseActionRelease && m.Button == tea.MouseButtonNone
-	if c.view.MouseWheelEnabled && (m.Button == tea.MouseButtonLeft || legacyRelease) {
+	if c.view.MouseWheelEnabled && (m.Button == tea.MouseButtonLeft || m.Button == tea.MouseButtonRight || legacyRelease) {
 		return c.selectText(m)
 	}
 
 	var cmd tea.Cmd
 
-	c.drag = nil
 	if c.view.MouseWheelEnabled && m.Action == tea.MouseActionPress && (m.Button == tea.MouseButtonWheelUp || m.Button == tea.MouseButtonWheelDown) {
+		if c.drag != nil {
+			delta := c.view.MouseWheelDelta
+			if m.Button == tea.MouseButtonWheelUp {
+				delta = -delta
+			}
+
+			if c.drag.scroll(m, delta) {
+				c.view.SetYOffset(c.drag.history.offset)
+				return nil
+			}
+
+			c.drag = nil
+		}
+
 		if len(c.menu) > 0 {
 			step := 1
 			if m.Button == tea.MouseButtonWheelUp {

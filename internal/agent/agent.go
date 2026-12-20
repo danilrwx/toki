@@ -158,7 +158,7 @@ func (a *Agent) turn(ctx context.Context, input Input, steer *Steering, maxReque
 
 					s.noteFailure("", turnErr)
 
-					if err := s.save(); err != nil {
+					if err := s.saveTurn(); err != nil {
 						turnErr = errors.Join(turnErr, fmt.Errorf("save diagnostic: %w", err))
 					}
 				}
@@ -167,7 +167,7 @@ func (a *Agent) turn(ctx context.Context, input Input, steer *Steering, maxReque
 			}
 
 			s.interrupt()
-			s.Failures = append(s.Failures, Failure{After: len(s.Messages), Text: safeFailure(turnErr), RanTool: ranTool, Interrupted: true})
+			s.appendFailure(Failure{Text: safeFailure(turnErr), RanTool: ranTool, Interrupted: true})
 		}
 
 		a.pendingSkills = nil
@@ -241,6 +241,8 @@ func (a *Agent) turn(ctx context.Context, input Input, steer *Steering, maxReque
 		if err != nil {
 			return "", err
 		}
+
+		reply.ReplayOrigin = a.replayOrigin()
 
 		if len(reply.Calls) == 0 {
 			if !final && reply.measured {

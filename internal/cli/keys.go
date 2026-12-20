@@ -23,6 +23,10 @@ import (
 
 func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	c.frame = 0
+	if c.confirmModel != nil && !k.Paste {
+		return c.modelApproval(k.String())
+	}
+
 	if c.operation == generatingBrief {
 		if k.Type == tea.KeyEsc || k.Type == tea.KeyCtrlC {
 			c.stopping = true
@@ -33,6 +37,10 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	}
 
 	if k.Paste {
+		if c.confirmModel != nil {
+			return nil
+		}
+
 		c.editor.InsertString(c.foldPaste(string(k.Runes)))
 		c.pos = len(c.history)
 		c.suggest()
@@ -161,21 +169,22 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return c.pasteClipboard()
 	case "ctrl+l":
 		return c.clearScreen()
+	case "alt+c":
+		return c.copyLastAnswer()
 	case "ctrl+o":
 		c.toggleBash()
 		return nil
 	case "ctrl+d":
+		if c.modelMenu() && len(c.menu) > 0 {
+			c.markDefaultModel()
+			return nil
+		}
+
 		if value == "" && c.cancel == nil {
 			return tea.Quit
 		}
 	case "ctrl+p":
-		if len(c.images) > 0 {
-			c.add("Esc removes the last image before switching models")
-			return nil
-		}
-
-		if c.cancel != nil {
-			c.add("Model switch available after this turn")
+		if c.pasting || c.cancel != nil && c.operation != answering {
 			return nil
 		}
 
@@ -278,13 +287,13 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 			}
 
 			name, _, _ := strings.Cut(command, " ")
-			if name != "/paste" && name != "/queue" {
+			if name != "/paste" && name != "/queue" && name != "/clip" && name != "/copy" {
 				if len(c.images) > 0 {
 					c.add("Send the images first or press Esc to remove them")
 					return nil
 				}
 
-				if c.cancel != nil {
+				if c.cancel != nil && (name != "/model" || c.operation != answering) {
 					return nil
 				}
 			}

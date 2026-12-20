@@ -36,7 +36,7 @@ func (s *Session) Reference(id string) (string, error) {
 		return "", err
 	}
 
-	if source.Endpoint != s.Endpoint {
+	if source.Endpoint != s.Endpoint || source.Binding != s.Binding {
 		return "", errors.New("cannot reference a chat from another endpoint")
 	}
 

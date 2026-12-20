@@ -126,7 +126,7 @@ echo '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":8,"windowDuration
 
 	c.Update(cmd())
 
-	if len(c.thread) != 0 || !strings.Contains(c.status(), "Codex · 7d 92% left") {
+	if len(c.thread) != 0 || !strings.Contains(c.status(), "7d 92% left") {
 		t.Fatal(c.status())
 	}
 

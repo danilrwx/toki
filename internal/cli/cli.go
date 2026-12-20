@@ -437,6 +437,8 @@ func (cfg configFile) decode(config string, data []byte) (configFile, error) {
 		return cfg, fmt.Errorf("%s: %w", config, err)
 	}
 
+	cfg.loadDefaultModel()
+
 	return cfg, nil
 }
 
