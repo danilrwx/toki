@@ -68,15 +68,16 @@ func nextOrder(root string) (uint64, error) {
 		return 0, err
 	}
 
-	_, published := selectionPointer(root)
-	if n == 0 || n < published {
+	if n == 0 || selectionPointer(root) == "" {
 		id, err := recoverSelection(root)
 		if err != nil && !errors.Is(err, ErrNoSession) {
 			return 0, err
 		}
 
 		if id != "" {
-			n, err = readOrder(filepath.Join(root, id, "selected"))
+			published, err := readOrder(filepath.Join(root, id, "selected"))
+			n = max(n, published)
+
 			if err != nil {
 				return 0, err
 			}
@@ -178,6 +179,10 @@ func (fileStore) activate(s *Session, a activity) error {
 			return nil
 		}
 
+		if seq == a.order {
+			linkSelection(s.root, s.dir)
+		}
+
 		if err := writePrivate(s.root, "latest", []byte(s.ID())); err != nil {
 			if id, _ := latestID(s.root); id != s.ID() {
 				return fmt.Errorf("chat %s saved, but selection failed: %w", s.ID(), err)
@@ -186,4 +191,17 @@ func (fileStore) activate(s *Session, a activity) error {
 
 		return nil
 	})
+}
+
+// Only a fast-path hint: on filesystems without hard links, readers scan
+// markers. Never modify a shared inode; reservations always replace it.
+// Both the session and project are locked by the caller.
+func linkSelection(root, dir string) {
+	tmp := filepath.Join(dir, ".activity-link")
+	if err := os.Link(filepath.Join(dir, "selected"), tmp); err != nil {
+		return
+	}
+	defer func() { _ = os.Remove(tmp) }()
+
+	_ = os.Rename(tmp, filepath.Join(root, "activity-seq"))
 }

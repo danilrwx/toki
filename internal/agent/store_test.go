@@ -302,3 +302,30 @@ func TestRecoverActivityCounter(t *testing.T) {
 		})
 	}
 }
+
+func TestRestoreBothActivityFiles(t *testing.T) {
+	home := t.TempDir()
+
+	a, b := persistedAgent(t, home).session, persistedAgent(t, home).session
+	for name, value := range map[string]string{"latest": a.ID(), "activity-seq": "1"} {
+		if err := writePrivate(a.root, name, []byte(value)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if id, err := latestID(a.root); err != nil || id != b.ID() {
+		t.Fatal("stale pair", id, err)
+	}
+
+	if err := a.activateAt(time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Remove(filepath.Join(a.root, "latest")); err != nil {
+		t.Fatal(err)
+	}
+
+	if id, err := latestID(a.root); err != nil || id != a.ID() {
+		t.Fatal("duplicate order", id, err)
+	}
+}

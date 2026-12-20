@@ -367,36 +367,42 @@ func (s *Session) appendJournal() (int64, error) {
 // journals. A locked chat is still the requested chat, never a reason to
 // silently select another one. Legacy directories have no selection marker.
 func latestID(root string) (string, error) {
-	// A reservation can outlive a canceled turn. A gap can also mean the
-	// writer stopped between replacing selected and latest. Check markers then.
-	n, err := readOrder(filepath.Join(root, "activity-seq"))
-	if err == nil {
-		if id, order := selectionPointer(root); id != "" && order == n {
-			return id, nil
-		}
+	if id := selectionPointer(root); id != "" {
+		return id, nil
 	}
 
 	return recoverSelection(root)
 }
 
-func selectionPointer(root string) (string, uint64) {
+// A matching number alone is not proof: both root files may come from an
+// older backup. Only trust the fast path when the counter and selected
+// marker are the same immutable file. Copies and old layouts use recovery.
+func selectionPointer(root string) string {
 	path := filepath.Join(root, "latest")
 
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 64 {
-		return "", 0
+		return ""
 	}
 
 	data, err := os.ReadFile(path)
 
 	id := string(data)
 	if err != nil || !validID(id) || !savedDirectory(filepath.Join(root, id)) {
-		return "", 0
+		return ""
 	}
 
-	n, _ := readOrder(filepath.Join(root, id, "selected"))
+	seq, err := os.Lstat(filepath.Join(root, "activity-seq"))
+	if err != nil || !seq.Mode().IsRegular() {
+		return ""
+	}
 
-	return id, n
+	mark, err := os.Lstat(filepath.Join(root, id, "selected"))
+	if err != nil || !os.SameFile(seq, mark) {
+		return ""
+	}
+
+	return id
 }
 
 func recoverSelection(root string) (string, error) {
