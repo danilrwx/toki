@@ -85,7 +85,7 @@ func Run(ctx context.Context, version string, auto bool) (tag string, err error)
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 
-	return install(ctx, version, path, releaseKey)
+	return updater{}.install(ctx, version, path, releaseKey)
 }
 
 // A failed or interrupted check reserves one hour. Only a successful check
@@ -144,13 +144,15 @@ func reserve() (func(bool), error) {
 	}, nil
 }
 
-func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
+type updater struct{ transport http.RoundTripper }
+
+func (u updater) fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	client := http.Client{CheckRedirect: func(r *http.Request, via []*http.Request) error {
+	client := http.Client{Transport: u.transport, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		if len(via) > 4 || r.URL.Scheme != "https" || r.URL.Host != "release-assets.githubusercontent.com" {
 			return http.ErrUseLastResponse
 		}
@@ -176,7 +178,7 @@ func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
 	return data, err
 }
 
-func install(ctx context.Context, version, path, key string) (string, error) {
+func (u updater) install(ctx context.Context, version, path, key string) (string, error) {
 	current, err := os.Open(path)
 	if err != nil {
 		return "", err
@@ -192,7 +194,7 @@ func install(ctx context.Context, version, path, key string) (string, error) {
 		return "", err
 	}
 
-	data, err := fetch(ctx, "https://api.github.com/repos/"+repo+"/releases/latest", 1<<20)
+	data, err := u.fetch(ctx, "https://api.github.com/repos/"+repo+"/releases/latest", 1<<20)
 	if err != nil {
 		return "", err
 	}
@@ -241,7 +243,7 @@ func install(ctx context.Context, version, path, key string) (string, error) {
 
 	base := "https://github.com/" + repo + "/releases/download/" + release.Tag + "/" + archive
 
-	signature, err := fetch(ctx, base+".sig", ed25519.SignatureSize)
+	signature, err := u.fetch(ctx, base+".sig", ed25519.SignatureSize)
 	if err != nil {
 		return "", fmt.Errorf("release signature: %w", err)
 	}
@@ -251,7 +253,7 @@ func install(ctx context.Context, version, path, key string) (string, error) {
 		return "", errors.New("invalid release signature")
 	}
 
-	raw, err := fetch(ctx, base, 64<<20)
+	raw, err := u.fetch(ctx, base, 64<<20)
 	if err != nil {
 		return "", err
 	}

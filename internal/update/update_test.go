@@ -73,9 +73,6 @@ func TestUpdate(t *testing.T) {
 	}
 
 	asset := "toki_" + runtime.GOOS + "_" + arch + ".tar.gz"
-	old := http.DefaultTransport
-
-	t.Cleanup(func() { http.DefaultTransport = old })
 
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -87,7 +84,7 @@ func TestUpdate(t *testing.T) {
 	badSignature := true
 	bad := true
 	downloads := 0
-	http.DefaultTransport = transport(func(r *http.Request) (*http.Response, error) {
+	u := updater{transport: transport(func(r *http.Request) (*http.Response, error) {
 		var body string
 
 		switch r.URL.String() {
@@ -112,25 +109,25 @@ func TestUpdate(t *testing.T) {
 		}
 
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
-	})
+	})}
 
 	for _, version := range []string{"v0.10.0", "v1.0.0"} {
-		if tag, err := install(t.Context(), version, path, key); err != nil || tag != "" || downloads != 0 {
+		if tag, err := u.install(t.Context(), version, path, key); err != nil || tag != "" || downloads != 0 {
 			t.Fatal(tag, err)
 		}
 	}
 
-	if tag, err := install(t.Context(), "v0.9.0", path, ""); err != nil || tag != "v0.10.0" || downloads != 0 {
+	if tag, err := u.install(t.Context(), "v0.9.0", path, ""); err != nil || tag != "v0.10.0" || downloads != 0 {
 		t.Fatal("unmanaged builds must only notify", tag, err)
 	}
 
-	if _, err := install(t.Context(), "v0.9.0", path, key); err == nil || !strings.Contains(err.Error(), "signature") || downloads != 0 {
+	if _, err := u.install(t.Context(), "v0.9.0", path, key); err == nil || !strings.Contains(err.Error(), "signature") || downloads != 0 {
 		t.Fatal("bad signature accepted", err)
 	}
 
 	badSignature = false
 
-	if _, err := install(t.Context(), "v0.9.0", path, key); err == nil {
+	if _, err := u.install(t.Context(), "v0.9.0", path, key); err == nil {
 		t.Fatal("bad digest accepted")
 	}
 
@@ -152,7 +149,7 @@ func TestUpdate(t *testing.T) {
 		t.Fatal("cancelled update", err)
 	}
 
-	if tag, err := install(t.Context(), "v0.9.0", path, key); err != nil || tag != "v0.10.0" {
+	if tag, err := u.install(t.Context(), "v0.9.0", path, key); err != nil || tag != "v0.10.0" {
 		t.Fatal(tag, err)
 	}
 

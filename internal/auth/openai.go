@@ -89,7 +89,7 @@ func (p Profile) Login(ctx context.Context, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
-	c, err := authorize(ctx, listener, out, id, tokenURL)
+	c, err := p.authorize(ctx, listener, out, id, tokenURL)
 	if err != nil {
 		return err
 	}
@@ -97,7 +97,7 @@ func (p Profile) Login(ctx context.Context, out io.Writer) error {
 	return p.locked(func(path string) error { return save(path, c) })
 }
 
-func authorize(ctx context.Context, l net.Listener, out io.Writer, id, endpoint string) (credential, error) {
+func (p Profile) authorize(ctx context.Context, l net.Listener, out io.Writer, id, endpoint string) (credential, error) {
 	state, verifier := oauth2.GenerateVerifier(), oauth2.GenerateVerifier()
 	cfg := oauth2.Config{ClientID: "dynamic_agent_client", RedirectURL: redirectURI, Endpoint: oauth2.Endpoint{AuthURL: authorizeURL}, Scopes: []string{"openid", "profile", "email", "offline_access", "resource.invoke", directScope}}
 	link := cfg.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("resource", OpenAI), oauth2.SetAuthURLParam("agent_name_hint", "Toki"), oauth2.SetAuthURLParam("ext_agent_host_id", id), oauth2.SetAuthURLParam("nonce", oauth2.GenerateVerifier()))
@@ -111,7 +111,7 @@ func authorize(ctx context.Context, l net.Listener, out io.Writer, id, endpoint 
 		return credential{}, errors.New("OpenAI login declined or incomplete")
 	}
 
-	return exchange(ctx, endpoint, url.Values{"grant_type": {"authorization_code"}, "client_id": {q.Get("client_id")}, "code": {q.Get("code")}, "code_verifier": {verifier}, "redirect_uri": {redirectURI}})
+	return p.exchange(ctx, endpoint, url.Values{"grant_type": {"authorization_code"}, "client_id": {q.Get("client_id")}, "code": {q.Get("code")}, "code_verifier": {verifier}, "redirect_uri": {redirectURI}})
 }
 
 func callback(ctx context.Context, l net.Listener, out io.Writer, link, state string) (url.Values, error) {
@@ -153,7 +153,7 @@ func callback(ctx context.Context, l net.Listener, out io.Writer, link, state st
 	}
 }
 
-func exchange(ctx context.Context, endpoint string, form url.Values) (credential, error) {
+func (p Profile) exchange(ctx context.Context, endpoint string, form url.Values) (credential, error) {
 	form.Set("resource", OpenAI)
 
 	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, strings.NewReader(form.Encode()))
@@ -163,7 +163,7 @@ func exchange(ctx context.Context, endpoint string, form url.Values) (credential
 
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	client := http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := p.oauthClient()
 
 	res, err := client.Do(req)
 	if err != nil {
