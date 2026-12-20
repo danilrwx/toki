@@ -30,7 +30,7 @@ func TestStatuslineEditorMovesAndSaves(t *testing.T) {
 	press(tea.KeyEnter)
 
 	screen := ansi.Strip(c.View())
-	if !strings.Contains(screen, "Space Toggle") || !strings.Contains(screen, "Disabled") || !strings.Contains(strings.Split(screen, "\n")[2], "Right") {
+	if !strings.Contains(screen, "Space Toggle") || !strings.Contains(screen, "Disabled") || !strings.Contains(strings.Split(screen, "\n")[1], "Right") {
 		t.Fatal(screen)
 	}
 
@@ -194,7 +194,7 @@ func TestStatuslinePanelResizeAndMouse(t *testing.T) {
 	c := testChat(t)
 	c.openStatuslineEditor()
 	c.view.MouseWheelEnabled = true
-	click := tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 44, Y: 3}
+	click := tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 44, Y: 2}
 	c.Update(click)
 
 	if c.displayStatusline().Has(config.WidgetContext) || !strings.Contains(ansi.Strip(c.View()), "❯ [ ] Context") {
@@ -215,6 +215,10 @@ func TestStatuslinePanelResizeAndMouse(t *testing.T) {
 			screen := ansi.Strip(c.View())
 
 			rows := strings.Split(screen, "\n")
+			if size.Height >= 18 && (!strings.HasPrefix(rows[0], "╭─ Toki · Configure status line") || !strings.HasPrefix(rows[size.Height-4], "╰")) {
+				t.Fatal(screen)
+			}
+
 			if len(rows) != size.Height || strings.Count(screen, "❯") != 1 {
 				t.Fatal(size, screen)
 			}
@@ -263,8 +267,8 @@ func TestStatuslineMouseRegroupsBeforeTogglingTarget(t *testing.T) {
 	c.openStatuslineEditor()
 	c.view.MouseWheelEnabled = true
 
-	for _, y := range []int{3, 4} {
-		c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 4, Y: y})
+	for _, y := range []int{2, 3} {
+		c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 6, Y: y})
 	}
 
 	e := c.statuslineEdit

@@ -118,37 +118,28 @@ func (e *statuslineEditor) cellText(cell statuslineCell) string {
 	return "   " + label
 }
 
-func (c *chat) statuslineCells() []statuslineCell {
-	top := 0
-	if c.height >= 18 {
-		top = 2
+// Keep the preview at full terminal width, outside the widget grid.
+func (c *chat) statuslineGrid() (width, height, left, top int) {
+	width, height = c.width, c.height-statuslineFooterRows
+	if c.height >= 18 && c.width >= 48 {
+		return width - 4, height - 2, 2, 1
 	}
 
-	cells := c.statuslineEdit.cells(c.width, c.height-top-statuslineFooterRows)
-	for i := range cells {
-		cells[i].y += top
-	}
-
-	return cells
+	return width, height, 0, 0
 }
 
 func (c *chat) statuslineView() string {
 	e := c.statuslineEdit
-	rows := make([]string, c.height)
+	width, body, _, top := c.statuslineGrid()
 
-	body := c.height - statuslineFooterRows
-	for _, cell := range c.statuslineCells() {
+	rows := make([]string, body+1)
+	for _, cell := range e.cells(width, body) {
 		if cell.y < 0 || cell.y >= body {
 			continue
 		}
 
 		row := rows[cell.y]
 		rows[cell.y] = row + strings.Repeat(" ", max(0, cell.x-ansi.StringWidth(row))) + ansi.Truncate(e.cellText(cell), cell.width, "…")
-	}
-
-	if c.height >= 18 {
-		rows[0] = ansi.Truncate(terminal.Accent.Render(" Configure status line"), c.width, "…")
-		rows[1] = ""
 	}
 
 	selected := e.groups[e.group][e.index]
@@ -175,19 +166,20 @@ func (c *chat) statuslineView() string {
 		keys, actions = " Space · ←→ · Shift+↑↓ · Tab", " Enter Save · Esc Back · R Reset"
 	}
 
-	rows[body+1] = terminal.Dim.Render(keys)
-	rows[body+2] = terminal.Dim.Render(actions)
-
-	rows[body+3] = c.status()
-	if rows[body+3] == "" {
-		rows[body+3] = terminal.Dim.Render(" No visible widgets")
+	preview := c.status()
+	if preview == "" {
+		preview = terminal.Dim.Render(" No visible widgets")
 	}
 
-	for i := body; i < len(rows); i++ {
-		rows[i] = ansi.Truncate(rows[i], c.width, "…")
+	var grid string
+	if top != 0 {
+		grid = panelScreen("Configure status line", rows, keys, c.width, c.height-2)
+	} else {
+		rows[body] = ansi.Truncate(rows[body], width, "…")
+		grid = strings.Join(rows, "\n") + "\n" + terminal.Dim.Render(ansi.Truncate(keys, width, "…"))
 	}
 
-	return strings.Join(rows, "\n")
+	return grid + "\n" + terminal.Dim.Render(ansi.Truncate(actions, c.width, "…")) + "\n" + ansi.Truncate(preview, c.width, "…")
 }
 
 func (c *chat) statuslineMouse(m tea.MouseMsg) tea.Cmd {
@@ -203,12 +195,15 @@ func (c *chat) statuslineMouse(m tea.MouseMsg) tea.Cmd {
 	case tea.MouseButtonLeft:
 		e := c.statuslineEdit
 
-		body := c.height - statuslineFooterRows
-		if m.Y >= body || c.height >= 18 && m.Y < 2 {
+		width, body, left, top := c.statuslineGrid()
+		m.X -= left
+
+		m.Y -= top
+		if m.Y >= body || m.Y < 0 {
 			return nil
 		}
 
-		for _, cell := range c.statuslineCells() {
+		for _, cell := range e.cells(width, body) {
 			if cell.index >= 0 && m.Y == cell.y && m.X >= cell.x && m.X < cell.x+cell.width {
 				e.focus(cell.group, cell.index)
 
