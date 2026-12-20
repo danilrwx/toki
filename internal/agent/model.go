@@ -148,6 +148,7 @@ func (a *Agent) switchModel(alias string, model Model, approved bool) error {
 	}
 
 	if changed {
+		next.AffinityRoot = ""
 		next.Endpoint = endpointID(model)
 		next.Binding = connectionID(model)
 		next.cacheKey = fmt.Sprintf("%x", sha256.Sum256([]byte(next.Endpoint+"/"+next.ID())))

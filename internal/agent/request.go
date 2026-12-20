@@ -42,13 +42,13 @@ func (r completion) reported() bool {
 }
 
 type modelRequest struct {
-	preview             func(string)
-	model               generation
-	history             []message
-	mode                requestMode
-	tools               []mcp.Definition
-	retention, cacheKey string
-	prefix              prefixState
+	preview                        func(string)
+	model                          generation
+	history                        []message
+	mode                           requestMode
+	tools                          []mcp.Definition
+	retention, cacheKey, promptKey string
+	prefix                         prefixState
 }
 
 type completer interface {
@@ -83,7 +83,7 @@ func (a *Agent) complete(ctx context.Context, history []message, mode requestMod
 		mode = textOnly
 	}
 
-	req := modelRequest{preview: preview, model: a.model, history: a.portableHistory(history), mode: mode, tools: defs, retention: a.Retention(), cacheKey: a.session.cacheKey, prefix: a.prefix}
+	req := modelRequest{preview: preview, model: a.model, history: a.portableHistory(history), mode: mode, tools: defs, retention: a.Retention(), cacheKey: a.session.cacheKey, promptKey: a.session.promptKey(), prefix: a.prefix}
 
 	reply, err := a.backend.Complete(ctx, req)
 

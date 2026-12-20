@@ -112,7 +112,7 @@ func (input modelRequest) body(m provider) map[string]any {
 	history, mode := input.history, input.mode
 
 	var body map[string]any
-	// Use the same session identity for prompt caching and HTTP routing.
+
 	retention := input.retention
 
 	useAffinity := retention != "" && input.cacheKey != ""
@@ -123,7 +123,7 @@ func (input modelRequest) body(m provider) map[string]any {
 		}
 
 		if useAffinity {
-			body["prompt_cache_key"] = input.cacheKey
+			body["prompt_cache_key"] = input.promptKey
 		}
 	} else {
 		body = input.model.chatBody(history)

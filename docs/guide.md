@@ -516,3 +516,7 @@ For signed releases the maintainer configures the GitHub Actions variable `TOKI_
 ### Social preview
 
 `make social-preview` regenerates [the ibis cover](social-ibis.png) and [the terminal cover](social-terminal.png). Both are 1280 × 640 PNGs under 1 MiB. Upload one under **Settings → General → Social preview** on GitHub. Committing the PNG alone does not update the repository's Open Graph image.
+
+### Branch cache routing
+
+Forking or editing a prompt on the same connection preserves the OpenAI Responses prompt cache key, not the HTTP session ID. Only an unchanged prefix is eligible for reuse. The provider determines cache hits.

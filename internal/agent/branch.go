@@ -67,6 +67,7 @@ func (a *Agent) branch(fork, inheritEffort bool, instructions string) (*Session,
 		return next, child, nil
 	}
 
+	next.inheritAffinity(s)
 	next.Parent = filepath.Base(s.dir)
 	next.Messages = slices.Clone(s.Messages)
 	next.inheritCheckpoint(s)
@@ -148,6 +149,7 @@ func (a *Agent) EditBranch(index int) (*Session, *Agent, error) {
 		return nil, nil, err
 	}
 
+	next.inheritAffinity(s)
 	next.Parent = s.ID()
 
 	next.Messages = slices.Clone(s.Messages[:index])
