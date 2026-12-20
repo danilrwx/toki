@@ -434,6 +434,10 @@ func writePrivate(dir, name string, data []byte) error {
 }
 
 func writePrivateFile(dir, name string, write func(io.Writer) error) error {
+	return writePrivateFileAt(dir, name, time.Time{}, write)
+}
+
+func writePrivateFileAt(dir, name string, at time.Time, write func(io.Writer) error) error {
 	f, err := os.CreateTemp(dir, ".session-")
 	if err != nil {
 		return err
@@ -443,6 +447,12 @@ func writePrivateFile(dir, name string, write func(io.Writer) error) error {
 	writeErr := write(f)
 	if err := errors.Join(writeErr, f.Close()); err != nil {
 		return err
+	}
+
+	if !at.IsZero() {
+		if err := os.Chtimes(f.Name(), at, at); err != nil {
+			return err
+		}
 	}
 
 	return os.Rename(f.Name(), filepath.Join(dir, name))

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -46,7 +47,12 @@ func readOrder(path string) (uint64, error) {
 		return 0, err
 	}
 
-	return strconv.ParseUint(string(raw), 10, 64)
+	order, err := strconv.ParseUint(string(raw), 10, 64)
+	if err != nil {
+		return 0, errors.New("invalid activity marker")
+	}
+
+	return order, nil
 }
 
 // Caller holds the project directory lock.
@@ -100,6 +106,7 @@ func (s *Session) beginActivity(ctx context.Context, at time.Time) error {
 
 func (s *Session) finishActivity()               { s.pendingActivity = activity{} }
 func (s *Session) activateAt(at time.Time) error { return s.publish(activity{at: at}) }
+
 func (s *Session) publish(a activity) error {
 	if s.dir == "" {
 		return nil
@@ -145,11 +152,8 @@ func (fileStore) activate(s *Session, a activity) error {
 			return nil
 		}
 
-		if err := writePrivate(s.dir, "selected", []byte(strconv.FormatUint(a.order, 10))); err != nil {
-			return err
-		}
-
-		if err := os.Chtimes(filepath.Join(s.dir, "selected"), a.at, a.at); err != nil {
+		// Readers must see the order and display time of the same activity.
+		if err := writePrivateFileAt(s.dir, "selected", a.at, func(w io.Writer) error { _, err := fmt.Fprint(w, a.order); return err }); err != nil {
 			return err
 		}
 

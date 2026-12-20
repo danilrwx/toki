@@ -220,3 +220,48 @@ func TestActivityOrderSurvivesClockSkewAndPointerLoss(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectionMigratesUnnumberedMarkers(t *testing.T) {
+	home := t.TempDir()
+
+	a, b := persistedAgent(t, home).session, persistedAgent(t, home).session
+	for _, name := range []string{"latest", "activity-seq"} {
+		if err := os.Remove(filepath.Join(a.root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	now := time.Now().Truncate(time.Second)
+
+	for i, s := range []*Session{a, b} {
+		path := filepath.Join(s.dir, "selected")
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		at := now.Add(time.Duration(i) * time.Minute)
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if id, err := latestID(a.root); err != nil || id != b.ID() {
+		t.Fatal("legacy", id, err)
+	}
+
+	if err := a.activateAt(now); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Remove(filepath.Join(a.root, "latest")); err != nil {
+		t.Fatal(err)
+	}
+
+	if id, err := latestID(a.root); err != nil || id != a.ID() {
+		t.Fatal("migration", id, err)
+	}
+
+	if got, err := sessionUpdated(a.dir); err != nil || !got.Equal(now) {
+		t.Fatal(got, err)
+	}
+}
