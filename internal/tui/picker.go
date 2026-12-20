@@ -21,6 +21,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/terminal"
 )
 
@@ -141,7 +142,14 @@ func (c *chat) sessionMenu(query string, reference bool) {
 
 	short := func(id string) string { return id[max(0, len(id)-5):] }
 
-	for _, s := range c.sessions {
+	list := c.sessions
+
+	var levels map[string]int
+	if c.resumeTree && !reference {
+		list, levels = sessionTree(list)
+	}
+
+	for _, s := range list {
 		if reference && s.Current {
 			continue
 		}
@@ -156,6 +164,10 @@ func (c *chat) sessionMenu(query string, reference bool) {
 		}
 
 		label += s.Title
+		if depth := levels[s.ID]; depth > 0 {
+			label = strings.Repeat("  ", min(10, depth-1)) + "└─ " + label
+		}
+
 		if rank(label, strings.ToLower(strings.TrimSpace(query))) >= 0 {
 			value := "/resume " + s.ID
 			if reference {
@@ -165,4 +177,45 @@ func (c *chat) sessionMenu(query string, reference bool) {
 			c.menu = append(c.menu, choice{value, strings.Map(terminal.Clean, label)})
 		}
 	}
+}
+
+// A deleted parent makes its children roots. Visit each ID at most once,
+// including malformed cycles in imported metadata.
+func sessionTree(list []agent.Summary) ([]agent.Summary, map[string]int) {
+	children := make(map[string][]agent.Summary)
+
+	ids := make(map[string]bool)
+	for _, s := range list {
+		ids[s.ID] = true
+		children[s.Parent] = append(children[s.Parent], s)
+	}
+
+	levels := make(map[string]int)
+	ordered := make([]agent.Summary, 0, len(list))
+
+	var walk func(agent.Summary, int)
+
+	walk = func(s agent.Summary, level int) {
+		if _, seen := levels[s.ID]; seen {
+			return
+		}
+
+		levels[s.ID] = level
+
+		ordered = append(ordered, s)
+		for _, child := range children[s.ID] {
+			walk(child, level+1)
+		}
+	}
+	for _, s := range list {
+		if !ids[s.Parent] {
+			walk(s, 0)
+		}
+	}
+
+	for _, s := range list {
+		walk(s, 0)
+	}
+
+	return ordered, levels
 }

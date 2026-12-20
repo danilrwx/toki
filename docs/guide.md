@@ -234,7 +234,7 @@ tk -c -p 'Which tests are left?'  # latest session, one more turn
 | `/reload` | Read configuration, skills, project instructions and MCP definitions again. Changed instructions apply to future turns, not past messages. If the active alias now points to another model or connection, Toki keeps the previous configuration. |
 | `/rename TITLE` | Change the title shown in `/resume` without changing the session ID or sending a model request. |
 
-`/session` shows the full ID, model and message count. `/resume` supports fuzzy search and marks branches with `↳ #parent`. Editing an earlier request branches just before that message. Neither branching nor resuming restores project files, changes the working tree or replays old commands.
+`/session` shows the full ID, model and message count. In `/resume`, Tab switches between recent sessions and a nested tree. The picker supports fuzzy search and marks branches with `↳ #parent`. Editing an earlier request branches just before that message. Neither branching nor resuming restores project files, changes the working tree or replays old commands.
 
 Handoff sends the current history to the selected provider and can cost as much as another full-context request. The extraction counts toward the source chat. The original remains intact. Preparing the draft alone does not make the new chat the latest saved conversation.
 

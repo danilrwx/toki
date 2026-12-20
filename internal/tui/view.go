@@ -327,6 +327,8 @@ func (c *chat) editorHint() string {
 		spacer = terminal.Dim.Render(ansi.Truncate("↑↓ select · Enter switch · Ctrl+D default · Esc cancel", c.width, "…"))
 	} else if strings.HasPrefix(c.editor.Value(), settingsPrefix) {
 		spacer = terminal.Dim.Render(ansi.Truncate("Settings · ↑↓ select · Enter save · Esc back", c.width, "…"))
+	} else if strings.HasPrefix(c.editor.Value(), "/resume ") {
+		spacer = terminal.Dim.Render(ansi.Truncate("Tab list/tree · ↑↓ select · Enter resume · Esc cancel", c.width, "…"))
 	} else if c.picker == "search" {
 		hint := "Search · ↑↓ select · Enter jump · Esc back"
 		if len(c.menu) == 0 {
