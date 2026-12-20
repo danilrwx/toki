@@ -14,7 +14,10 @@
 
 package agent
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 // Usage includes counters reported on rejected responses. A missing counter is not a measured zero.
 type Usage struct {
@@ -22,6 +25,7 @@ type Usage struct {
 	Requests, Input, Output, Cached int
 	Complete, CacheKnown, CostKnown bool
 	Cost                            float64
+	ReferenceCost                   bool `json:",omitempty"`
 }
 
 func measure(m completion, p *Prices) Usage {
@@ -31,18 +35,29 @@ func measure(m completion, p *Prices) Usage {
 		u.Cached = *m.cached
 	}
 
-	if p != nil && u.Complete && u.CacheKnown && p.Input > 0 && p.Output > 0 && (u.Cached == 0 || p.Cached != nil && *p.Cached >= 0) {
+	if p != nil && p.Long != nil && u.Input > p.Above {
+		p = p.Long
+	}
+
+	if p != nil && u.Complete && u.CacheKnown && p.Input > 0 && p.Output > 0 && validRate(p.Input) && validRate(p.Output) && (u.Cached == 0 || p.Cached != nil && validRate(*p.Cached)) {
 		u.Cost = float64(u.Input-u.Cached)*p.Input + float64(u.Output)*p.Output
 		if u.Cached > 0 {
 			u.Cost += float64(u.Cached) * (*p.Cached)
 		}
 
 		u.Cost /= 1e6
-		u.CostKnown = true
+		u.CostKnown = validRate(u.Cost)
+
+		u.ReferenceCost = u.CostKnown && p.Reference
+		if !u.CostKnown {
+			u.Cost = 0
+		}
 	}
 
 	return u
 }
+
+func validRate(n float64) bool { return n >= 0 && !math.IsNaN(n) && !math.IsInf(n, 0) }
 
 func (u *Usage) add(v Usage) {
 	if v.Requests == 0 {
@@ -64,6 +79,15 @@ func (u *Usage) add(v Usage) {
 	u.Complete = u.Complete && v.Complete
 	u.CacheKnown = u.CacheKnown && v.CacheKnown
 	u.CostKnown = u.CostKnown && v.CostKnown
+	u.ReferenceCost = u.ReferenceCost || v.ReferenceCost
+}
+
+// ReplyStats records the displayed counters at the time an answer was saved.
+// These fields are local journal metadata and never go to a provider.
+type ReplyStats struct {
+	Elapsed time.Duration `json:"elapsed"`
+	Request Usage         `json:"request"`
+	Turn    Usage         `json:"turn"`
 }
 
 // Stats is a small read-only snapshot, independent of the journal representation.

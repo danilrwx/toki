@@ -457,7 +457,7 @@ func (a *Agent) worthCompacting(saving int) bool {
 		return false
 	}
 
-	if p := a.model.Prices; p != nil && p.Input > 0 && p.Cached != nil && *p.Cached >= 0 {
+	if p := a.model.Prices; p != nil && !p.Reference && p.Input > 0 && p.Cached != nil && *p.Cached >= 0 {
 		return float64(saving)*p.Input > float64(sample.Read)*(p.Input-*p.Cached)
 	}
 

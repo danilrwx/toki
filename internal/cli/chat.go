@@ -104,7 +104,7 @@ type result struct {
 }
 type tick struct{}
 
-func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg configFile, alias, input string, workspace skills.Workspace, names []string, onExit func(*agent.Session)) error {
+func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg configFile, model agent.Model, alias, input string, workspace skills.Workspace, names []string, onExit func(*agent.Session)) error {
 	c := &chat{
 		terminal: out, ctx: ctx, cfg: cfg, initial: input, workspace: workspace,
 		inputState: inputState{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, width: 80, height: 24,
@@ -121,8 +121,6 @@ func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg config
 	p := tea.NewProgram(c, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithoutSignalHandler())
 
 	c.emit = func(event agent.ToolEvent) { p.Send(event) }
-
-	model := cfg.Models[alias]
 
 	a, err := c.startAgent(s, model, alias, names)
 	if err != nil {
@@ -164,6 +162,9 @@ func (c *chat) showHistory() {
 			c.thread = append(c.thread, entry{prefix: inputPrompt, text: strings.Map(clean, attachmentLine(len(item.Images))+previewPrompt(item.Text))})
 		case agent.AnswerEntry:
 			c.thread = append(c.thread, entry{text: strings.Map(clean, item.Text)})
+			if item.Reply != nil {
+				c.thread = append(c.thread, entry{prefix: "stats", text: replyStatsLabel(*item.Reply)})
+			}
 		case agent.FailureEntry:
 			label := strings.Map(clean, item.Text)
 			if item.RanTool {
@@ -384,7 +385,13 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.add("! " + m.err.Error() + suffix)
 		} else {
 			c.message("", m.answer)
-			c.message("stats", turnStats(m.elapsed, c.agent.Stats().Request))
+
+			label := answerStats(m.elapsed, c.agent.Stats())
+			if stats, ok := c.agent.Session().LastReplyStats(); ok {
+				label = replyStatsLabel(stats)
+			}
+
+			c.message("stats", label)
 		}
 
 		cmd = c.continueWork(m.err == nil)

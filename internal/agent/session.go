@@ -332,6 +332,7 @@ const (
 )
 
 type Entry struct {
+	Reply   *ReplyStats
 	RanTool bool
 	Kind    EntryKind
 	Text    string
@@ -354,7 +355,13 @@ func (m message) entry() (Entry, bool) {
 	case m.Role == "user":
 		return Entry{Kind: UserEntry, Text: m.Content, Images: slices.Clone(m.Images)}, true
 	case m.Role == "assistant" && m.Content != "":
-		return Entry{Kind: AnswerEntry, Text: m.Content}, true
+		e := Entry{Kind: AnswerEntry, Text: m.Content}
+		if m.Reply != nil {
+			value := *m.Reply
+			e.Reply = &value
+		}
+
+		return e, true
 	case m.Role == "tool" && m.Command != "":
 		return Entry{Kind: CommandEntry, Text: m.Command}, true
 	default:
@@ -387,6 +394,16 @@ func (s *Session) noteFailure(scope string, err error) {
 	}
 
 	s.Failures = append(s.Failures, Failure{After: len(s.Messages), Text: scope + safeFailure(err)})
+}
+
+func (s *Session) LastReplyStats() (ReplyStats, bool) {
+	if len(s.Messages) > 0 {
+		if reply := s.Messages[len(s.Messages)-1].Reply; reply != nil {
+			return *reply, true
+		}
+	}
+
+	return ReplyStats{}, false
 }
 
 func (s *Session) Last() (string, string) {

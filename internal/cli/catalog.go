@@ -29,6 +29,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/danilrwx/toki/internal/agent"
 )
 
 const (
@@ -57,11 +59,12 @@ func (p provider) cachePath(name string) (string, error) {
 	return filepath.Join(root, "toki", "models", fmt.Sprintf("%x.json", sha256.Sum256([]byte(scope)))), nil
 }
 
-// Keep only the public model ID and explicit window metadata, never the
+// Keep only the public model ID and explicit window and price metadata, never the
 // provider's full catalog response. Old ID-only caches stay readable.
 type modelCatalog struct {
-	IDs     []string       `json:"ids"`
-	Windows map[string]int `json:"windows,omitempty"`
+	IDs     []string                 `json:"ids"`
+	Windows map[string]int           `json:"windows,omitempty"`
+	Prices  map[string]*agent.Prices `json:"prices,omitempty"`
 }
 
 func cachedCatalog(path string) (*modelCatalog, bool) {
@@ -111,7 +114,7 @@ func saveCatalog(path string, catalog *modelCatalog) error {
 	defer func() { _ = os.Remove(f.Name()) }()
 
 	var data any = catalog
-	if len(catalog.Windows) == 0 {
+	if len(catalog.Windows) == 0 && len(catalog.Prices) == 0 {
 		data = catalog.IDs
 	}
 
@@ -174,9 +177,10 @@ func (p provider) fetchCatalog(ctx context.Context, name string) (*modelCatalog,
 
 	var list struct {
 		Data []struct {
-			ID     string
-			Window json.RawMessage `json:"context_window"`
-			Length json.RawMessage `json:"context_length"`
+			ID      string
+			Window  json.RawMessage `json:"context_window"`
+			Length  json.RawMessage `json:"context_length"`
+			Pricing json.RawMessage `json:"pricing"`
 		} `json:"data"`
 	}
 	if len(data) > catalogLimit || json.Unmarshal(data, &list) != nil || list.Data == nil {
@@ -185,6 +189,7 @@ func (p provider) fetchCatalog(ctx context.Context, name string) (*modelCatalog,
 
 	ids := make([]string, 0, len(list.Data))
 	windows := make(map[string]int)
+	prices := make(map[string]*agent.Prices)
 
 	for _, item := range list.Data {
 		if !validModelID(item.ID) {
@@ -192,6 +197,10 @@ func (p provider) fetchCatalog(ctx context.Context, name string) (*modelCatalog,
 		}
 
 		ids = append(ids, item.ID)
+		if price := catalogPrices(item.Pricing, p.BaseURL == "https://openrouter.ai/api/v1"); price != nil {
+			prices[item.ID] = price
+		}
+
 		for _, raw := range []json.RawMessage{item.Window, item.Length} {
 			var n int
 			if len(raw) > 0 && json.Unmarshal(raw, &n) == nil && n > 0 {
@@ -203,7 +212,7 @@ func (p provider) fetchCatalog(ctx context.Context, name string) (*modelCatalog,
 
 	slices.Sort(ids)
 
-	return &modelCatalog{IDs: slices.Compact(ids), Windows: windows}, nil
+	return &modelCatalog{IDs: slices.Compact(ids), Windows: windows, Prices: prices}, nil
 }
 
 func (cfg configFile) loadCatalogs() {
@@ -221,6 +230,7 @@ func (cfg configFile) loadCatalogs() {
 				if catalog != nil {
 					if !fresh {
 						catalog.Windows = nil
+						catalog.Prices = nil
 					}
 
 					cfg.addCatalog(name, catalog)
@@ -238,6 +248,10 @@ func (cfg configFile) addCatalog(name string, catalog *modelCatalog) {
 		m := p.model(name, id)
 		if n := catalog.Windows[id]; n > 0 && m.ContextWindow == 0 {
 			m.ContextWindow = n
+		}
+
+		if m.Prices == nil {
+			m.Prices = catalog.Prices[id]
 		}
 
 		cfg.Models[ref] = m
@@ -345,6 +359,12 @@ func (p provider) listModels(ctx context.Context, name string, refresh bool, log
 
 		if errors.Is(err, errTemporary) && cached != nil {
 			fmt.Fprintln(log, "warning: using cached model IDs:", err)
+
+			if !fresh {
+				cached.Prices = nil
+				cached.Windows = nil
+			}
+
 			return cached, nil
 		}
 
@@ -360,4 +380,26 @@ func (p provider) listModels(ctx context.Context, name string, refresh bool, log
 	}
 
 	return updated, nil
+}
+
+// Print mode does not load every provider catalog. Reuse just the selected
+// provider's local cache if it is fresh. No new request is made here.
+func (cfg configFile) priceModel(model agent.Model) agent.Model {
+	if model.Prices != nil {
+		return model
+	}
+
+	if p, ok := cfg.Providers[model.Provider]; ok && p.Discovery && p.status(model.Provider) != "" {
+		if path, err := p.cachePath(model.Provider); err == nil {
+			if catalog, fresh := cachedCatalog(path); fresh && catalog != nil {
+				model.Prices = catalog.Prices[model.ID]
+			}
+		}
+	}
+
+	if model.Prices == nil {
+		model.Prices = referencePrices(model)
+	}
+
+	return model
 }

@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -471,7 +472,7 @@ func TestModelPickerNewProvider(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if !strings.Contains(c.status(), "ctx 139 tok") {
+		if !strings.Contains(c.status(), "139 tok") {
 			t.Fatal(c.status())
 		}
 	}
@@ -533,5 +534,86 @@ func TestCatalogContextLimits(t *testing.T) {
 
 	if cfg.Models["main"].ContextWindow != 0 || requests.Load() != 1 {
 		t.Fatal("stale window or extra API request")
+	}
+}
+
+func TestCatalogRates(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", home)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/models" {
+			t.Error("unexpected request")
+		}
+
+		_, _ = io.WriteString(w, `{"data":[{"id":"priced","pricing":{"currency":"USD","unit":"per_million_tokens","prompt":"0.15","completion":0.6,"input_cache_read":"0.003"}},{"id":"ids-only"},{"id":"unitless","pricing":{"prompt":1,"completion":2}}]}`)
+	}))
+	defer srv.Close()
+
+	cfg := configFile{Providers: map[string]provider{"flant-fixture": {BaseURL: srv.URL, Auth: "none", Discovery: true}}, Aliases: map[string]string{"cheap": "flant-fixture/priced"}}
+	if err := cfg.prepare(); err != nil {
+		t.Fatal(err)
+	}
+
+	p := cfg.Providers["flant-fixture"]
+	if _, err := p.listModels(t.Context(), "flant-fixture", true, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+
+	selected, _, err := cfg.selectModel("cheap")
+	if err != nil || selected.Prices == nil || selected.Prices.Input != .15 || *selected.Prices.Cached != .003 || selected.Prices.Reference {
+		t.Fatal(selected.Prices, err)
+	}
+
+	cfg.loadCatalogs()
+
+	if cfg.Models["flant-fixture/ids-only"].Prices != nil || cfg.Models["flant-fixture/unitless"].Prices != nil {
+		t.Fatal("guessed tariff")
+	}
+
+	manual := cfg.Models["cheap"]
+	manual.Prices = &agent.Prices{Input: 10, Output: 20}
+
+	cfg.Models["cheap"] = manual
+	if got, _, err := cfg.selectModel("cheap"); err != nil || got.Prices.Input != 10 {
+		t.Fatal("overwrote explicit rates", err)
+	}
+
+	pth, err := p.cachePath("flant-fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	old := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(pth, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg.loadCatalogs()
+
+	if cfg.Models["cheap"].Prices != nil {
+		t.Fatal("used stale catalog tariff")
+	}
+}
+
+func TestReferenceAndOpenRouterRates(t *testing.T) {
+	const metadata = `{"prompt":"0.000002","completion":"0.00001","input_cache_read":"0.0000001"}`
+	if p := catalogPrices([]byte(metadata), true); p == nil || p.Input != 2 || p.Output != 10 || math.Abs(*p.Cached-.1) > 1e-12 {
+		t.Fatal(p)
+	}
+
+	if p := catalogPrices([]byte(metadata), false); p != nil {
+		t.Fatal("inferred rates without units")
+	}
+
+	if p := referencePrices(agent.Model{ID: "gpt-6.2-sol", ChatGPT: true}); p == nil || !p.Reference || p.Above != 272000 {
+		t.Fatal(p)
+	}
+
+	for _, m := range []agent.Model{{ID: "gpt-6.2-sol", Provider: "flant"}, {ID: "gpt-6.2-sol", Provider: "openai-api", URL: "https://fixture.invalid/responses"}, {ID: "unlisted", ChatGPT: true}} {
+		if referencePrices(m) != nil {
+			t.Fatal("wrong gateway rate")
+		}
 	}
 }

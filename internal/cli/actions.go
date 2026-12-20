@@ -101,7 +101,12 @@ func usageReport(total, last agent.Usage) string {
 			cost = fmt.Sprintf("$%.6f", u.Cost)
 		}
 
-		lines = append(lines, cache, "Estimated API cost "+cost)
+		label := "Estimated API cost"
+		if u.ReferenceCost {
+			label = "Estimated API-equivalent cost (reference rates)"
+		}
+
+		lines = append(lines, cache, label+" "+cost)
 	}
 
 	if len(lines) == 0 {

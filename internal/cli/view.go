@@ -16,6 +16,7 @@ package cli
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -76,54 +77,61 @@ func (c *chat) status() string {
 	}
 
 	stats := c.agent.Stats()
-	if c.operation == answering {
-		stats.Turn = c.live.Turn
-	}
-
-	total := usageFooter(stats)
+	total := usageFooter(stats.Total)
 	limits := c.limitLabel(time.Now())
-	ctx := "ctx " + usage
 	short, _, _ := strings.Cut(usage, "/")
 	shortLimits := strings.ReplaceAll(strings.TrimSuffix(limits, " left"), " · ", " ")
 
-	join := func(fields ...string) string {
-		var parts []string
+	prices := []string{""}
 
-		for _, v := range fields {
-			if v != "" {
-				parts = append(parts, v)
+	if estimate := costLabel(stats.Total); estimate != "" {
+		prices = append([]string{estimate}, prices...)
+	}
+
+	for _, cost := range prices {
+		join := func(fields ...string) string {
+			var parts []string
+
+			for _, v := range fields {
+				if v != "" {
+					parts = append(parts, v)
+				}
+			}
+
+			if cost != "" {
+				parts = append(parts, cost)
+			}
+
+			return strings.Join(parts, " · ")
+		}
+		for _, row := range [][2]string{
+			{join(name, effort, usage, total), limits},
+			{join(m.ID, effort, usage, total), limits},
+			{join(m.ID, usage, total), limits},
+			{join(m.ID, effort, short, total), limits},
+			{join(usage, total), limits},
+			{join(short, total), shortLimits},
+			{join(m.ID, usage, total), ""},
+			{join(usage, total), ""},
+			{join(total), ""},
+		} {
+			left, right := row[0], row[1]
+			if left == "" {
+				continue
+			}
+
+			gap := c.width - ansi.StringWidth(left) - ansi.StringWidth(right)
+			if right == "" && gap >= 0 {
+				return strings.Map(clean, left)
+			}
+
+			if gap >= 2 {
+				return strings.Map(clean, left) + strings.Repeat(" ", gap) + right
 			}
 		}
-
-		return strings.Join(parts, " · ")
-	}
-	for _, row := range [][2]string{
-		{join(name, effort, ctx, total), limits},
-		{join(m.ID, effort, ctx, total), limits},
-		{join(m.ID, ctx, total), limits},
-		{join(m.ID, effort, "ctx "+short, total), limits},
-		{join(ctx, total), limits},
-		{join("ctx "+short, total), shortLimits},
-		{join(m.ID, ctx, total), ""},
-		{join(ctx, total), ""},
-		{total, ""},
-	} {
-		left, right := row[0], row[1]
-		if left == "" {
-			continue
-		}
-
-		gap := c.width - ansi.StringWidth(left) - ansi.StringWidth(right)
-		if right == "" && gap >= 0 {
-			return strings.Map(clean, left)
-		}
-
-		if gap >= 2 {
-			return strings.Map(clean, left) + strings.Repeat(" ", gap) + right
-		}
 	}
 
-	return ansi.Truncate(ctx, c.width, "…")
+	return ansi.Truncate(usage, c.width, "…")
 }
 
 func (c *chat) modelMenu() bool {
@@ -272,6 +280,38 @@ func turnStats(elapsed time.Duration, u agent.Usage) string {
 	return max(time.Second, elapsed.Round(time.Second)).String() + tokenStats(u)
 }
 
+func replyStatsLabel(reply agent.ReplyStats) string {
+	return answerStats(reply.Elapsed, agent.Stats{Request: reply.Request, Turn: reply.Turn})
+}
+
+func answerStats(elapsed time.Duration, stats agent.Stats) string {
+	text := turnStats(elapsed, stats.Request)
+	if estimate := costLabel(stats.Turn); estimate != "" {
+		text += " · " + estimate
+	}
+
+	return text
+}
+
+func costLabel(u agent.Usage) string {
+	if u.Requests == 0 || !u.CostKnown || math.IsNaN(u.Cost) || math.IsInf(u.Cost, 0) || u.Cost < 0 {
+		return ""
+	}
+
+	switch {
+	case u.Cost == 0:
+		return "~$0"
+	case u.Cost < 0.000001:
+		return "<$0.000001"
+	case u.Cost < 0.01:
+		return fmt.Sprintf("~$%.6f", u.Cost)
+	case u.Cost < 1:
+		return fmt.Sprintf("~$%.4f", u.Cost)
+	default:
+		return fmt.Sprintf("~$%.2f", u.Cost)
+	}
+}
+
 func tokenStats(u agent.Usage) string {
 	if !u.Complete {
 		return ""
@@ -289,24 +329,14 @@ func tokenSummary(u agent.Usage) string {
 	return fmt.Sprintf("↑%s/%s ↓%s", fresh, tokenCount(u.Input), tokenCount(u.Output))
 }
 
-func usageFooter(stats agent.Stats) string {
-	u := stats.Turn
-	label := "Σ "
-
-	if u.Requests == 0 {
-		u = stats.Total
-		label = "Σ session "
-	}
-
-	if u.Requests == 0 {
+// The footer splits the session input by tariff. Unlike the annotation under
+// a reply, the denominator is cache reads only, not the entire input.
+func usageFooter(u agent.Usage) string {
+	if u.Requests == 0 || !u.Complete || !u.CacheKnown {
 		return ""
 	}
 
-	if !u.Complete {
-		return label + "—"
-	}
-
-	return label + tokenSummary(u)
+	return fmt.Sprintf("Σ ↑%s/%s ↓%s", tokenCount(u.Input-u.Cached), tokenCount(u.Cached), tokenCount(u.Output))
 }
 
 func (c *chat) activityLabel() string {
