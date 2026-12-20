@@ -182,6 +182,9 @@ Toki skips widgets with no data. It shortens or hides widgets when the terminal 
 
 ### Terminal interaction
 
+After 15 seconds of work Toki notifies the terminal once per completed queue. Failures notify immediately; cancellation stays silent. Set `ui.notifications.enabled: false` to disable, `ui.notifications.after: 30s` to change the delay or `ui.notifications.only_unfocused: false` to include focused terminals. Without focus reports Toki cannot suppress focused notifications. Unsupported terminals get a bell. OSC notifications through tmux require passthrough.
+
+
 **Code copy and quotes.** Click `[ Copy ]` in a code block header to copy the original code. Left drag copies the selection. Right drag appends it to the draft as a Markdown quote without sending it. A double-click copies (left) or quotes (right) the whole line and briefly highlights it. You can scroll with the wheel while holding either button; the selection stays anchored to the transcript.
 
 **Mouse copy.** Release the left button to copy the selection. Toki tries a local clipboard writer first, using `xclip` or `xsel` first on Xorg and `wl-copy` first on Wayland or headless Box, then sends OSC 52 to the terminal. The terminal or SSH bridge must allow clipboard writes. In Box, enable `clipboard_write: true` only for trusted targets; inside tmux, `set-clipboard` must allow applications to copy. If the terminal takes over mouse selection (for example with Shift held), its own copy behavior applies instead.
