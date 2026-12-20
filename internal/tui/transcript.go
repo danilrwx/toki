@@ -105,7 +105,7 @@ func (c *transcript) reflow() {
 				c.buttons[button.Row] = button
 			}
 		case inputPrompt:
-			indent = terminal.Dim.Render("│") + " "
+			indent = inputPrompt
 		case "!":
 			indent = terminal.Warning.Render("!") + " "
 		case "•", "·":
@@ -119,6 +119,12 @@ func (c *transcript) reflow() {
 		continuation := "  "
 		if prefix == inputPrompt {
 			continuation = indent
+			first, rest, more := strings.Cut(text, "\n")
+
+			text = terminal.Accent.Render(first)
+			if more {
+				text += "\n" + rest
+			}
 		}
 
 		text = strings.ReplaceAll(text, "\n", "\n"+continuation)
@@ -172,4 +178,33 @@ func (c *transcript) recordCommand(line string) {
 
 	last := &c.thread[len(c.thread)-1]
 	last.calls = append(last.calls, strings.Map(terminal.Clean, line))
+}
+
+func (c *transcript) jumpPrompt(next bool) {
+	row := -1
+
+	for _, item := range c.thread {
+		if item.prefix != inputPrompt {
+			continue
+		}
+
+		if item.row >= c.view.YOffset {
+			if next && item.row > c.view.YOffset {
+				row = item.row
+				break
+			}
+
+			if !next {
+				break
+			}
+		} else if !next {
+			row = item.row
+		}
+	}
+
+	if row >= 0 {
+		c.view.SetYOffset(row)
+	} else if next {
+		c.view.GotoBottom()
+	}
 }

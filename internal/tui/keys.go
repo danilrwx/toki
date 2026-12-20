@@ -81,6 +81,11 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		}
 	}
 
+	if key == "alt+pgup" || key == "alt+pgdown" {
+		c.jumpPrompt(key == "alt+pgdown")
+		return nil
+	}
+
 	if key == "ctrl+home" {
 		c.view.GotoTop()
 		return nil

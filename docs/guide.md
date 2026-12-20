@@ -124,6 +124,7 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Choose a model / reasoning level | Ctrl+P or `/model` / `/reasoning` |
 | Show exact Bash commands instead of summaries | Ctrl+O or `/bash` |
 | Clear the screen without deleting scrollback | Ctrl+L or `/clear`; scroll up or press PgUp to see earlier messages |
+| Jump to your previous / next message | Alt+PgUp / Alt+PgDn |
 | Scroll / jump to the beginning or end | Wheel or PgUp/PgDn / Ctrl+Home or Ctrl+End |
 | Paste a screenshot or text | Ctrl+V or `/paste` |
 | Copy text to clipboard | Left drag and release, or double-click to copy a whole line without surrounding whitespace |
