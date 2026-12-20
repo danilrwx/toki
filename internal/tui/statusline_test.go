@@ -16,21 +16,21 @@ func TestStatuslineWidgets(t *testing.T) {
 	c := testChat(t)
 	c.git = gitStatus{branch: "feature/界", worktree: "my tree"}
 	c.cfg.UI.Statusline = config.Statusline{
-		Left:  []config.Widget{config.WidgetGitWorktree, config.WidgetGitBranch},
+		Left:  []config.Widget{config.WidgetGit},
 		Right: []config.Widget{config.WidgetModel},
 	}
 
 	got := c.status()
-	if !strings.HasPrefix(got, "(my tree) ·  feature/界") || !strings.HasSuffix(got, "model-primary") || ansi.StringWidth(got) != c.width {
+	if !strings.HasPrefix(got, " feature/界 (my tree)") || !strings.HasSuffix(got, "model-primary") || ansi.StringWidth(got) != c.width {
 		t.Fatal(got)
 	}
 
-	c.width = 12
-	if got := c.status(); got == "" || ansi.StringWidth(got) > c.width {
+	c.width = 28
+	if got := c.status(); !strings.HasPrefix(got, " feature/界 ") || !strings.HasSuffix(got, "model-primary") || strings.Contains(got, "my tree") {
 		t.Fatal(got)
 	}
 
-	c.cfg.UI.Statusline = config.Statusline{Left: []config.Widget{}, Right: []config.Widget{config.WidgetGitBranch}}
+	c.cfg.UI.Statusline = config.Statusline{Left: []config.Widget{}, Right: []config.Widget{config.WidgetGit}}
 
 	c.width = 5
 
@@ -48,7 +48,7 @@ func TestStatuslineWidgets(t *testing.T) {
 func TestStatuslineBranchAndWorktree(t *testing.T) {
 	c := testChat(t)
 	c.cfg.UI.Statusline = config.Statusline{
-		Left:  []config.Widget{config.WidgetGitBranch, config.WidgetGitWorktree},
+		Left:  []config.Widget{config.WidgetGit},
 		Right: []config.Widget{},
 	}
 	c.git = gitStatus{branch: "topic", worktree: "my tree"}

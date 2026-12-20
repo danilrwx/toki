@@ -18,11 +18,10 @@ import (
 type gitStatus struct{ branch, worktree string }
 
 func (c *chat) refreshGit() tea.Cmd {
-	s := c.cfg.UI.Statusline
-	branch, worktree := s.Has(config.WidgetGitBranch), s.Has(config.WidgetGitWorktree)
+	s := c.displayStatusline()
 	dir := c.cfg.Paths.Project
 
-	if c.checkingGit || dir == "" || !branch && !worktree {
+	if c.checkingGit || dir == "" || !s.Has(config.WidgetGit) {
 		return nil
 	}
 
@@ -33,11 +32,11 @@ func (c *chat) refreshGit() tea.Cmd {
 		ctx, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
 
-		return readGitStatus(ctx, dir, branch, worktree)
+		return readGitStatus(ctx, dir)
 	}
 }
 
-func readGitStatus(ctx context.Context, dir string, branch, worktree bool) gitStatus {
+func readGitStatus(ctx context.Context, dir string) gitStatus {
 	git := func(args ...string) string {
 		cmd := exec.CommandContext(ctx, "git", args...)
 		cmd.Dir = dir
@@ -52,20 +51,16 @@ func readGitStatus(ctx context.Context, dir string, branch, worktree bool) gitSt
 
 	var status gitStatus
 
-	if branch {
-		ref := git("symbolic-ref", "--quiet", "HEAD")
-		if ref != "" {
-			status.branch = strings.TrimPrefix(ref, "refs/heads/")
-		} else if commit := git("rev-parse", "--short", "HEAD"); commit != "" {
-			status.branch = commit + " (detached)"
-		}
+	ref := git("symbolic-ref", "--quiet", "HEAD")
+	if ref != "" {
+		status.branch = strings.TrimPrefix(ref, "refs/heads/")
+	} else if commit := git("rev-parse", "--short", "HEAD"); commit != "" {
+		status.branch = commit + " (detached)"
 	}
 
-	if worktree {
-		paths := strings.Split(git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"), "\n")
-		if len(paths) == 3 && paths[0] != paths[1] {
-			status.worktree = filepath.Base(paths[2])
-		}
+	paths := strings.Split(git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"), "\n")
+	if len(paths) == 3 && paths[0] != paths[1] {
+		status.worktree = filepath.Base(paths[2])
 	}
 
 	return status

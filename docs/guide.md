@@ -120,6 +120,7 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Inspect MCP servers, tools and OAuth logins | `/mcp` |
 | Sign in / forget a local login | `/login` / `/logout` |
 | Open quick settings | `/settings` |
+| Customize the status line | `/statusline` |
 | Choose a model / reasoning level | Ctrl+P or `/model` / `/reasoning` |
 | Show exact Bash commands instead of summaries | Ctrl+O or `/bash` |
 | Clear the screen without deleting scrollback | Ctrl+L or `/clear`; scroll up or press PgUp to see earlier messages |
@@ -136,12 +137,18 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 
 ### Status line
 
-Set `ui.statusline` in `config.yaml`. List widgets in display order for each side, then run `/reload` in Toki.
+Open `/statusline` to edit the widget layout. The menu lists the left widgets in display order, then the right widgets in display order, then the hidden widgets. The status line previews your changes as you edit:
+
+- **↑/↓** selects a widget. **←/→** moves it one position earlier or later on its current side.
+- **Space** cycles through **Left → Right → Hidden → Left**. When the widget changes sides, it goes to the end of that side.
+- **Enter** saves the layout to the active config. **Esc** restores the previous layout.
+
+You can also edit `ui.statusline` in `config.yaml` and run `/reload`. List widgets in display order for each side.
 
 ```yaml
 ui:
   statusline:
-    left: [git_branch, git_worktree, model, context]
+    left: [git, model, context]
     right: [usage, limits]
 ```
 
@@ -153,12 +160,13 @@ ui:
 | `usage` | Session token totals |
 | `cost` | Estimated session cost, if known |
 | `limits` | Subscription limits, if available |
-| `git_branch` | Current Git branch, or a short commit ID when HEAD is detached |
-| `git_worktree` | Directory name of the linked Git worktree in parentheses. Place it after `git_branch` to display both as ` branch (worktree)`. The worktree name stays hidden in the main worktree. |
+| `git` | Current branch and linked worktree, for example ` feature (my-worktree)`. The main worktree has no suffix. If HEAD is detached, the widget shows a short commit ID instead of the branch. |
+
+Older layouts still load. Toki combines `git_branch` and `git_worktree` into one `git` widget at the first Git entry in display order.
 
 The default left side is `[model, effort, context, usage, cost]`. The default right side is `[limits]`. Omit a side to keep its default, or set it to `[]` to clear it. Set both sides to `[]` to hide the status line. To move a widget to the other side, remove it from its original side.
 
-Toki skips widgets with no data. It shortens or hides widgets when the terminal is narrow. Git widgets require `git` and refresh every 15 seconds without blocking the interface. Use a Nerd Font in your terminal to display the branch icon.
+Toki skips widgets with no data. It shortens or hides widgets when the terminal is narrow. The Git widget requires `git` and refreshes every 15 seconds without blocking the interface. Use a Nerd Font in your terminal to display the branch icon.
 
 ### Terminal interaction
 

@@ -334,6 +334,17 @@ func (s *selection) highlight() string {
 }
 
 func (c *chat) mouse(m tea.MouseMsg) tea.Cmd {
+	if c.statuslineEdit != nil && m.Button != tea.MouseButtonWheelUp && m.Button != tea.MouseButtonWheelDown {
+		if c.view.MouseWheelEnabled && m.Button == tea.MouseButtonLeft && m.Action == tea.MouseActionPress {
+			row := m.Y - c.inputAreaTop()
+			if n := c.visible(); row >= 0 && row < n {
+				c.selected = c.menuStart(n) + row
+			}
+		}
+
+		return nil
+	}
+
 	// Legacy X10 releases do not identify a button. Only accept one if
 	// Toki already owns an active selection.
 	legacyRelease := c.drag != nil && m.Action == tea.MouseActionRelease && m.Button == tea.MouseButtonNone
