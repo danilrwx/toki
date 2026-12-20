@@ -167,3 +167,20 @@ func TestContextSizeIncludesTail(t *testing.T) {
 		t.Fatal(n, estimate)
 	}
 }
+
+func TestLastRequestDistinctFromTurnAndSession(t *testing.T) {
+	a := New(Model{}, nil, "")
+	a.record(completion{promptTokens: 1000, completionTokens: 20, measured: true, cached: new(500)})
+	a.record(completion{promptTokens: 1200, completionTokens: 7, measured: true, cached: new(1100)})
+
+	s := a.Stats()
+	if s.Request.Input != 1200 || s.Request.Output != 7 || s.Request.Cached != 1100 || s.Turn.Input != 2200 || s.Turn.Output != 27 || s.Turn.Cached != 1600 || s.Turn != s.Total {
+		t.Fatal(s)
+	}
+
+	a.resetUsage()
+
+	if next := a.Stats(); next.Request.Requests != 0 || next.Turn.Requests != 0 || next.Total != s.Total {
+		t.Fatal(next)
+	}
+}

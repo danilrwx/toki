@@ -116,3 +116,19 @@ func TestWorkspaceSkipsLinks(t *testing.T) {
 		t.Fatal(text, err)
 	}
 }
+
+func TestWorkspaceDoesNotLoadNestedContent(t *testing.T) {
+	t.Parallel()
+	home, dir := t.TempDir(), t.TempDir()
+
+	w := Discover(filepath.Join(home, ".config/toki/skills"), home, dir)
+	if s, err := w.Startup(nil); err != nil || s != "" {
+		t.Fatal("empty workspace added context", err)
+	}
+
+	fixtureFile(t, filepath.Join(dir, "pkg", "AGENTS.md"), "nested policy")
+
+	if s, err := w.Startup(nil); err != nil || s != "" {
+		t.Fatal("nested content changed the prefix", err)
+	}
+}

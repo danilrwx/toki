@@ -52,7 +52,6 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 			c.drag = nil
 			c.selected = c.menuStart(n) + row
 			cmd := c.key(tea.KeyMsg{Type: tea.KeyEnter})
-			c.layout()
 
 			return cmd
 		}
@@ -72,8 +71,13 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 
 	out := c.terminal
 
+	write := c.copyText
+	if write == nil {
+		write = clipboard.WriteAll
+	}
+
 	return func() tea.Msg {
-		if err := clipboard.WriteAll(text); err != nil {
+		if err := write(text); err != nil {
 			if out == nil {
 				return pasteError{err}
 			}
@@ -123,4 +127,28 @@ func (s *selection) render() (string, string) {
 	}
 
 	return strings.Join(rows, "\n"), strings.Join(parts, "\n")
+}
+
+func (c *chat) mouse(m tea.MouseMsg) tea.Cmd {
+	if c.view.MouseWheelEnabled && m.Button == tea.MouseButtonLeft {
+		return c.selectText(m)
+	}
+
+	var cmd tea.Cmd
+
+	c.drag = nil
+	if c.view.MouseWheelEnabled && m.Action == tea.MouseActionPress && (m.Button == tea.MouseButtonWheelUp || m.Button == tea.MouseButtonWheelDown) {
+		if len(c.menu) > 0 {
+			step := 1
+			if m.Button == tea.MouseButtonWheelUp {
+				step = -1
+			}
+
+			c.selected = max(0, min(len(c.menu)-1, c.selected+step))
+		} else {
+			c.view, cmd = c.view.Update(m)
+		}
+	}
+
+	return cmd
 }

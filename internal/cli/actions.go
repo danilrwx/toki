@@ -32,7 +32,7 @@ func (c *chat) currentEffort() string {
 }
 
 func (c *chat) efforts() []string {
-	levels := c.cfg.Models[c.session.Alias].Efforts
+	levels := c.cfg.Models[c.agent.Session().Alias].Efforts
 	if levels == nil {
 		levels = []string{"low", "medium", "high"}
 	}
@@ -52,12 +52,12 @@ func (c *chat) branch(fork bool) error {
 		instructions = text
 	}
 
-	next, a, err := c.agent.Branch(fork, instructions)
+	_, a, err := c.agent.Branch(fork, instructions)
 	if err != nil {
 		return err
 	}
 
-	c.open(next, a)
+	c.open(a)
 
 	if fork {
 		c.add("Forked · history copied")
@@ -122,11 +122,11 @@ func (c *chat) switchModel(alias string, m agent.Model) error {
 		return fmt.Errorf("different endpoint · start tk --model %s", alias)
 	}
 
-	if c.editor.Value() != "" || len(c.startupSkills) != 0 || c.pasting || len(c.images) != 0 || c.session.HasTurns() && !c.session.Saved() {
+	if c.editor.Value() != "" || len(c.startupSkills) != 0 || c.pasting || len(c.images) != 0 || c.agent.Session().HasTurns() && !c.agent.Session().Saved() {
 		return fmt.Errorf("cannot move pending work or startup skills to another provider · start tk --model %s", alias)
 	}
 
-	next, err := c.session.NewChat()
+	next, err := c.agent.Session().NewChat()
 	if err != nil {
 		return err
 	}
@@ -137,15 +137,15 @@ func (c *chat) switchModel(alias string, m agent.Model) error {
 		return err
 	}
 
-	c.open(next, a)
+	c.open(a)
 
 	return nil
 }
 
 // A transition replaces all chat-local UI state, but retains terminal settings.
-func (c *chat) open(next *agent.Session, a *agent.Agent) {
-	c.session.Close()
-	c.session, c.agent = next, a
+func (c *chat) open(a *agent.Agent) {
+	c.agent.Session().Close()
+	c.agent = a
 	c.stopLimits()
 	c.codexLimits = agent.Limits{}
 	c.cfg.configureAgent(a)
@@ -207,6 +207,21 @@ func (c *chat) contextReport() string {
 		lines = append(lines, fmt.Sprintf("Images · %s encoded · %d attached", contextBytes(s.Images), s.Attachments))
 	}
 
+	if s.Budget == 0 {
+		lines = append(lines, "Context budget · off · /context compact for a manual checkpoint")
+	} else {
+		mode := "auto"
+		if s.Paused {
+			mode = "paused"
+		}
+
+		lines = append(lines, fmt.Sprintf("Context budget · %d tokens · %s", s.Budget, mode))
+	}
+
+	if s.ArchivedTools+s.ArchivedImages > 0 {
+		lines = append(lines, fmt.Sprintf("Checkpoint · %d results (%d stale reads) · %d images archived", s.ArchivedTools, s.Stale, s.ArchivedImages))
+	}
+
 	if s.Repeats > 0 {
 		lines = append(lines, fmt.Sprintf("Omitted · %s across %d exact repeats", contextBytes(s.SavedBytes), s.Repeats))
 	}
@@ -222,7 +237,7 @@ const (
 )
 
 func (c *chat) limitLabel(now time.Time) string {
-	if !c.cfg.Models[c.session.Alias].ChatGPT {
+	if !c.cfg.Models[c.agent.Session().Alias].ChatGPT {
 		return ""
 	}
 
@@ -276,4 +291,41 @@ func formatLimits(limits agent.Limits, now time.Time, style limitStyle) string {
 	}
 
 	return strings.Join(parts, " · ") + " left"
+}
+
+func (c *chat) contextCommand(arg string) {
+	var err error
+
+	switch arg {
+	case "":
+		c.add(c.contextReport())
+		return
+	case "compact":
+		var saved int
+
+		saved, err = c.agent.Compact(true)
+		if err == nil {
+			if saved == 0 {
+				c.add("Nothing eligible to archive")
+			} else {
+				c.add(fmt.Sprintf("Context checkpoint · ~%d tokens removed · /context restore to undo", saved))
+			}
+
+			return
+		}
+	case "restore":
+		err = c.agent.RestoreContext()
+	case "auto":
+		err = c.agent.ResumeCompaction()
+	default:
+		c.add("Usage: /context [compact|restore|auto]")
+		return
+	}
+
+	if err != nil {
+		c.add("! " + err.Error())
+		return
+	}
+
+	c.add(c.contextReport())
 }

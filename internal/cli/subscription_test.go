@@ -65,7 +65,7 @@ echo '{"id":2,"result":{"accountId":"private-fixture","rateLimitsByLimitId":{"co
 		t.Fatal("expected one combined report")
 	}
 
-	if !strings.Contains(c.status(), "75%") || !strings.Contains(c.status(), "0% left") || strings.Contains(c.View(), "private-fixture") || c.session.HasTurns() {
+	if !strings.Contains(c.status(), "75%") || !strings.Contains(c.status(), "0% left") || strings.Contains(c.View(), "private-fixture") || c.agent.Session().HasTurns() {
 		t.Fatal(c.status())
 	}
 }

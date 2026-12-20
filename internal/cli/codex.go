@@ -28,12 +28,17 @@ import (
 	"github.com/danilrwx/toki/internal/agent"
 )
 
-func codexLimits(parent context.Context) (agent.Limits, error) {
+func (paths appPaths) codexLimits(parent context.Context) (agent.Limits, error) {
 	var limits agent.Limits
 
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return limits, err
+	home := paths.home
+	if home == "" {
+		var err error
+
+		home, err = os.UserHomeDir()
+		if err != nil {
+			return limits, err
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(parent, 12*time.Second)

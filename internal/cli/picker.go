@@ -28,7 +28,7 @@ func (c *chat) pick(mode string) {
 	}
 
 	c.picker = mode
-	c.draft = c.editor.Value()
+	c.stashDraft()
 	c.setInput("")
 
 	if len(c.menu) == 0 {
@@ -48,11 +48,11 @@ func (c *chat) promptMenu(query string) {
 
 	if c.picker == "history" {
 		for i := len(c.history) - 1; i >= 0; i-- {
-			add(i, c.history[i])
+			add(i, imageLabel(len(c.history[i].Images))+c.history[i].Text)
 		}
 	} else {
-		for i := c.session.MessageCount() - 1; i >= 1; i-- {
-			if m, ok := c.session.Input(i); ok {
+		for i := c.agent.Session().MessageCount() - 1; i >= 1; i-- {
+			if m, ok := c.agent.Session().Input(i); ok {
 				add(i, imageLabel(len(m.Images))+m.Text)
 			}
 		}
@@ -82,17 +82,16 @@ func (c *chat) pickKey(k tea.KeyMsg) bool {
 
 		mode := c.picker
 		c.picker = ""
-		c.draft = ""
+		c.draft = nil
 
 		c.pastes = nil
 		if mode == "edit" {
-			if input, ok := c.session.Input(index); ok {
+			if input, ok := c.agent.Session().Input(index); ok {
 				c.editIndex = index
-				c.images = input.Images
-				c.setInput(c.foldPaste(input.Text))
+				c.setDraft(input)
 			}
 		} else {
-			c.setInput(c.foldPaste(c.history[index]))
+			c.setDraft(c.history[index])
 		}
 
 		c.pos = len(c.history)
@@ -106,12 +105,12 @@ func (c *chat) pickKey(k tea.KeyMsg) bool {
 }
 
 func (c *chat) forkForEdit() error {
-	next, a, err := c.agent.EditBranch(c.editIndex)
+	_, a, err := c.agent.EditBranch(c.editIndex)
 	if err != nil {
 		return err
 	}
 
-	c.open(next, a)
+	c.open(a)
 	c.add("Edited branch · files unchanged")
 
 	return nil
@@ -119,7 +118,7 @@ func (c *chat) forkForEdit() error {
 
 func (c *chat) sessionMenu(query string, reference bool) {
 	if c.sessions == nil {
-		list, err := c.session.List()
+		list, err := c.agent.Session().List()
 		if err != nil {
 			c.add("! " + err.Error())
 			return

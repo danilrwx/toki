@@ -35,8 +35,8 @@ type subscriptionResult struct {
 func (c *chat) showUsage() tea.Cmd {
 	stats := c.agent.Stats()
 
-	report := usageReport(stats.Total, stats.Last)
-	if !c.cfg.Models[c.session.Alias].ChatGPT {
+	report := usageReport(stats.Total, stats.Turn)
+	if !c.cfg.Models[c.agent.Session().Alias].ChatGPT {
 		c.add(report)
 		return nil
 	}
@@ -55,7 +55,7 @@ func (cfg configFile) refreshLimits() bool {
 
 // Piggyback on the idle timer; no extra loop or model request.
 func (c *chat) pollLimits(now time.Time, interval time.Duration) tea.Cmd {
-	if !c.cfg.refreshLimits() || !c.cfg.Models[c.session.Alias].ChatGPT || c.checkingLimits != nil || now.Sub(c.lastLimits) < interval {
+	if !c.cfg.refreshLimits() || !c.cfg.Models[c.agent.Session().Alias].ChatGPT || c.checkingLimits != nil || now.Sub(c.lastLimits) < interval {
 		return nil
 	}
 
@@ -88,7 +88,7 @@ func (c *chat) startLimits(now time.Time, report string) tea.Cmd {
 
 	read := c.readLimits
 	if read == nil {
-		read = codexLimits
+		read = c.cfg.paths.codexLimits
 	}
 
 	c.lastLimits = now

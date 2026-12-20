@@ -206,7 +206,7 @@ func (c *chat) login(name, arg string) tea.Cmd {
 
 func (c *chat) credentialsChanged(change credentialsChanged) {
 	name := change.provider
-	if c.cfg.Models[c.session.Alias].Provider == name {
+	if c.cfg.Models[c.agent.Session().Alias].Provider == name {
 		c.agent.ClearLimits()
 		c.codexLimits = agent.Limits{}
 		c.stopLimits()
@@ -214,7 +214,7 @@ func (c *chat) credentialsChanged(change credentialsChanged) {
 
 	p := c.cfg.Providers[name]
 	for alias, m := range c.cfg.Models {
-		if _, configured := p.Models[m.ID]; !configured && alias == name+"/"+m.ID && alias != c.session.Alias {
+		if _, configured := p.Models[m.ID]; !configured && alias == name+"/"+m.ID && alias != c.agent.Session().Alias {
 			delete(c.cfg.Models, alias)
 		}
 	}
@@ -228,7 +228,7 @@ func (c *chat) credentialsChanged(change credentialsChanged) {
 
 	for _, m := range c.cfg.Models {
 		if m.Provider == name && m.ID != "YOUR_MODEL_ID" {
-			if !c.session.HasTurns() && len(c.startupSkills) == 0 && c.editor.Value() == "" {
+			if !c.agent.Session().HasTurns() && len(c.startupSkills) == 0 && c.editor.Value() == "" {
 				c.setInput("/model " + name + "/")
 			} else {
 				c.add("Ctrl+P · switching providers starts a new chat")

@@ -38,15 +38,14 @@ func TestIdleCacheRefresh(t *testing.T) {
 	c.agent = agent.New(agent.Model{ID: "test", URL: srv.URL, NoAuth: true, Provider: "openai-api", Responses: true, Prices: &agent.Prices{Input: 1, Output: 4, Cached: &rate}}, nil, "")
 	on := true
 	c.agent.SetCachePolicy(agent.CachePolicy{Retention: "24h", Keepalive: &on})
-	c.session = c.agent.Session()
 
-	c.session.Alias = "main"
+	c.agent.Session().Alias = "main"
 	if _, err := c.agent.Turn(t.Context(), "task"); err != nil {
 		t.Fatal(err)
 	}
 
 	now := time.Now()
-	c.session.Cache.At = now.Add(-23 * time.Hour)
+	c.agent.Session().Cache.At = now.Add(-23 * time.Hour)
 	c.setInput("draft")
 
 	if c.refreshIdle(now) != nil {

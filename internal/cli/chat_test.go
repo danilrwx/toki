@@ -40,8 +40,8 @@ func testChat(t *testing.T) *chat {
 		"remote": {ID: "different", URL: "https://elsewhere.test"},
 	}}
 	c := &chat{ctx: t.Context(), cfg: cfg, agent: agent.New(cfg.Models["main"], nil, ""), inputState: inputState{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 16)}, workspace: skills.Workspace{Root: t.TempDir()}}
-	c.session = c.agent.Session()
-	c.session.Alias = "main"
+
+	c.agent.Session().Alias = "main"
 	c.editor.ShowLineNumbers = false
 	c.editor.Prompt = inputPrompt
 	c.Init()
@@ -70,7 +70,7 @@ func TestChatMenu(t *testing.T) {
 	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("secondary")})
 	press(tea.KeyEnter)
 
-	if c.session.Alias != "other" || c.cancel != nil {
+	if c.agent.Session().Alias != "other" || c.cancel != nil {
 		t.Fatal("wrong model")
 	}
 
@@ -86,7 +86,7 @@ func TestChatMenu(t *testing.T) {
 		c.setInput(cmd)
 		press(tea.KeyEnter)
 
-		if c.session.Alias != "other" || c.cancel != nil {
+		if c.agent.Session().Alias != "other" || c.cancel != nil {
 			t.Fatal(cmd)
 		}
 	}
@@ -135,7 +135,7 @@ func TestMinimalPrompt(t *testing.T) {
 	c := testChat(t)
 
 	rows := strings.Split(ansi.Strip(c.View()), "\n")
-	if got := strings.TrimSpace(rows[0]); got != "┃" || strings.TrimSpace(rows[2]) != "model-primary · reasoning default · ctx —" {
+	if got := strings.TrimSpace(rows[0]); got != "┃" || strings.TrimSpace(rows[2]) != "model-primary · default · ctx —" {
 		t.Fatalf("idle screen: %q", got)
 	}
 }
@@ -459,7 +459,7 @@ func TestModelPickerKeysAndClick(t *testing.T) {
 	press(tea.KeyCtrlN)
 	press(tea.KeyTab)
 
-	if c.session.Alias != "other" || c.editor.Value() != "unfinished draft" {
+	if c.agent.Session().Alias != "other" || c.editor.Value() != "unfinished draft" {
 		t.Fatal(c.View())
 	}
 
@@ -476,7 +476,7 @@ func TestModelPickerKeysAndClick(t *testing.T) {
 		}
 	}
 
-	if c.session.Alias != "main" || c.editor.Value() != "unfinished draft" || c.drag != nil {
+	if c.agent.Session().Alias != "main" || c.editor.Value() != "unfinished draft" || c.drag != nil {
 		t.Fatal(c.View())
 	}
 }
@@ -484,7 +484,7 @@ func TestModelPickerKeysAndClick(t *testing.T) {
 func TestContextUnits(t *testing.T) {
 	c := testChat(t)
 
-	c.session.PromptTokens = 138
+	c.agent.Session().PromptTokens = 138
 	if !strings.Contains(c.status(), "ctx 138 tok") {
 		t.Fatal(c.status())
 	}
@@ -493,12 +493,12 @@ func TestContextUnits(t *testing.T) {
 	m.ContextWindow = 272000
 	c.cfg.Models["main"] = m
 
-	c.session.PromptTokens = 138000
+	c.agent.Session().PromptTokens = 138000
 	if !strings.Contains(c.status(), "ctx 50.7%/272K") {
 		t.Fatal(c.status())
 	}
 
-	c.session.PromptTokens = 300000
+	c.agent.Session().PromptTokens = 300000
 	if !strings.Contains(c.status(), "110.3%/272K") {
 		t.Fatal(c.status())
 	}
@@ -506,9 +506,9 @@ func TestContextUnits(t *testing.T) {
 
 func TestContextReport(t *testing.T) {
 	c := testChat(t)
-	c.session.PromptTokens = 421024
+	c.agent.Session().PromptTokens = 421024
 
-	c.session.Cache = agent.CacheSample{Input: 421024, Read: 418088}
+	c.agent.Session().Cache = agent.CacheSample{Input: 421024, Read: 418088}
 	if status := c.status(); !strings.Contains(status, "ctx 421K tok") || strings.Contains(status, "%") {
 		t.Fatal(status)
 	}
@@ -516,7 +516,7 @@ func TestContextReport(t *testing.T) {
 	c.setInput("/context")
 	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
 
-	if c.cancel != nil || c.session.HasTurns() {
+	if c.cancel != nil || c.agent.Session().HasTurns() {
 		t.Fatal("context report started a turn")
 	}
 
@@ -531,9 +531,9 @@ func TestSubscriptionContextPercent(t *testing.T) {
 	c := testChat(t)
 	m := agent.Model{ID: "gpt-6.3-astra", Provider: "openai", ChatGPT: true}
 	c.cfg.Models["main"] = m
-	c.session.PromptTokens = 453970
+	c.agent.Session().PromptTokens = 453970
 
-	c.session.Cache = agent.CacheSample{Input: 453970, Read: 450000, Output: 362}
+	c.agent.Session().Cache = agent.CacheSample{Input: 453970, Read: 450000, Output: 362}
 	if got := c.status(); !strings.Contains(got, "ctx ~52.1%/872K") {
 		t.Fatal(got)
 	}
@@ -570,7 +570,7 @@ func TestLimitLabel(t *testing.T) {
 func TestSubscriptionFooter(t *testing.T) {
 	c := testChat(t)
 	c.cfg.Models["main"] = agent.Model{ID: "gpt-6.3-astra", Provider: "openai", ChatGPT: true}
-	c.session.PromptTokens = 453970
+	c.agent.Session().PromptTokens = 453970
 	now := time.Now()
 	c.codexLimits.Weekly = agent.Quota{Remaining: 92, Seen: now}
 
@@ -638,5 +638,44 @@ func TestClearKeepsScrollback(t *testing.T) {
 		if !strings.Contains(c.View(), "new reply") {
 			t.Fatal(c.View())
 		}
+	}
+}
+
+func TestWorkingUsagePerRequest(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.send("work")
+	defer c.finish()
+
+	c.live = agent.Stats{
+		Request: agent.Usage{Requests: 1, Input: 451000, Cached: 450188, Output: 320, Complete: true, CacheKnown: true},
+		Turn:    agent.Usage{Requests: 58, Input: 26100000, Cached: 26035100, Output: 18800, Complete: true, CacheKnown: true},
+	}
+
+	screen := ansi.Strip(c.View())
+	if !strings.Contains(screen, "(↑812/451K ↓320)") || !strings.Contains(screen, "Σ ↑64.9K/26.1M ↓18.8K") || strings.Contains(screen, "reasoning") {
+		t.Fatal(screen)
+	}
+
+	if !strings.Contains(screen, "ctx — · Σ ↑") || strings.Index(screen, "Σ ↑") < strings.LastIndex(screen, "┃") || strings.Count(screen, "26.1M") != 1 {
+		t.Fatal(screen)
+	}
+}
+
+func TestUsageFooterFirstRequestAndLegacy(t *testing.T) {
+	c := testChat(t)
+	c.add("Resumed")
+
+	c.agent.Session().Total = agent.Usage{Requests: 8, Input: 10000, Cached: 7000, Output: 120, Complete: true, CacheKnown: true}
+	if !strings.Contains(ansi.Strip(c.View()), "Σ session ↑3K/10K ↓120") {
+		t.Fatal(c.View())
+	}
+
+	_ = c.send("work")
+	defer c.finish()
+
+	c.live.Turn = agent.Usage{Requests: 1, Input: 2000, Cached: 1500, Output: 15, Complete: true, CacheKnown: true}
+	if !strings.Contains(ansi.Strip(c.View()), "Σ ↑500/2K ↓15") {
+		t.Fatal(c.View())
 	}
 }

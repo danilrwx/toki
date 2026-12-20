@@ -1,0 +1,350 @@
+// Copyright 2026 Daniil Antoshin
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package agent
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// A soft budget controls the working set, never the journal or provider limit.
+type ContextPolicy struct {
+	Budget    int `yaml:"budget"`
+	KeepTurns int `yaml:"keep_turns"`
+}
+
+func (p ContextPolicy) Validate() error {
+	if p.Budget < 0 || p.KeepTurns < 0 {
+		return errors.New("context.budget and context.keep_turns must be nonnegative")
+	}
+
+	return nil
+}
+
+func (a *Agent) SetContextPolicy(p ContextPolicy) { a.contextPolicy = p }
+
+// No text or base64 is copied to the checkpoint. Journal indexes are stable
+// across append, resume and fork. An edited branch retains only its prefix.
+type checkpointEntry struct {
+	Index int  `json:"index"`
+	Stale bool `json:"stale,omitempty"`
+}
+
+func (s *Session) inheritCheckpoint(parent *Session) {
+	s.ContextPaused = parent.ContextPaused
+	for _, e := range parent.Archived {
+		if e.Index < len(s.Messages) {
+			s.Archived = append(s.Archived, e)
+		}
+	}
+}
+
+// Include a digest so an edited branch can reuse an index without aliasing
+// a previous result. The path never comes from model-supplied text.
+func (e checkpointEntry) name(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return fmt.Sprintf("context-%d-%x.log", e.Index, sum[:8])
+}
+
+func (s *Session) projection() []message {
+	if len(s.Archived) == 0 {
+		return requestHistory(s.Messages)
+	}
+
+	history := slices.Clone(s.Messages)
+	for _, e := range s.Archived {
+		if e.Index < 0 || e.Index >= len(history) {
+			continue
+		}
+
+		m := &history[e.Index]
+		switch m.Role {
+		case "user":
+			m.Content += fmt.Sprintf("\n[%d earlier images in local journal; /context restore to include them]", len(m.Images))
+			m.Images = nil
+		case "tool":
+			kind := "Archived result"
+			if e.Stale {
+				kind = "Outdated file read"
+			}
+
+			m.Content = fmt.Sprintf(`[%s: "$TOKI_OUTPUT/%s"]`, kind, e.name(m.Content))
+			m.Command = ""
+		}
+	}
+
+	return requestHistory(history)
+}
+
+// Only compare a single literal, project-local cat operand. Never evaluate
+// command text, follow it outside the root, or open special files.
+func staleRead(root *os.Root, m message) bool {
+	if root == nil || !m.BashOK {
+		return false
+	}
+
+	name, ok := strings.CutPrefix(strings.TrimSpace(m.Command), "cat ")
+
+	name = strings.TrimPrefix(strings.TrimPrefix(name, "-- "), "./")
+	if !ok || !fs.ValidPath(name) || strings.HasPrefix(name, "-") || strings.ContainsAny(name, " \t\r\n$`\\\"'<>*?[]{}|&;()~") {
+		return false
+	}
+
+	previous, ok := strings.CutPrefix(m.Content, "exit 0\n")
+	if !ok || strings.Contains(previous, "$TOKI_OUTPUT/") || strings.ContainsRune(previous, '�') {
+		return false
+	}
+
+	info, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+
+	if info.Size() != int64(len(previous)) {
+		return true
+	}
+
+	f, err := root.Open(name)
+	if err != nil {
+		return false
+	}
+
+	defer func() { _ = f.Close() }()
+
+	current, err := io.ReadAll(io.LimitReader(f, int64(len(previous))+1))
+
+	return err == nil && !bytes.Equal(current, []byte(previous))
+}
+
+// Keep complete recent turns, even when they contain many tool calls.
+func (a *Agent) candidates() []checkpointEntry {
+	s := a.session
+
+	keep := a.contextPolicy.KeepTurns
+	if keep == 0 {
+		keep = 2
+	}
+
+	end := 0
+
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		if s.Messages[i].Role == "user" {
+			keep--
+			if keep == 0 {
+				end = i
+				break
+			}
+		}
+	}
+
+	if end == 0 {
+		return nil
+	}
+
+	var root *os.Root
+	if s.paths.cwd != "" {
+		root, _ = os.OpenRoot(s.paths.cwd)
+		if root != nil {
+			defer func() { _ = root.Close() }()
+		}
+	}
+
+	hidden := make(map[int]bool, len(s.Archived))
+	for _, e := range s.Archived {
+		hidden[e.Index] = true
+	}
+
+	var candidates []checkpointEntry
+
+	for i, m := range s.Messages[:end] {
+		if hidden[i] {
+			continue
+		}
+
+		if m.Role == "user" && len(m.Images) > 0 {
+			candidates = append(candidates, checkpointEntry{Index: i})
+			continue
+		}
+
+		if m.Role != "tool" || (!m.BashOK && !m.MCPOK) || strings.HasSuffix(strings.TrimSpace(m.Command), " # raw") {
+			continue
+		}
+
+		stale := staleRead(root, m)
+		if len(m.Content) >= 2048 || stale && len(m.Content) >= 256 {
+			candidates = append(candidates, checkpointEntry{Index: i, Stale: stale})
+		}
+	}
+
+	return candidates
+}
+
+// Materialize exact results before publishing any pointers. Recreate missing
+// artifacts from the journal on resume. Never replay a command to recover one.
+func (s *Session) materialize(entries []checkpointEntry) error {
+	for _, e := range entries {
+		if e.Index < 0 || e.Index >= len(s.Messages) {
+			return errors.New("invalid context checkpoint index")
+		}
+
+		m := s.Messages[e.Index]
+		if m.Role == "user" && len(m.Images) > 0 {
+			continue
+		}
+
+		if m.Role != "tool" || (!m.BashOK && !m.MCPOK) {
+			return errors.New("invalid context checkpoint result")
+		}
+
+		dir := filepath.Join(s.dir, "output")
+
+		path := filepath.Join(dir, e.name(m.Content))
+		if info, err := os.Lstat(path); err == nil {
+			if !info.Mode().IsRegular() || info.Size() != int64(len(m.Content)) {
+				return fmt.Errorf("context archive conflict: %s", e.name(m.Content))
+			}
+
+			existing, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+
+			if string(existing) != m.Content {
+				return fmt.Errorf("context archive changed: %s", e.name(m.Content))
+			}
+
+			continue
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+
+		if err := writePrivate(dir, e.name(m.Content), []byte(m.Content)); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Compact once between turns. At 80% of the budget, only compact if the
+// estimated savings outweigh the cost of losing the previous prefix. At the
+// configured budget, prioritize fitting the next request over cache affinity.
+func (a *Agent) Compact(manual bool) (int, error) {
+	s := a.session
+	budget := a.contextPolicy.Budget
+
+	used := s.contextSize()
+	if !manual && (budget == 0 || s.ContextPaused || used < budget-budget/5) {
+		return 0, nil
+	}
+
+	if !s.Saved() {
+		return 0, nil
+	}
+
+	entries := a.candidates()
+	if len(entries) == 0 {
+		return 0, nil
+	}
+
+	next := *s
+	next.Archived = append(slices.Clone(s.Archived), entries...)
+
+	saving := estimateTokens(s.projection()) - estimateTokens(next.projection())
+	if saving <= 0 || !manual && used < budget && !a.worthCompacting(saving) {
+		return 0, nil
+	}
+
+	if err := s.materialize(entries); err != nil {
+		return 0, err
+	}
+
+	if err := a.commitProjection(&next, -saving); err != nil {
+		return 0, err
+	}
+
+	return saving, nil
+}
+
+func (a *Agent) RestoreContext() error {
+	next := *a.session
+	next.Archived = nil
+	next.ContextPaused = true
+
+	return a.commitProjection(&next, estimateTokens(next.projection())-estimateTokens(a.session.projection()))
+}
+
+func (a *Agent) ResumeCompaction() error {
+	next := *a.session
+	next.ContextPaused = false
+
+	return a.commitProjection(&next, 0)
+}
+
+func (a *Agent) commitProjection(next *Session, delta int) error {
+	if delta != 0 {
+		next.ContextTokens = next.contextSize() + delta
+		if next.ContextTokens <= 0 {
+			next.ContextTokens = estimateTokens(next.projection())
+		}
+
+		next.Estimated = true
+	}
+
+	if next.Saved() {
+		if err := next.save(); err != nil {
+			return err
+		}
+	}
+
+	a.usageMu.Lock()
+	a.session.Archived = next.Archived
+	a.session.ContextPaused = next.ContextPaused
+	a.session.ContextTokens = next.ContextTokens
+	a.session.Estimated = next.Estimated
+	a.session.Offset = next.Offset
+	a.session.stored = next.stored
+	a.usageMu.Unlock()
+	a.idle = idleBudget{}
+
+	return nil
+}
+
+// Compare a potential cold request after compaction with a warm one before
+// it. Without rates, compare uncached tokens; missing counters are unknown.
+func (a *Agent) worthCompacting(saving int) bool {
+	sample := a.session.Cache
+	if sample.Input == 0 {
+		return false
+	}
+
+	if p := a.model.Prices; p != nil && p.Input > 0 && p.Cached != nil && *p.Cached >= 0 {
+		return float64(saving)*p.Input > float64(sample.Read)*(p.Input-*p.Cached)
+	}
+
+	return saving > sample.Read
+}

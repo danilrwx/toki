@@ -17,10 +17,12 @@ package agent
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // A durable commit is independent of which chat the user selected.
@@ -266,7 +268,28 @@ func (fileStore) commit(s *Session) error {
 }
 
 func (fileStore) activate(s *Session) error {
-	return writePrivate(s.root, "latest", []byte(s.ID()))
+	// An independent user-activity marker survives a lost index. Never use
+	// the journal mtime for ordering once a marker is available: idle writes
+	// are not user selections.
+	markerErr := writePrivate(s.dir, "selected", nil)
+	if markerErr == nil {
+		// Creation timestamps may be rounded to an entire filesystem clock tick.
+		now := time.Now()
+		markerErr = os.Chtimes(filepath.Join(s.dir, "selected"), now, now)
+	}
+
+	err := writePrivate(s.root, "latest", []byte(s.ID()))
+	if err == nil {
+		return nil
+	}
+
+	if markerErr == nil {
+		if id, _ := latestID(s.root); id == s.ID() {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("chat %s saved, but selection failed: %w", s.ID(), errors.Join(err, markerErr))
 }
 
 func (s *Session) appendJournal() (int64, error) {
@@ -296,4 +319,76 @@ func (s *Session) appendJournal() (int64, error) {
 	}
 
 	return f.Seek(0, io.SeekCurrent)
+}
+
+// latestID recovers a missing, damaged or stale pointer without opening any
+// journals. A locked chat is still the requested chat, never a reason to
+// silently select another one. Legacy directories have no selection marker.
+func latestID(root string) (string, error) {
+	// The common case is a single pointer lookup, even for thousands of chats.
+	pointer := filepath.Join(root, "latest")
+	if stat, err := os.Lstat(pointer); err == nil && stat.Mode().IsRegular() && stat.Size() <= 64 {
+		data, err := os.ReadFile(pointer)
+		if err != nil {
+			return "", err
+		}
+
+		id := string(data)
+		if validID(id) && savedDirectory(filepath.Join(root, id)) {
+			return id, nil
+		}
+	}
+
+	entries, err := os.ReadDir(root)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+
+	var (
+		best, legacy       string
+		selected, modified time.Time
+	)
+
+	for _, entry := range entries {
+		if !entry.IsDir() || !validID(entry.Name()) {
+			continue
+		}
+
+		dir := filepath.Join(root, entry.Name())
+
+		meta, err := os.Lstat(filepath.Join(dir, "session.json"))
+		if err != nil || !meta.Mode().IsRegular() {
+			continue
+		}
+
+		mark, err := os.Lstat(filepath.Join(dir, "selected"))
+		if err == nil && mark.Mode().IsRegular() && mark.ModTime().After(selected) {
+			best, selected = entry.Name(), mark.ModTime()
+		}
+
+		if meta.ModTime().After(modified) {
+			legacy, modified = entry.Name(), meta.ModTime()
+		}
+	}
+
+	if best != "" {
+		return best, nil
+	}
+
+	if legacy != "" {
+		return legacy, nil
+	}
+
+	return "", errors.New("no saved session in this directory")
+}
+
+func savedDirectory(dir string) bool {
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+
+	meta, err := os.Lstat(filepath.Join(dir, "session.json"))
+
+	return err == nil && meta.Mode().IsRegular()
 }

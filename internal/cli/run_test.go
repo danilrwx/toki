@@ -56,7 +56,7 @@ func TestFinishJoinsSessionWriter(t *testing.T) {
 
 func TestEditPreservesAttachments(t *testing.T) {
 	c := testChat(t)
-	if err := json.Unmarshal([]byte(`{"messages":[{"role":"system"},{"role":"user","content":"look","images":["fixture"]},{"role":"assistant","content":"ok"}]}`), c.session); err != nil {
+	if err := json.Unmarshal([]byte(`{"messages":[{"role":"system"},{"role":"user","content":"look","images":["fixture"]},{"role":"assistant","content":"ok"}]}`), c.agent.Session()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -69,7 +69,7 @@ func TestEditPreservesAttachments(t *testing.T) {
 
 	c.key(tea.KeyMsg{Type: tea.KeyEsc})
 
-	original, _ := c.session.Input(1)
+	original, _ := c.agent.Session().Input(1)
 	if original.Images[0] != "fixture" {
 		t.Fatal("edit mutated original")
 	}
@@ -86,5 +86,42 @@ func TestInjectedQuotaReader(t *testing.T) {
 
 	if c.codexLimits.Weekly.Remaining != 42 {
 		t.Fatal("quota not recorded")
+	}
+}
+
+func TestInjectedTerminalActions(t *testing.T) {
+	c := testChat(t)
+	c.paste = func(context.Context) clipboardResult { return clipboardResult{text: "draft"} }
+
+	c.edit = func(_ context.Context, s string) tea.Cmd {
+		return func() tea.Msg { return editedDraft{text: s + " edited"} }
+	}
+	for _, k := range []tea.KeyType{tea.KeyCtrlV, tea.KeyCtrlG} {
+		cmd := c.key(tea.KeyMsg{Type: k})
+		if cmd == nil {
+			t.Fatal(k)
+		}
+
+		c.Update(cmd())
+	}
+
+	if c.editor.Value() != "draft edited" {
+		t.Fatal(c.editor.Value())
+	}
+}
+
+func TestContextCommands(t *testing.T) {
+	c := testChat(t)
+	for _, input := range []string{"/settings budget 64000", "/context restore", "/context auto", "/context compact"} {
+		c.setInput(input)
+
+		if cmd := c.key(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil || c.cancel != nil || c.agent.Session().HasTurns() {
+			t.Fatal("local action started a turn", input)
+		}
+
+		stats := c.agent.ContextStats()
+		if stats.Budget != 64000 || stats.Paused != (input == "/context restore") {
+			t.Fatal(input, stats)
+		}
 	}
 }

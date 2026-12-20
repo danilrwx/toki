@@ -33,13 +33,16 @@ check:
 	$(GO) test -race -mod=readonly ./...
 	$(GO) vet -mod=readonly ./...
 
+fuzz:
+	$(GO) test -mod=readonly ./internal/agent -run '^$$' -fuzz '^FuzzToolAndResponseBoundaries$$' -fuzztime=5s -parallel=2
+
 lint:
 	$(GOLANGCI_LINT) run --timeout=10m
 
 fmt:
 	$(GOLANGCI_LINT) fmt
 
-.PHONY: all build install check lint fmt
+.PHONY: all build install check fuzz lint fmt
 
 screenshots screenshots-check:
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \

@@ -41,6 +41,10 @@ func (h headers) RoundTrip(req *http.Request) (*http.Response, error) {
 		req.Header[k] = v
 	}
 
+	if h.base == nil {
+		h.base = http.DefaultTransport
+	}
+
 	return h.base.RoundTrip(req)
 }
 
@@ -89,7 +93,7 @@ func (s Server) connect(ctx context.Context, name string, login sdkauth.OAuthHan
 		}
 
 		if login == nil && h.Get("Authorization") == "" {
-			token, err := auth.MCP(name, s.URL).MCPToken(ctx)
+			token, err := s.profile(name).MCPToken(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -99,7 +103,7 @@ func (s Server) connect(ctx context.Context, name string, login sdkauth.OAuthHan
 			}
 		}
 
-		client := &http.Client{Transport: headers{values: h, base: http.DefaultTransport}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		client := &http.Client{Transport: headers{values: h, base: s.transport}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		transport = &sdk.StreamableClientTransport{Endpoint: s.URL, HTTPClient: client, DisableStandaloneSSE: true, MaxRetries: -1, OAuthHandler: login}
 	}
 
@@ -129,7 +133,7 @@ func (s Server) Login(ctx context.Context, name string, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
-	return auth.MCP(name, s.URL).MCPLogin(out, func(h sdkauth.OAuthHandler) error {
+	return s.profile(name).MCPLogin(out, func(h sdkauth.OAuthHandler) error {
 		cs, err := s.connect(ctx, name, h)
 		if err != nil {
 			return err
@@ -139,4 +143,12 @@ func (s Server) Login(ctx context.Context, name string, out io.Writer) error {
 	})
 }
 
-func (s Server) Logout(name string) error { return auth.MCP(name, s.URL).Logout() }
+func (s Server) Logout(name string) error { return s.profile(name).Logout() }
+
+func (s Server) profile(name string) auth.Profile {
+	p := auth.MCP(name, s.URL)
+	p.Dir = s.authDir
+	p.Transport = s.transport
+
+	return p
+}

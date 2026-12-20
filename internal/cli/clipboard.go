@@ -32,6 +32,7 @@ import (
 	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/danilrwx/toki/internal/agent"
 )
 
 const (
@@ -51,6 +52,14 @@ func (c *chat) validImages() bool {
 }
 
 const imageLimit = 8 << 20
+
+// These callbacks are per chat. Terminal tests can replace just one operation.
+type terminalActions struct {
+	readLimits func(context.Context) (agent.Limits, error)
+	paste      func(context.Context) clipboardResult
+	copyText   func(string) error
+	edit       func(context.Context, string) tea.Cmd
+}
 
 type clipboardResult struct {
 	text, image string
@@ -76,7 +85,12 @@ func (c *chat) pasteClipboard() tea.Cmd {
 	c.pasting = true
 	ctx := c.ctx
 
-	return func() tea.Msg { return readClipboard(ctx) }
+	read := c.paste
+	if read == nil {
+		read = readClipboard
+	}
+
+	return func() tea.Msg { return read(ctx) }
 }
 
 // Probe explicit image targets even without DISPLAY: remote clipboard bridges

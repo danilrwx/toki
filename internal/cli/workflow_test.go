@@ -21,12 +21,13 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/danilrwx/toki/internal/agent"
 )
 
 func TestPromptSearch(t *testing.T) {
 	c := testChat(t)
 	c.historyLoaded = true
-	c.history = []string{"one", "second", "third"}
+	c.history = []agent.Input{{Text: "one"}, {Text: "second"}, {Text: "third"}}
 	c.pos = len(c.history)
 	c.setInput("draft")
 	c.key(tea.KeyMsg{Type: tea.KeyCtrlR})
@@ -76,7 +77,7 @@ func TestQueueOrder(t *testing.T) {
 
 	c.cancel()
 
-	if c.continueWork(true) == nil || len(c.queue) != 1 || c.history[len(c.history)-1] != "first" {
+	if c.continueWork(true) == nil || len(c.queue) != 1 || c.history[len(c.history)-1].Text != "first" {
 		t.Fatal("not FIFO")
 	}
 
@@ -100,5 +101,42 @@ func TestEditorFile(t *testing.T) {
 
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("temporary draft left behind")
+	}
+}
+
+func TestPromptRecallKeepsAttachmentsSeparate(t *testing.T) {
+	c := testChat(t)
+	c.historyLoaded = true
+	c.history = []agent.Input{{Text: strings.Repeat("sample", 250), Images: []string{"older"}}, {Text: "last", Images: []string{"latest"}}}
+	c.pos = len(c.history)
+	c.images = []string{"draft"}
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+	check := func(text, image string) {
+		t.Helper()
+
+		input := c.currentInput()
+		if input.Text != text || len(input.Images) != 1 || input.Images[0] != image {
+			t.Fatal("wrong text or image")
+		}
+	}
+
+	press(tea.KeyUp)
+	check("last", "latest")
+	press(tea.KeyUp)
+	check(c.history[0].Text, "older")
+	press(tea.KeyDown)
+	press(tea.KeyDown)
+	check("", "draft")
+	c.setInput("work in progress")
+	press(tea.KeyCtrlR)
+	press(tea.KeyEsc)
+	check("work in progress", "draft")
+	press(tea.KeyCtrlR)
+	press(tea.KeyEnter)
+	check("last", "latest")
+	press(tea.KeyEsc)
+
+	if c.history[1].Images[0] != "latest" {
+		t.Fatal("editing aliased history")
 	}
 }

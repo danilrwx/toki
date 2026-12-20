@@ -46,9 +46,9 @@ type stubTools struct{ closed, called bool }
 func (s *stubTools) Definitions() []mcp.Definition { return []mcp.Definition{{Name: "lookup"}} }
 func (s *stubTools) Known(name string) bool        { return name == "lookup" }
 func (s *stubTools) Close()                        { s.closed = true }
-func (s *stubTools) Call(_ context.Context, name, args string) (string, error) {
+func (s *stubTools) Call(_ context.Context, name, args string) (mcp.Result, error) {
 	s.called = true
-	return name + args, nil
+	return mcp.Result{Text: name + args}, nil
 }
 
 func invocationFor(id, name, args string) call {
@@ -451,9 +451,75 @@ func TestProtocolContract(t *testing.T) {
 			}
 
 			stats := a.Stats()
-			if stats.Total.Input != 400 || stats.Total.Output != 20 || stats.Total.Cached != 300 || stats.Total.Requests != 2 || stats.Last.Input != 200 {
+			if stats.Total.Input != 400 || stats.Total.Output != 20 || stats.Total.Cached != 300 || stats.Total.Requests != 2 || stats.Turn.Input != 200 {
 				t.Fatal(stats)
 			}
 		})
+	}
+}
+
+func TestInterruptedTransportAndRestart(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	a := persistedAgent(t, home)
+	a.backend = modelFunc(func(_ context.Context, r modelRequest) (completion, error) {
+		if r.history[len(r.history)-1].Role == "tool" {
+			return completion{}, context.DeadlineExceeded
+		}
+
+		return completion{message: message{Role: "assistant", Calls: []call{invocationFor("unique", "bash", `{"command":"count"}`)}}, promptTokens: 1200, completionTokens: 20, measured: true}, nil
+	})
+	calls := 0
+
+	a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) {
+		calls++
+		return shellOutput{Text: "executed"}, nil
+	})
+	if _, err := a.Turn(t.Context(), "task"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+
+	if _, err := OpenSessionAt(home, home, true); err == nil {
+		t.Fatal("opened locked session")
+	}
+
+	a.session.Close()
+
+	s, err := OpenSessionAt(home, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	if calls != 1 || s.Total.Input != 9200 || s.Messages[len(s.Messages)-2].Content != "exit 0\nexecuted" || s.Running {
+		t.Fatal("result or usage lost after transport timeout")
+	}
+}
+
+func TestLastTurnSurvivesResume(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+
+	a := persistedAgent(t, home)
+	if _, err := a.Turn(t.Context(), "next"); err != nil {
+		t.Fatal(err)
+	}
+
+	before := a.Stats()
+	a.session.Close()
+
+	s, err := OpenSessionAt(home, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	b, err := s.Start(a.config(), "test", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if stats := b.Stats(); stats.Turn != before.Turn || stats.Total != before.Total || stats.Turn.Requests != 1 || stats.Total.Requests != 2 {
+		t.Fatal(stats)
 	}
 }

@@ -164,7 +164,7 @@ func checked(root, name string) (Metadata, error) {
 	return m, nil
 }
 
-func Update(ctx context.Context, root string, names []string) ([]string, error) {
+func (inst Installer) Update(ctx context.Context, root string, names []string) ([]string, error) {
 	if len(names) == 0 {
 		all, err := List(root)
 		if err != nil {
@@ -201,7 +201,7 @@ func Update(ctx context.Context, root string, names []string) ([]string, error) 
 	defer func() { _ = os.RemoveAll(next) }()
 
 	for repo, group := range groups {
-		if _, err := Install(ctx, next, repo, group); err != nil {
+		if _, err := inst.Install(ctx, next, repo, group); err != nil {
 			return nil, err
 		}
 	}

@@ -23,6 +23,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/danilrwx/toki/internal/agent"
 )
 
 // Prefer exact matches, then prefixes, substrings and ordered subsequences.
@@ -131,7 +133,7 @@ func (c *chat) filesMenu(text string) {
 func (c *chat) completeFile() {
 	path := c.menu[c.selected].value
 	if strings.HasPrefix(c.mention, "@@") {
-		ref, err := c.session.Reference(path)
+		ref, err := c.agent.Session().Reference(path)
 		if err != nil {
 			c.add("! " + err.Error())
 			return
@@ -180,7 +182,7 @@ func (c *chat) loadHistory() {
 
 	c.historyLoaded = true
 
-	sessions, err := c.session.List()
+	sessions, err := c.agent.Session().List()
 	if err != nil {
 		c.add("! " + err.Error())
 		return
@@ -188,16 +190,17 @@ func (c *chat) loadHistory() {
 
 	seen := make(map[string]bool)
 	for _, q := range c.history {
-		seen[q] = true
+		seen[q.Text] = true
 	}
 
-	var previous []string
+	// Never silently reattach screenshots from a different saved chat.
+	var previous []agent.Input
 
 	for _, s := range sessions {
 		for _, q := range slices.Backward(s.Prompts()) {
 			if !seen[q] && len(q) <= 65536 {
 				seen[q] = true
-				previous = append(previous, q)
+				previous = append(previous, agent.Input{Text: q})
 			}
 
 			if len(previous) == 200 {
@@ -213,4 +216,31 @@ func (c *chat) loadHistory() {
 	slices.Reverse(previous)
 	c.history = append(previous, c.history...)
 	c.pos = len(c.history)
+}
+
+func (c *chat) currentInput() agent.Input {
+	return agent.Input{Text: c.expand(c.editor.Value()), Images: slices.Clone(c.images)}
+}
+
+func (c *chat) setDraft(input agent.Input) {
+	c.images = slices.Clone(input.Images)
+	c.pastes = nil
+	c.setInput(c.foldPaste(input.Text))
+}
+
+func (c *chat) stashDraft() {
+	draft := c.currentInput()
+	c.draft = &draft
+	c.images = nil
+	c.pastes = nil
+}
+
+func (c *chat) restoreDraft() {
+	if c.draft == nil {
+		c.setInput("")
+		return
+	}
+
+	c.setDraft(*c.draft)
+	c.draft = nil
 }

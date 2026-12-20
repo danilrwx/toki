@@ -16,7 +16,9 @@ package cli
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode"
@@ -31,13 +33,15 @@ const (
 )
 
 type provider struct {
-	starters  []string
-	API       string                 `yaml:"api"`
-	BaseURL   string                 `yaml:"base_url"`
-	KeyEnv    string                 `yaml:"key_env"`
-	Auth      string                 `yaml:"auth"`
-	Discovery bool                   `yaml:"discovery"`
-	Models    map[string]agent.Model `yaml:"models"`
+	authDir, cacheDir string
+	transport         http.RoundTripper
+	starters          []string
+	API               string                 `yaml:"api"`
+	BaseURL           string                 `yaml:"base_url"`
+	KeyEnv            string                 `yaml:"key_env"`
+	Auth              string                 `yaml:"auth"`
+	Discovery         bool                   `yaml:"discovery"`
+	Models            map[string]agent.Model `yaml:"models"`
 }
 
 var (
@@ -180,6 +184,11 @@ func (cfg *configFile) prepare() error {
 			return fmt.Errorf("provider %s: %w", name, err)
 		}
 
+		if cfg.paths.config != "" {
+			p.authDir = filepath.Join(cfg.paths.config, "auth")
+			p.cacheDir = cfg.paths.cache
+		}
+
 		cfg.Providers[name] = p
 		for id := range p.Models {
 			ref := name + "/" + id
@@ -204,5 +213,5 @@ func (cfg *configFile) prepare() error {
 }
 
 func (p provider) profile(name string) auth.Profile {
-	return auth.Profile{Name: name, Base: p.BaseURL, Env: p.KeyEnv, ChatGPT: p.Auth == "chatgpt"}
+	return auth.Profile{Dir: p.authDir, Transport: p.transport, Name: name, Base: p.BaseURL, Env: p.KeyEnv, ChatGPT: p.Auth == "chatgpt"}
 }

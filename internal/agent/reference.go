@@ -81,7 +81,9 @@ func (a *Agent) EditBranch(index int) (*Session, *Agent, error) {
 
 	next.Messages = slices.Clone(s.Messages[:index])
 
-	next.ContextTokens = estimateTokens(requestHistory(next.Messages))
+	next.inheritCheckpoint(s)
+
+	next.ContextTokens = estimateTokens(next.projection())
 	if err := copyOutputs(a.outputDir, child.outputDir); err != nil {
 		next.Close()
 		_ = os.RemoveAll(next.dir)

@@ -39,7 +39,7 @@ type runState struct {
 	join              func()
 	started           time.Time
 	stopping, ranTool bool
-	live              agent.Usage
+	live              agent.Stats
 }
 
 // Bubble Tea can discard a queued Cmd or return before a running Cmd finishes.
@@ -72,4 +72,23 @@ func (r *runState) finish() {
 	r.cancel = nil
 	r.join = nil
 	r.operation = idle
+}
+
+func pulse() tea.Cmd {
+	return tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg { return tick{} })
+}
+
+func (c *chat) runTurn(input agent.Input) tea.Cmd {
+	a := c.agent
+
+	return c.begin(answering, func(ctx context.Context) tea.Msg {
+		start := time.Now()
+
+		answer, err := a.TurnWithSteering(ctx, input, &c.steer)
+		if err == nil {
+			err = ctx.Err()
+		}
+
+		return result{answer: answer, err: err, elapsed: time.Since(start)}
+	})
 }

@@ -43,7 +43,7 @@ var commands = []choice{
 	{"/queue", "After this turn · Ctrl+Q"},
 	{"/handoff", "Draft a new chat for a goal · 1 request"},
 	{"/usage", "Tokens, cache, cost and subscription limits"},
-	{"/context", "Last input, context window and history breakdown"},
+	{"/context", "Inspect history · compact, restore or auto"},
 	{"/cache", "Retention, refresh estimate, hits and usage"},
 	{"/effort", "Choose reasoning effort"},
 	{"/mouse", "Toggle wheel scrolling / native selection"},
@@ -55,12 +55,6 @@ func (c *chat) visible() int {
 	return min(len(c.menu), 6, max(0, c.height-c.editor.Height()-4-c.activityRows()-c.queueHeight()))
 }
 func (c *chat) setInput(text string) { c.editor.SetValue(text); c.suggest() }
-func (c *chat) restoreDraft() {
-	text := c.draft
-	c.draft = ""
-	c.setInput(text)
-}
-
 func (c *chat) suggest() {
 	c.menu = nil
 	c.selected = 0
@@ -104,6 +98,8 @@ func (c *chat) suggest() {
 	var choices []choice
 
 	switch name {
+	case "/context":
+		choices = []choice{{"", "Inspect current context"}, {"compact", "Archive old results and images locally"}, {"restore", "Restore archived data and pause compaction"}, {"auto", "Resume the configured budget"}}
 	case "/settings":
 		c.settingsMenu(q)
 		return
@@ -144,7 +140,7 @@ func (c *chat) suggest() {
 				continue
 			}
 
-			if shortcuts[alias] && alias != c.session.Alias {
+			if shortcuts[alias] && alias != c.agent.Session().Alias {
 				continue
 			}
 
@@ -156,11 +152,11 @@ func (c *chat) suggest() {
 				}
 			}
 
-			if alias == c.session.Alias {
+			if alias == c.agent.Session().Alias {
 				label = strings.TrimSpace(label + " · current")
 			} else if !c.agent.SameConnection(m) && m.Provider == "" {
 				label = strings.TrimSpace(label + " · different endpoint")
-			} else if !c.agent.SameConnection(m) && c.session.Alias != "" {
+			} else if !c.agent.SameConnection(m) && c.agent.Session().Alias != "" {
 				label = strings.TrimSpace(label + " · new chat")
 			} else {
 				label = strings.TrimSpace(label)
@@ -215,7 +211,7 @@ func (c *chat) suggest() {
 	}
 
 	for i, item := range c.menu {
-		if item.value == strings.TrimSpace(text) || q == "" && (item.value == "/model "+c.session.Alias || item.value == "/effort "+c.currentEffort()) {
+		if item.value == strings.TrimSpace(text) || q == "" && (item.value == "/model "+c.agent.Session().Alias || item.value == "/effort "+c.currentEffort()) {
 			c.selected = i
 		}
 	}
@@ -298,6 +294,11 @@ func (c *chat) execute(text string) tea.Cmd {
 
 	c.restoreDraft()
 
+	if name == "/context" {
+		c.contextCommand(arg)
+		return nil
+	}
+
 	if arg != "" && name != "/model" && name != "/skills" && name != "/effort" {
 		c.add("Unexpected argument for " + name)
 		return nil
@@ -326,8 +327,6 @@ func (c *chat) execute(text string) tea.Cmd {
 		}
 
 		c.add("Reasoning · " + label)
-	case "/context":
-		c.add(c.contextReport())
 	case "/cache":
 		c.add(c.cacheReport())
 	case "/usage":
@@ -352,10 +351,10 @@ func (c *chat) execute(text string) tea.Cmd {
 
 		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\nCtrl+Q queue · Alt+↑ edit queue · Ctrl+End latest · Shift+drag select\nEnter while working: steer · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Ctrl+J newline · Esc cancel · Ctrl+D quit\nBash and MCP run without confirmation.")
 	case "/session":
-		c.add(fmt.Sprintf("%s · %s · %s · %d saved messages", c.session.ID(), c.session.Alias, c.cfg.Models[c.session.Alias].ID, c.session.MessageCount()))
+		c.add(fmt.Sprintf("%s · %s · %s · %d saved messages", c.agent.Session().ID(), c.agent.Session().Alias, c.cfg.Models[c.agent.Session().Alias].ID, c.agent.Session().MessageCount()))
 	case "/model", "/skills":
 		if name == "/model" {
-			previous := c.session
+			previous := c.agent.Session()
 
 			model, alias, err := c.cfg.selectModel(arg)
 			if err == nil {
@@ -366,7 +365,7 @@ func (c *chat) execute(text string) tea.Cmd {
 				c.add("! " + err.Error())
 			} else {
 				label := "Model · " + alias
-				if previous != c.session && previous.HasTurns() {
+				if previous != c.agent.Session() && previous.HasTurns() {
 					label += " · new chat"
 				}
 

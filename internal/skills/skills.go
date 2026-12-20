@@ -49,7 +49,20 @@ func List(root string) ([]string, error) {
 	return names, nil
 }
 
-func Install(ctx context.Context, root, repo string, names []string) ([]string, error) {
+// Installer confines Git execution to a replaceable snapshot operation.
+type Installer struct {
+	Checkout func(context.Context, string, string) (string, error)
+}
+
+func (inst Installer) clone(ctx context.Context, repo, dest string) (string, error) {
+	if inst.Checkout != nil {
+		return inst.Checkout(ctx, repo, dest)
+	}
+
+	return checkout(ctx, repo, dest)
+}
+
+func (inst Installer) Install(ctx context.Context, root, repo string, names []string) ([]string, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, err
 	}
@@ -67,7 +80,7 @@ func Install(ctx context.Context, root, repo string, names []string) ([]string, 
 
 	clone := filepath.Join(tmp, "repo")
 
-	commit, err := checkout(ctx, repo, clone)
+	commit, err := inst.clone(ctx, repo, clone)
 	if err != nil {
 		return nil, err
 	}

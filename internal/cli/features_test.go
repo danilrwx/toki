@@ -69,7 +69,7 @@ func TestScrollDuringWork(t *testing.T) {
 		c.Update(tea.WindowSizeMsg{Width: 70, Height: height})
 
 		v := ansi.Strip(c.View())
-		if !strings.Contains(v, "Working (") || !strings.Contains(v, "model-primary · reasoning default · ctx") || lipgloss.Height(v) != height {
+		if !strings.Contains(v, "Working (") || !strings.Contains(v, "model-primary · default · ctx") || lipgloss.Height(v) != height {
 			t.Fatalf("height=%d: %s", height, v)
 		}
 	}
@@ -136,7 +136,7 @@ func TestPickFilesAndPaste(t *testing.T) {
 	_ = c.key(tea.KeyMsg{Type: tea.KeyEnter})
 	defer c.cancel()
 
-	if len(c.history) != 1 || c.history[0] != `Review @"тест name.go" `+raw || strings.Contains(c.View(), "строка") {
+	if len(c.history) != 1 || c.history[0].Text != `Review @"тест name.go" `+raw || strings.Contains(c.View(), "строка") {
 		t.Fatal("wrong paste expansion")
 	}
 }
@@ -180,7 +180,6 @@ func TestSavedPrompts(t *testing.T) {
 	defer s.Close()
 
 	c := testChat(t)
-	c.session = s
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":10,"prompt_tokens_details":{"cached_tokens":80}}}`))
@@ -216,7 +215,7 @@ func TestSavedPrompts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	defer func() { c.session.Close() }()
+	defer func() { c.agent.Session().Close() }()
 
 	c.key(tea.KeyMsg{Type: tea.KeyUp})
 
@@ -227,7 +226,7 @@ func TestSavedPrompts(t *testing.T) {
 	c.setInput("/resume frst")
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
 
-	if v := c.View(); !strings.Contains(v, "first") || !strings.Contains(v, "second") || c.session.Total.Requests != 2 {
+	if v := c.View(); !strings.Contains(v, "first") || !strings.Contains(v, "second") || c.agent.Session().Total.Requests != 2 {
 		t.Fatal(v)
 	}
 }
@@ -256,7 +255,7 @@ func TestMarkdownAnswers(t *testing.T) {
 func TestIdleCacheNotification(t *testing.T) {
 	c := testChat(t)
 	now := time.Now()
-	c.session.Cache = agent.CacheSample{At: now, Input: 5000, Read: 4500}
+	c.agent.Session().Cache = agent.CacheSample{At: now, Input: 5000, Read: 4500}
 	c.warnIdle(now.Add(299 * time.Second))
 
 	if len(c.thread) != 0 {
@@ -294,7 +293,7 @@ func TestIdleCacheNotification(t *testing.T) {
 
 func TestResumeScrolling(t *testing.T) {
 	c := testChat(t)
-	if err := json.Unmarshal([]byte(`{"messages":[{"role":"user","content":"first"},{"role":"assistant","content":"`+strings.Repeat(`long answer\n`, 60)+`last"}]}`), c.session); err != nil {
+	if err := json.Unmarshal([]byte(`{"messages":[{"role":"user","content":"first"},{"role":"assistant","content":"`+strings.Repeat(`long answer\n`, 60)+`last"}]}`), c.agent.Session()); err != nil {
 		t.Fatal(err)
 	}
 

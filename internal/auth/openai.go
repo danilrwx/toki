@@ -187,5 +187,5 @@ func (p Profile) exchange(ctx context.Context, endpoint string, form url.Values)
 		return credential{}, errors.New("invalid OpenAI token or missing ChatGPT direct access grant")
 	}
 
-	return credential{Access: t.Access, Refresh: t.Refresh, Client: form.Get("client_id"), Expires: time.Now().Unix() + t.Expires}, nil
+	return credential{Access: t.Access, Refresh: t.Refresh, Client: form.Get("client_id"), Expires: p.clock().Unix() + t.Expires}, nil
 }

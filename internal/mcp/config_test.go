@@ -92,7 +92,7 @@ func TestStdio(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got, err := hub.Call(t.Context(), "mcp__test__ping", "{}"); err != nil || got != "pong" {
+	if got, err := hub.Call(t.Context(), "mcp__test__ping", "{}"); err != nil || got.Text != "pong" {
 		t.Fatal(got, err)
 	}
 }

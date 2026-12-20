@@ -174,12 +174,12 @@ aliases:
 	c := testChat(t)
 	c.cfg = cfg
 	c.agent = agent.New(m, nil, "")
-	c.session = c.agent.Session()
-	c.session.Alias = "fast"
+
+	c.agent.Session().Alias = "fast"
 	c.setInput("/model vendor/z")
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
 
-	if c.session.Alias != "work/vendor/z" {
+	if c.agent.Session().Alias != "work/vendor/z" {
 		t.Fatal(c.View())
 	}
 
@@ -334,9 +334,9 @@ func TestLoginPicker(t *testing.T) {
 	c.setInput("/model openai/test")
 
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
-	defer c.session.Close()
+	defer c.agent.Session().Close()
 
-	if c.session.Alias != "openai/test" || !c.cfg.Models[c.session.Alias].ChatGPT {
+	if c.agent.Session().Alias != "openai/test" || !c.cfg.Models[c.agent.Session().Alias].ChatGPT {
 		t.Fatal(c.View())
 	}
 
@@ -463,7 +463,7 @@ func TestModelPickerNewProvider(t *testing.T) {
 		c.setInput("/model " + name)
 		c.key(tea.KeyMsg{Type: tea.KeyEnter})
 
-		if c.session.HasTurns() || !strings.Contains(c.status(), name+"/same-id") {
+		if c.agent.Session().HasTurns() || !strings.Contains(c.status(), name+"/same-id") {
 			t.Fatal(c.status())
 		}
 
@@ -476,7 +476,7 @@ func TestModelPickerNewProvider(t *testing.T) {
 		}
 	}
 
-	c.session.Close()
+	c.agent.Session().Close()
 }
 
 func TestCatalogContextLimits(t *testing.T) {

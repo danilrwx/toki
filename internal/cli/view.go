@@ -20,10 +20,12 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/danilrwx/toki/internal/agent"
 )
 
 func (c *chat) contextWindow() (int, string) {
-	m := c.cfg.Models[c.session.Alias]
+	m := c.cfg.Models[c.agent.Session().Alias]
 	if m.ContextWindow > 0 {
 		if m.Provider != "" && c.cfg.Providers[m.Provider].Models[m.ID].ContextWindow == 0 {
 			return m.ContextWindow, "catalog"
@@ -48,7 +50,7 @@ func (c *chat) contextLabel() string {
 	}
 
 	approx := ""
-	if estimated || c.cfg.Models[c.session.Alias].ContextWindow == 0 {
+	if estimated || c.cfg.Models[c.agent.Session().Alias].ContextWindow == 0 {
 		approx = "~"
 	}
 
@@ -58,11 +60,11 @@ func (c *chat) contextLabel() string {
 }
 
 func (c *chat) status() string {
-	if c.session.Alias == "" {
+	if c.agent.Session().Alias == "" {
 		return "Select a model · Ctrl+P · /login"
 	}
 
-	m := c.cfg.Models[c.session.Alias]
+	m := c.cfg.Models[c.agent.Session().Alias]
 
 	effort := c.currentEffort()
 
@@ -73,28 +75,55 @@ func (c *chat) status() string {
 		name = m.Provider + "/" + m.ID
 	}
 
-	suffix := " · ctx " + usage
-	status := name + " · reasoning " + effort + suffix
-	compact := c.session.Alias + " · " + effort + suffix
+	stats := c.agent.Stats()
+	if c.operation == answering {
+		stats.Turn = c.live.Turn
+	}
 
-	if limits := c.limitLabel(time.Now()); limits != "" {
-		for _, left := range []string{status, compact, name + suffix, "ctx " + usage} {
-			gap := c.width - ansi.StringWidth(left) - ansi.StringWidth(limits)
-			if gap >= 2 {
-				return strings.Map(clean, left) + strings.Repeat(" ", gap) + limits
+	total := usageFooter(stats)
+	limits := c.limitLabel(time.Now())
+	ctx := "ctx " + usage
+	short, _, _ := strings.Cut(usage, "/")
+	shortLimits := strings.ReplaceAll(strings.TrimSuffix(limits, " left"), " · ", " ")
+
+	join := func(fields ...string) string {
+		var parts []string
+
+		for _, v := range fields {
+			if v != "" {
+				parts = append(parts, v)
 			}
+		}
+
+		return strings.Join(parts, " · ")
+	}
+	for _, row := range [][2]string{
+		{join(name, effort, ctx, total), limits},
+		{join(m.ID, effort, ctx, total), limits},
+		{join(m.ID, ctx, total), limits},
+		{join(m.ID, effort, "ctx "+short, total), limits},
+		{join(ctx, total), limits},
+		{join("ctx "+short, total), shortLimits},
+		{join(m.ID, ctx, total), ""},
+		{join(ctx, total), ""},
+		{total, ""},
+	} {
+		left, right := row[0], row[1]
+		if left == "" {
+			continue
+		}
+
+		gap := c.width - ansi.StringWidth(left) - ansi.StringWidth(right)
+		if right == "" && gap >= 0 {
+			return strings.Map(clean, left)
+		}
+
+		if gap >= 2 {
+			return strings.Map(clean, left) + strings.Repeat(" ", gap) + right
 		}
 	}
 
-	if ansi.StringWidth(status) > c.width {
-		status = compact
-	}
-
-	if ansi.StringWidth(status) > c.width {
-		status = ansi.Truncate(c.session.Alias, max(1, c.width-ansi.StringWidth(suffix)), "…") + suffix
-	}
-
-	return strings.Map(clean, status)
+	return ansi.Truncate(ctx, c.width, "…")
 }
 
 func (c *chat) modelMenu() bool {
@@ -194,7 +223,7 @@ func (c *chat) View() string {
 	spacer := ""
 
 	if c.cancel != nil {
-		working := "• Working (" + time.Since(c.started).Truncate(time.Second).String() + ")" + tokenStats(c.live)
+		working := "• Working (" + time.Since(c.started).Truncate(time.Second).String() + ")" + tokenStats(c.live.Request)
 
 		switch c.operation {
 		case refreshingCache:
@@ -239,4 +268,62 @@ func (c *chat) View() string {
 	screen := strings.Join(rows, "\n")
 
 	return screen + strings.Repeat("\n", max(0, c.height-1-strings.Count(screen, "\n")))
+}
+
+func tokenCount(n int) string {
+	if n < 1000 {
+		return fmt.Sprint(n)
+	}
+
+	value := float64(n) / 1000
+	for _, unit := range []string{"K", "M", "B", "T", "P", "E"} {
+		if value < 999.95 {
+			return strings.TrimSuffix(fmt.Sprintf("%.1f", value), ".0") + unit
+		}
+
+		value /= 1000
+	}
+
+	return fmt.Sprint(n)
+}
+
+func turnStats(elapsed time.Duration, u agent.Usage) string {
+	return max(time.Second, elapsed.Round(time.Second)).String() + tokenStats(u)
+}
+
+func tokenStats(u agent.Usage) string {
+	if !u.Complete {
+		return ""
+	}
+
+	return " (" + tokenSummary(u) + ")"
+}
+
+func tokenSummary(u agent.Usage) string {
+	fresh := "—"
+	if u.CacheKnown {
+		fresh = tokenCount(u.Input - u.Cached)
+	}
+
+	return fmt.Sprintf("↑%s/%s ↓%s", fresh, tokenCount(u.Input), tokenCount(u.Output))
+}
+
+func usageFooter(stats agent.Stats) string {
+	u := stats.Turn
+	label := "Σ "
+
+	if u.Requests == 0 {
+		u = stats.Total
+		label = "Σ session "
+	}
+
+	if u.Requests == 0 {
+		return ""
+	}
+
+	if !u.Complete {
+		return label + "—"
+	}
+
+	return label + tokenSummary(u)
 }

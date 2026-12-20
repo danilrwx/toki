@@ -105,13 +105,13 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 
 - **Enter steers the current task.** The running command finishes. Toki skips unstarted commands in the batch and sends your correction at the next step. If a final answer was already in flight, it follows up automatically.
 - **Ctrl+Q or `/queue TEXT` schedules a separate task.** Up to 16 tasks wait in order. Each starts after the previous answer is saved. Ctrl+Enter also works when the terminal distinguishes it from Enter.
-- **Alt+↑** returns pending messages to the draft for editing. A failure or cancellation restores unsent text and screenshots instead of running the queue. Esc cannot undo commands that already ran.
+- **Alt+↑** returns pending messages to the draft for editing. A failure or cancellation restores unsent text and screenshots instead of running the queue. Ctrl+R and ↑/↓ recall screenshots from the current chat; other chats contribute only text. Esc cannot undo commands that already ran.
 
 In `@` and `@@` menus, Ctrl+P selects the previous match and Ctrl+N the next. Tab or Enter inserts the selection. `@` inserts a path, not file contents. The picker scans up to 20,000 files, skipping `.git`, `node_modules`, `.venv`, `target` and `vendor`. Large pastes over 1,000 characters appear as a short marker. The full paste is sent and saved on submission: this saves screen space, not tokens.
 
 ## Sessions
 
-Sessions belong to the exact working directory, not the Git root. Subdirectories have separate histories; symlinks to the same directory share one. `tk -r` and `tk -c` resume the last saved chat opened here, including a chat selected with `/resume` or `--session` even if you sent nothing. An empty new chat does not replace it. On interactive exit, Toki prints a command to reopen the **exact** saved session, including a custom `--config` if used. Run it from the same directory.
+Sessions belong to the exact working directory, not the Git root. Subdirectories have separate histories; symlinks to the same directory share one. `tk -r` and `tk -c` resume the last saved chat opened here, including a chat selected with `/resume` or `--session` even if you sent nothing. An empty new chat does not replace it. If the `latest` pointer is lost, Toki recovers the last explicit selection from local markers, not background cache writes. On interactive exit, Toki prints a command to reopen the **exact** saved session, including a custom `--config` if used. Run it from the same directory.
 
 ```sh
 tk --session chat-1234567890      # example ID; use the one printed on exit
@@ -176,9 +176,31 @@ Press Ctrl+P, type to filter, and use ↑/↓ or Ctrl+P/Ctrl+N to move. Enter, T
 
 See [provider configuration and migration](providers.md) for details. Toki shows the answer when the response completes. During a task, token counts update after each model response.
 
+## Context checkpoints
+
+Use `/context` to inspect the working set. A checkpoint changes what the **next** model request includes, without deleting or rewriting any messages in the local journal. These commands do not call a model or execute commands:
+
+- `/context compact` archives eligible results and images now. Changing a prefix can cause a cache miss.
+- `/context restore` reverses checkpoint changes and pauses automatic compaction for this chat. Normal output filtering and exact-repeat folding still apply.
+- `/context auto` resumes the configured policy. The budget must be positive for automatic operation.
+
+The default is manual. Use **Context budget** in `/settings` for this process or add this to `config.yaml` for a persistent soft budget:
+
+```yaml
+context:
+  budget: 128000  # tokens; 0 disables automatic checkpoints
+  keep_turns: 2   # protect the most recent user messages and everything after them
+```
+
+Before the next user turn, Toki checks the size of the saved conversation. Below 80% of the budget it does nothing. From 80% to the budget, it requires cache counters and compares estimated savings with losing the cached prefix. It uses configured input and cached prices when available, otherwise uncached tokens. At the budget it prioritizes fitting the next request. No summarization request is made. The estimate excludes your upcoming prompt and cannot guarantee a fit: instructions, user and assistant text, reasoning, tool-call pairs and recent exchanges stay in place.
+
+Older successful Bash and MCP results of at least 2 KiB can be replaced with a path under `$TOKI_OUTPUT`. For simple `cat relative/path` reads, Toki compares regular files under the project root and marks outdated results from 256 bytes. It never evaluates command text to check freshness. Failed commands, partial Bash output and ` # raw` reads stay visible. A checkpoint omits older image payloads, not the accompanying text. Originals remain in session storage. This saves context, **not disk space**.
+
+The projection survives resume and fork. An edited branch keeps only checkpoint entries before the edit. The original conversation still appears in the UI and can be restored. `ctx` is an estimate until the next measured reply.
+
 ## Usage and cache
 
-`4s (↑324/2.3K ↓156)` reports elapsed time and summed input and output across the turn, including tool round trips. `↑324/2.3K` means 324 uncached input tokens out of 2.3K total input tokens. Missing cache data shows `↑—/2.3K`. If input or output counts are incomplete, only time is shown. `ctx` shows **percentage used / window size**, e.g. `ctx ~52.1%/872K`. It counts the last request’s input (including cached tokens once) plus its output, not the sum over the session. Between responses, Toki estimates new messages at roughly four characters per token and 1,200 tokens per image. `~` marks an estimated count or reference window. When no window is known, only the token count is shown. See `/context` for the source and counts.
+`4s (↑324/2.3K ↓156)` shows elapsed time for the turn and usage for the **last completed model request**. The working indicator uses the same counters; a pending request has no final measurements yet. `Σ` on the model and context line shows the turn total from its first completed request, including tool round trips. It survives resume. `Σ session` shows the session total instead when no turn counters are available, including older chats and the wait for the first reply. `/usage` also shows session totals. `↑324/2.3K` means 324 uncached input tokens out of 2.3K total input tokens. Missing cache data shows `↑—/2.3K`. If input or output counts are incomplete, only time is shown. `ctx` shows **percentage used / window size**, e.g. `ctx ~52.1%/872K`. It counts the last request’s input (including cached tokens once) plus its output, not the sum over the session. Between responses, Toki estimates new messages at roughly four characters per token and 1,200 tokens per image. `~` marks an estimated count or reference window. When no window is known, only the token count is shown. See `/context` for the source and counts.
 
 For ChatGPT, `5h 76% · 7d 38% left` shows the **remaining** subscription allowance when supplied in response headers or stream events. The footer shows remaining percentages on the right. `/usage` also shows observation and reset times when available. Toki does not poll a usage endpoint or infer subscription limits from tokens. These samples stay in memory only. They disappear at reset, or after 15 minutes without a known reset time.
 
@@ -336,7 +358,8 @@ Build from the repository root with Go 1.27.3 and Make. The examples above assum
 ```sh
 make fmt     # format using golangci-lint
 make lint    # golangci-lint v2.15.0
-make check   # offline tests with -race, then go vet
+make check   # package boundaries, offline tests with -race, then go vet
+make fuzz    # short offline fuzz run for protocol and tool boundaries
 make build   # replace ./tk after a successful build
 make install # build and install ~/.local/bin/tk
 ```
