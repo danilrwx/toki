@@ -204,7 +204,8 @@ func (c *chat) statuslineMouse(m tea.MouseMsg) tea.Cmd {
 
 		for _, cell := range c.statuslineCells() {
 			if cell.index >= 0 && m.Y == cell.y && m.X >= cell.x && m.X < cell.x+cell.width {
-				e.group, e.index = cell.group, cell.index
+				e.focus(cell.group, cell.index)
+
 				if m.X >= cell.x+3 && m.X < cell.x+6 {
 					return c.statuslineKey(" ")
 				}

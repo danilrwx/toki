@@ -22,7 +22,7 @@ type statuslineItem struct {
 	enabled bool
 }
 
-// Keep list positions independent of visibility until the editor is reopened.
+// Keep the toggled row in place until focus leaves it.
 type statuslineEditor struct {
 	groups       [3][]statuslineItem
 	group, index int
@@ -45,8 +45,8 @@ func newStatuslineEditor(layout config.Statusline) *statuslineEditor {
 		}
 	}
 
-	if len(e.groups[0]) == 0 {
-		e.nextGroup(1)
+	for len(e.groups[e.group]) == 0 {
+		e.group++
 	}
 
 	return e
@@ -72,11 +72,45 @@ func (e *statuslineEditor) layout() config.Statusline {
 	return s
 }
 
-func (e *statuslineEditor) nextGroup(step int) {
+func (e *statuslineEditor) focus(group, index int) {
+	if e.group == group && e.index == index {
+		return
+	}
+
+	items := e.groups[e.group]
+	item := items[e.index]
+
+	target := e.group
+	if !item.enabled {
+		target = statusDisabled
+	} else if e.group == statusDisabled {
+		target = statusLeft
+	}
+
+	if target != e.group {
+		e.groups[e.group] = slices.Delete(items, e.index, e.index+1)
+		e.groups[target] = append(e.groups[target], item)
+		// Keep the intended widget selected when the preceding row disappears.
+		if group == e.group && index > e.index {
+			index--
+		}
+	}
+
+	e.group, e.index = group, index
+}
+
+func (e *statuslineEditor) nextGroup(step int, last bool) {
+	group := e.group
 	for {
-		e.group = (e.group + step + len(e.groups)) % len(e.groups)
-		if len(e.groups[e.group]) > 0 {
-			e.index = 0
+		group = (group + step + len(e.groups)) % len(e.groups)
+		if n := len(e.groups[group]); n > 0 {
+			index := 0
+			if last {
+				index = n - 1
+			}
+
+			e.focus(group, index)
+
 			return
 		}
 	}
@@ -103,21 +137,20 @@ func (c *chat) statuslineKey(key string) tea.Cmd {
 		c.statuslineEdit = newStatuslineEditor(config.Statusline{})
 		return c.refreshGit()
 	case "tab", "pgdown":
-		e.nextGroup(1)
+		e.nextGroup(1, false)
 	case "shift+tab", "pgup":
-		e.nextGroup(-1)
+		e.nextGroup(-1, false)
 	case "up":
 		if e.index > 0 {
-			e.index--
+			e.focus(e.group, e.index-1)
 		} else {
-			e.nextGroup(-1)
-			e.index = len(e.groups[e.group]) - 1
+			e.nextGroup(-1, true)
 		}
 	case "down":
 		if e.index+1 < len(items) {
-			e.index++
+			e.focus(e.group, e.index+1)
 		} else {
-			e.nextGroup(1)
+			e.nextGroup(1, false)
 		}
 	case "shift+up", "shift+down":
 		j := e.index + 1

@@ -153,10 +153,10 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 
 Click model, effort or queue to open the corresponding picker. While idle, click context, cache, fresh input, usage, cost, limits or speed to inspect the corresponding report.
 
-Open `/statusline` to [preview and edit the status line](screenshots/terminal-statusline.png). **Left** and **Right** show the two sides in display order. On narrow screens the groups stack vertically. **Disabled** lists the widgets that were off when you opened the panel.
+Open `/statusline` to [preview and edit the status line](screenshots/terminal-statusline.png). **Left** and **Right** show the two sides in display order. On narrow screens the groups stack vertically. **Disabled** lists hidden widgets.
 
 - **↑/↓** selects a widget. **Tab** jumps to the next group. **Shift+Tab** goes back.
-- **Space** toggles the selected widget without moving the cursor. In **Disabled**, Space enables it on the left. The groups update when you reopen the panel.
+- **Space** toggles the selected widget without moving the cursor. The preview updates immediately. When you select another widget, the disabled item moves to **Disabled**, or a newly enabled item moves from **Disabled** to **Left**.
 - **←/→** enables the widget on the left or right. Moving it to another side places it at the end of that side. **Shift+↑/↓** changes the order within a group.
 - **R** previews the default layout. **Enter** saves the layout to the active config. **Esc** discards your changes.
 

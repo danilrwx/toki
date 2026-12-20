@@ -229,3 +229,46 @@ func TestStatuslinePanelResizeAndMouse(t *testing.T) {
 		}
 	}
 }
+
+func TestStatuslineRegroupsOnFocusChange(t *testing.T) {
+	c := testChat(t)
+	c.openStatuslineEditor()
+	e := c.statuslineEdit
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+	check := func(group int, selected config.Widget, moved config.Widget, destination int) {
+		t.Helper()
+
+		found := slices.ContainsFunc(e.groups[destination], func(item statuslineItem) bool { return item.widget == moved })
+		if !found || e.group != group || e.groups[group][e.index].widget != selected {
+			t.Fatal(c.View())
+		}
+	}
+
+	press(tea.KeyDown)
+	press(tea.KeySpace)
+	check(statusLeft, config.WidgetEffort, config.WidgetEffort, statusLeft)
+	press(tea.KeyDown)
+	check(statusLeft, config.WidgetGit, config.WidgetEffort, statusDisabled)
+	press(tea.KeyTab)
+	press(tea.KeySpace)
+	press(tea.KeyTab)
+	check(statusDisabled, config.WidgetUsage, config.WidgetContext, statusDisabled)
+	press(tea.KeySpace)
+	press(tea.KeyDown)
+	check(statusDisabled, config.WidgetCWD, config.WidgetUsage, statusLeft)
+}
+
+func TestStatuslineMouseRegroupsBeforeTogglingTarget(t *testing.T) {
+	c := testChat(t)
+	c.openStatuslineEditor()
+	c.view.MouseWheelEnabled = true
+
+	for _, y := range []int{3, 4} {
+		c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 4, Y: y})
+	}
+
+	e := c.statuslineEdit
+	if !slices.Contains(e.groups[statusDisabled], statuslineItem{widget: config.WidgetModel}) || !strings.Contains(ansi.Strip(c.View()), "❯ [ ] Reasoning") {
+		t.Fatal(c.View())
+	}
+}
