@@ -174,3 +174,30 @@ func TestDraftOnlyIsNeverLegacyActivity(t *testing.T) {
 		t.Fatal("lost first turn after draft clear")
 	}
 }
+
+func TestDraftMetadataAfterFailedCommit(t *testing.T) {
+	a := persistedAgent(t, t.TempDir())
+
+	s, _, err := a.Branch(false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	if err = s.SaveDraft(Input{Text: "draft"}); err != nil {
+		t.Fatal(err)
+	}
+
+	s.Messages = append(s.Messages, message{Role: "user", Content: "pending"})
+	if err = os.Rename(filepath.Join(s.dir, "session.json"), filepath.Join(s.dir, "prior")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = os.Mkdir(filepath.Join(s.dir, "session.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if s.save() == nil || !s.DraftOnly || s.Title != "Draft" {
+		t.Fatal(s.Title, s.DraftOnly)
+	}
+}

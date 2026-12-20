@@ -282,26 +282,26 @@ func (fileStore) commit(s *Session) error {
 		return errors.New("session not locked")
 	}
 
-	if s.DraftOnly && (s.HasTurns() || len(s.Failures) > 0) {
-		s.DraftOnly = false
-		if s.Title == "Draft" {
-			s.Title = ""
+	meta := s.sessionMeta
+	if meta.DraftOnly && (s.HasTurns() || len(s.Failures) > 0) {
+		meta.DraftOnly = false
+		if meta.Title == "Draft" {
+			meta.Title = ""
 			if !s.HasTurns() {
-				s.Title = "Failed request"
+				meta.Title = "Failed request"
 			}
 		}
 	}
 
-	if s.Title == "" {
+	if meta.Title == "" {
 		for _, m := range s.Messages {
 			if m.Role == "user" {
-				s.Title = promptTitle(m.Content)
+				meta.Title = promptTitle(m.Content)
 				break
 			}
 		}
 	}
 
-	meta := s.sessionMeta
 	if len(s.Messages) > s.stored {
 		offset, err := s.appendJournal()
 		if err != nil {
@@ -320,7 +320,7 @@ func (fileStore) commit(s *Session) error {
 		return err
 	}
 
-	s.Offset = meta.Offset
+	s.Title, s.DraftOnly, s.Offset = meta.Title, meta.DraftOnly, meta.Offset
 	s.stored = len(s.Messages)
 
 	return nil
