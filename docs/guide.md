@@ -153,12 +153,12 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 
 Click model, effort or queue to open the corresponding picker. While idle, click context, cache, fresh input, usage, cost, limits or speed to inspect the corresponding report.
 
+Open `/statusline` to [preview and edit the status line](screenshots/terminal-statusline.png). **Left** and **Right** show the two sides in display order. On narrow screens the groups stack vertically. **Disabled** lists the widgets that were off when you opened the panel.
 
-Open `/statusline` to edit the widget layout. The menu lists the left widgets in display order, then the right widgets in display order, then the hidden widgets. The status line previews your changes as you edit:
-
-- **↑/↓** selects a widget. **←/→** moves it one position earlier or later on its current side.
-- **Space** cycles through **Left → Right → Hidden → Left**. When the widget changes sides, it goes to the end of that side.
-- **Enter** saves the layout to the active config. **Esc** restores the previous layout.
+- **↑/↓** selects a widget. **Tab** jumps to the next group. **Shift+Tab** goes back.
+- **Space** toggles the selected widget without moving the cursor. In **Disabled**, Space enables it on the left. The groups update when you reopen the panel.
+- **←/→** enables the widget on the left or right. Moving it to another side places it at the end of that side. **Shift+↑/↓** changes the order within a group.
+- **R** previews the default layout. **Enter** saves the layout to the active config. **Esc** discards your changes.
 
 You can also edit `ui.statusline` in `config.yaml` and run `/reload`. The default layout is:
 

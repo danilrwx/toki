@@ -334,15 +334,8 @@ func (s *selection) highlight() string {
 }
 
 func (c *chat) mouse(m tea.MouseMsg) tea.Cmd {
-	if c.statuslineEdit != nil && m.Button != tea.MouseButtonWheelUp && m.Button != tea.MouseButtonWheelDown {
-		if c.view.MouseWheelEnabled && m.Button == tea.MouseButtonLeft && m.Action == tea.MouseActionPress {
-			row := m.Y - c.inputAreaTop()
-			if n := c.visible(); row >= 0 && row < n {
-				c.selected = c.menuStart(n) + row
-			}
-		}
-
-		return nil
+	if c.statuslineEdit != nil {
+		return c.statuslineMouse(m)
 	}
 
 	if c.view.MouseWheelEnabled && c.statusRows() > 0 && m.Y == c.height-1 && m.Button == tea.MouseButtonLeft && m.Action == tea.MouseActionPress {

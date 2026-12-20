@@ -85,7 +85,7 @@ type chat struct {
 	nextTitle     *string
 	quitAfterTurn bool
 
-	statuslineEdit *config.Statusline
+	statuslineEdit *statuslineEditor
 	terminalActions
 	runState
 	git            gitStatus

@@ -20,7 +20,7 @@ import (
 
 func (c *chat) displayStatusline() config.Statusline {
 	if c.statuslineEdit != nil {
-		return *c.statuslineEdit
+		return c.statuslineEdit.layout()
 	}
 
 	return c.cfg.UI.Statusline

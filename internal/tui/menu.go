@@ -84,7 +84,6 @@ func (c *chat) suggest() {
 
 	c.mention = ""
 	if c.statuslineEdit != nil {
-		c.statuslineMenu("")
 		return
 	}
 

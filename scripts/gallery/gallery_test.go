@@ -112,7 +112,7 @@ func TestGallery(t *testing.T) {
 		capture(t, server.URL, queue, frames)
 	}
 
-	for _, name := range []string{"chat", "settings", "queue", "cache", "status"} {
+	for _, name := range []string{"chat", "settings", "queue", "cache", "status", "statusline"} {
 		checkArtifact(t, filepath.Join(out, "terminal-"+name+".png"), render(t, frames[name]))
 	}
 
@@ -323,4 +323,13 @@ providers:
 		keys("Down", "Down", "Down", "Down")
 	}
 	wait("[ 7 days ]", "All models", "23.2K", "6K")
+	keys("Escape")
+	wait("gpt-5.4 · medium")
+	resize(90, 18)
+	keys("/statusline", "Enter", "Down")
+	frames["statusline"] = wait("Configure status line", "❯ [x] Reasoning", "Disabled", "Space Toggle", "gpt-5.4 · medium")
+	keys("Space")
+	wait("❯ [ ] Reasoning")
+	keys("Space")
+	wait("❯ [x] Reasoning", "gpt-5.4 · medium")
 }

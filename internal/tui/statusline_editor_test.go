@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/config"
 )
@@ -18,67 +19,57 @@ import (
 func TestStatuslineEditorMovesAndSaves(t *testing.T) {
 	c := testChat(t)
 
-	c.cfg.UI.Statusline = config.Statusline{
-		Left:  []config.Widget{config.WidgetModel, config.WidgetEffort, config.WidgetContext, config.WidgetUsage, config.WidgetCost},
-		Right: []config.Widget{config.WidgetLimits},
-	}
-
 	const original = "ui:\n  mouse: false # keep this\n"
 	if err := os.WriteFile(c.cfg.Path, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	press := func(key tea.KeyMsg) { c.Update(key) }
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
 
 	c.setInput("/statusline")
-	press(tea.KeyMsg{Type: tea.KeyEnter})
+	press(tea.KeyEnter)
 
-	if len(c.menu) != len(config.StatuslineWidgets()) || c.menu[0] != (choice{"model", "Left · 1"}) || !strings.Contains(c.View(), "Space Left/Right/Hidden") {
-		t.Fatal(c.View())
+	screen := ansi.Strip(c.View())
+	if !strings.Contains(screen, "Space Toggle") || !strings.Contains(screen, "Disabled") || !strings.Contains(strings.Split(screen, "\n")[2], "Right") {
+		t.Fatal(screen)
 	}
 
-	press(tea.KeyMsg{Type: tea.KeySpace}) // Model after limits.
-	press(tea.KeyMsg{Type: tea.KeyLeft})
-	press(tea.KeyMsg{Type: tea.KeyLeft}) // Stop at the start of the right side.
+	press(tea.KeyDown)
 
-	if c.menu[c.selected] != (choice{"model", "Right · 1"}) {
-		t.Fatal(c.View())
+	screen = ansi.Strip(c.View())
+
+	press(tea.KeySpace)
+
+	if got := ansi.Strip(c.View()); !strings.Contains(got, "❯ [ ] Reasoning") || strings.Contains(c.status(), "default") {
+		t.Fatal(got)
 	}
 
-	press(tea.KeyMsg{Type: tea.KeyRight})
-	press(tea.KeyMsg{Type: tea.KeyRight}) // Stop at the end of the right side.
+	press(tea.KeySpace)
 
-	if c.menu[c.selected] != (choice{"model", "Right · 2"}) {
-		t.Fatal(c.View())
+	if got := ansi.Strip(c.View()); got != screen {
+		t.Fatal(got)
 	}
 
-	press(tea.KeyMsg{Type: tea.KeySpace}) // Hide model.
-	press(tea.KeyMsg{Type: tea.KeyRight}) // Hidden widgets cannot be reordered.
+	press(tea.KeyShiftUp)
+	press(tea.KeyTab)
+	press(tea.KeySpace) // Disable context.
+	press(tea.KeyTab)
+	press(tea.KeyRight) // Enable usage on the right.
+	press(tea.KeyShiftUp)
 
-	if c.menu[c.selected] != (choice{"model", "Hidden"}) {
-		t.Fatal(c.View())
-	}
-
-	press(tea.KeyMsg{Type: tea.KeySpace}) // Restore it at the end of the left side.
-	press(tea.KeyMsg{Type: tea.KeyDown})
-	press(tea.KeyMsg{Type: tea.KeySpace}) // Hide limits.
-
-	if c.cfg.UI.Statusline.Has(config.WidgetGit) || !c.cfg.UI.Statusline.Has(config.WidgetLimits) {
+	if c.cfg.UI.Statusline.Has(config.WidgetUsage) || !c.cfg.UI.Statusline.Has(config.WidgetContext) {
 		t.Fatal("edits applied before saving")
 	}
 
-	press(tea.KeyMsg{Type: tea.KeyDown})  // Select the hidden Git widget.
-	press(tea.KeyMsg{Type: tea.KeySpace}) // Hidden → Left.
-	press(tea.KeyMsg{Type: tea.KeySpace}) // Left → Right.
-	press(tea.KeyMsg{Type: tea.KeyEnter})
+	press(tea.KeyEnter)
 
 	cfg, err := (config.Paths{}).Inspect(c.cfg.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	wantLeft := []config.Widget{config.WidgetEffort, config.WidgetContext, config.WidgetUsage, config.WidgetCost, config.WidgetModel}
-	wantRight := []config.Widget{config.WidgetGit}
+	wantLeft := []config.Widget{config.WidgetEffort, config.WidgetModel, config.WidgetGit}
+	wantRight := []config.Widget{config.WidgetCost, config.WidgetUsage, config.WidgetLimits}
 
 	for _, s := range []config.Statusline{cfg.UI.Statusline, c.cfg.UI.Statusline} {
 		if !slices.Equal(s.Left, wantLeft) || !slices.Equal(s.Right, wantRight) {
@@ -106,10 +97,10 @@ func TestStatuslineEditorCancelAndFailedSave(t *testing.T) {
 	c.stashDraft()
 	c.setInput("/statusline")
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
-	c.key(tea.KeyMsg{Type: tea.KeyRight})
+	c.key(tea.KeyMsg{Type: tea.KeyShiftDown})
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
 
-	if c.statuslineEdit == nil || c.statuslineEdit.Left[0] != config.WidgetCost || c.cfg.UI.Statusline.Left[0] != config.WidgetModel || !strings.Contains(c.View(), "not saved") {
+	if c.statuslineEdit == nil || c.displayStatusline().Left[0] != config.WidgetCost || c.cfg.UI.Statusline.Left[0] != config.WidgetModel || !strings.Contains(c.View(), "not saved") {
 		t.Fatal(c.View())
 	}
 
@@ -127,8 +118,7 @@ func TestStatuslineEditorSavesEmptySidesInJSON(t *testing.T) {
 	c.setInput("/statusline")
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
 	c.key(tea.KeyMsg{Type: tea.KeySpace})
-	c.key(tea.KeyMsg{Type: tea.KeySpace})
-	c.key(tea.KeyMsg{Type: tea.KeyUp})
+	c.key(tea.KeyMsg{Type: tea.KeyTab})
 	c.key(tea.KeyMsg{Type: tea.KeySpace})
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
 
@@ -149,19 +139,14 @@ func TestStatuslineEditorPreviewsDisplayOrder(t *testing.T) {
 
 	c.setInput("/statusline")
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
-	c.key(tea.KeyMsg{Type: tea.KeyRight})
+	c.key(tea.KeyMsg{Type: tea.KeyShiftDown})
 
 	if got := c.status(); got != " topic (my tree) · model-primary" {
 		t.Fatal(got)
 	}
 
 	c.key(tea.KeyMsg{Type: tea.KeyUp}) // Select Git.
-	c.key(tea.KeyMsg{Type: tea.KeySpace})
-
-	want := []choice{{"model", "Left · 1"}, {"git", "Right · 1"}}
-	if !slices.Equal(c.menu[:len(want)], want) || c.menu[len(want)].detail != "Hidden" {
-		t.Fatal(c.menu)
-	}
+	c.key(tea.KeyMsg{Type: tea.KeyRight})
 
 	if got := c.status(); !strings.HasPrefix(got, "model-primary ") || !strings.HasSuffix(got, " topic (my tree)") {
 		t.Fatal(got)
@@ -171,5 +156,76 @@ func TestStatuslineEditorPreviewsDisplayOrder(t *testing.T) {
 
 	if got := c.status(); got != original {
 		t.Fatal(got)
+	}
+}
+
+func TestStatuslinePanelToggleAndReset(t *testing.T) {
+	c := testChat(t)
+	c.cfg.UI.Statusline = config.Statusline{Left: []config.Widget{}, Right: []config.Widget{}}
+	c.openStatuslineEditor()
+	c.Update(tea.KeyMsg{Type: tea.KeySpace})
+
+	if !strings.Contains(ansi.Strip(c.View()), "❯ [x] Model → Left") || c.status() != "model-primary" {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeySpace})
+
+	if c.statusRows() != 0 {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+	l, r := c.displayStatusline().Widgets()
+
+	dl, dr := (config.Statusline{}).Widgets()
+	if !slices.Equal(l, dl) || !slices.Equal(r, dr) {
+		t.Fatal(l, r)
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if c.statusRows() != 0 {
+		t.Fatal("reset persisted after cancel")
+	}
+}
+
+func TestStatuslinePanelResizeAndMouse(t *testing.T) {
+	c := testChat(t)
+	c.openStatuslineEditor()
+	c.view.MouseWheelEnabled = true
+	click := tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 44, Y: 3}
+	c.Update(click)
+
+	if c.displayStatusline().Has(config.WidgetContext) || !strings.Contains(ansi.Strip(c.View()), "❯ [ ] Context") {
+		t.Fatal(c.View())
+	}
+
+	c.Update(click)
+	c.Update(tea.MouseMsg{Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress})
+
+	if !strings.Contains(ansi.Strip(c.View()), "❯ [x] Cost") {
+		t.Fatal(c.View())
+	}
+
+	for _, size := range []tea.WindowSizeMsg{{Width: 35, Height: 10}, {Width: 12, Height: 5}, {Width: 48, Height: 10}, {Width: 80, Height: 20}} {
+		c.Update(size)
+
+		for range config.StatuslineWidgets() {
+			screen := ansi.Strip(c.View())
+
+			rows := strings.Split(screen, "\n")
+			if len(rows) != size.Height || strings.Count(screen, "❯") != 1 {
+				t.Fatal(size, screen)
+			}
+
+			for _, row := range rows {
+				if ansi.StringWidth(row) > size.Width {
+					t.Fatal(size, row)
+				}
+			}
+
+			c.Update(tea.KeyMsg{Type: tea.KeyDown})
+		}
 	}
 }
