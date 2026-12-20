@@ -70,7 +70,10 @@ func TestChatMenu(t *testing.T) {
 		t.Fatal(c.View())
 	}
 
-	press(tea.KeyDown)
+	if c.menu[0].value != "/model" || c.menu[1].value != "/reasoning" {
+		t.Fatal("model and reasoning should lead the menu")
+	}
+
 	press(tea.KeyTab)
 
 	if c.editor.Value() != "/model " || len(c.menu) != 3 {
@@ -180,13 +183,18 @@ func TestBashDisplay(t *testing.T) {
 
 func TestChatRoles(t *testing.T) {
 	c := testChat(t)
-	c.message(inputPrompt, "проверь")
+	c.message(inputPrompt, "проверь\nисторию")
+
+	if !strings.HasPrefix(c.content, inputPrompt) || !strings.Contains(c.content, "\n┃ историю") {
+		t.Fatal(c.content)
+	}
+
 	c.Update(agent.ToolEvent{Name: "bash", Command: "ls"})
 	c.message("", "ответ\nещё")
 	c.add("! error")
 
 	view := ansi.Strip(c.View())
-	for _, want := range []string{"│ проверь", "• Tool ×1", "  ответ", "  ещё", "! error"} {
+	for _, want := range []string{"┃ проверь", "• Tool ×1", "  ответ", "  ещё", "! error"} {
 		if !strings.Contains(view, want) {
 			t.Fatal(view)
 		}
@@ -698,7 +706,11 @@ func TestSubscriptionFooter(t *testing.T) {
 		c.width = w
 
 		got := c.status()
-		if ansi.StringWidth(got) > w || !strings.Contains(got, "~52.1%/272K") || !strings.Contains(got, "75%") || !strings.HasSuffix(got, "92% left") {
+		if ansi.StringWidth(got) > w || !strings.Contains(got, "gpt-6.3-astra · default") || !strings.Contains(got, "~52.1%") || !strings.Contains(got, "75%") || !strings.Contains(got, "92%") {
+			t.Fatal(w, got)
+		}
+
+		if w >= 60 && (!strings.Contains(got, "~52.1%/272K") || !strings.HasSuffix(got, "92% left")) {
 			t.Fatal(w, got)
 		}
 	}
@@ -1310,5 +1322,47 @@ func TestNoColor(t *testing.T) {
 	c.agent.Session().Alias = "main"
 	if view := c.View(); strings.ContainsRune(view, '\x1b') || !strings.Contains(view, "warning") {
 		t.Fatal("expected unstyled warning")
+	}
+}
+
+func TestNarrowFooterKeepsReasoning(t *testing.T) {
+	c := testChat(t)
+
+	c.width = 15
+	if err := c.agent.SetEffort("high"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := c.status(); !strings.HasPrefix(got, "model-") || !strings.HasSuffix(got, " high") || ansi.StringWidth(got) > c.width {
+		t.Fatal(got)
+	}
+}
+
+func TestJumpBetweenPrompts(t *testing.T) {
+	c := testChat(t)
+	c.setInput("draft")
+
+	for _, prompt := range []string{"first", "second"} {
+		c.message(inputPrompt, prompt)
+		c.message("", "Working")
+		c.Update(agent.ToolEvent{Name: "bash", Command: "pwd"})
+		c.message("", strings.Repeat("details\n", 30))
+	}
+
+	for _, tc := range []struct {
+		key   tea.KeyType
+		index int
+	}{{tea.KeyPgUp, 4}, {tea.KeyPgUp, 0}, {tea.KeyPgDown, 4}} {
+		c.key(tea.KeyMsg{Type: tc.key, Alt: true})
+
+		if c.view.YOffset != c.thread[tc.index].row || c.editor.Value() != "draft" {
+			t.Fatal(tc, c.view.YOffset)
+		}
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyPgDown, Alt: true})
+
+	if !c.view.AtBottom() {
+		t.Fatal("not at latest answer")
 	}
 }

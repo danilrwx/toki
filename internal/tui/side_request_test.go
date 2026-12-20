@@ -25,6 +25,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/danilrwx/toki/internal/agent"
 )
 
@@ -180,5 +182,70 @@ func TestSideCommandStaysOutOfNextRequest(t *testing.T) {
 
 	if c.agent.Session().Title != "Release discussion" {
 		t.Fatal(c.View())
+	}
+}
+
+func TestCompactWithFocus(t *testing.T) {
+	home := t.TempDir()
+
+	s, err := agent.OpenSessionAt(home, home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	var calls atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct{ Content string }
+			Tools    json.RawMessage
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+
+		if calls.Add(1) == 3 && (body.Tools != nil || len(body.Messages) != 4 || !strings.Contains(body.Messages[3].Content, "include tests")) {
+			t.Error("unexpected summary request")
+		}
+
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"Saved decisions"},"finish_reason":"stop"}]}`)
+	}))
+	defer server.Close()
+
+	a, err := s.Start(agent.Model{ID: "test", URL: server.URL, NoAuth: true}, "main", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, q := range []string{strings.Repeat("older ", 100), "recent"} {
+		if _, err = a.Turn(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	c := testChat(t)
+	c.open(a)
+	c.setInput("/compact include tests")
+
+	cmd := c.execute(c.editor.Value())
+	if cmd == nil || c.operation != compacting {
+		t.Fatal("summary not started")
+	}
+
+	for _, work := range cmd().(tea.BatchMsg) {
+		c.Update(work())
+	}
+
+	if c.cancel != nil || !strings.Contains(c.content, "Context summarized") || a.ContextSummary() != "Saved decisions" {
+		t.Fatal(c.content)
+	}
+
+	c.contextCommand("summary")
+	c.contextCommand("restore")
+
+	if a.ContextSummary() != "" || calls.Load() != 3 {
+		t.Fatal("restore", calls.Load())
 	}
 }

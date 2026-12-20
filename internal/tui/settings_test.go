@@ -141,7 +141,7 @@ context:
 		t.Fatal(err)
 	}
 
-	for _, arg := range []string{"extended off", "mouse", "bash", "environment none", "keepalive off", "after 10m", "budget 64000", "effort high", "model other"} {
+	for _, arg := range []string{"extended off", "mouse", "bash", "environment none", "keepalive off", "after 10m", "budget 64000", "action hybrid", "effort high", "model other"} {
 		c.setInput(settingsPrefix + arg)
 		c.key(tea.KeyMsg{Type: tea.KeyEnter})
 	}
@@ -151,7 +151,7 @@ context:
 		t.Fatal(err)
 	}
 
-	if cfg.Context.AllowsExtended() || cfg.Context.KeepTurns != 3 || cfg.Context.Budget != 64000 || cfg.UI.Mouse == nil || *cfg.UI.Mouse || !cfg.UI.ShowBash || cfg.Bash.Inherit != "none" || cfg.Cache.KeepaliveEnabled() || cfg.Cache.After != 10*time.Minute {
+	if cfg.Context.AllowsExtended() || cfg.Context.KeepTurns != 3 || cfg.Context.Action != "hybrid" || cfg.Context.Budget != 64000 || cfg.UI.Mouse == nil || *cfg.UI.Mouse || !cfg.UI.ShowBash || cfg.Bash.Inherit != "none" || cfg.Cache.KeepaliveEnabled() || cfg.Cache.After != 10*time.Minute {
 		t.Fatal(c.View())
 	}
 

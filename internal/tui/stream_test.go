@@ -16,8 +16,14 @@ package tui
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/danilrwx/toki/internal/agent"
 )
 
 func TestStreamPreviewIsTransient(t *testing.T) {
@@ -46,4 +52,74 @@ func TestStreamPreviewIsTransient(t *testing.T) {
 	if strings.Contains(c.content, "preview") || c.lastAnswer != "" || c.stream != nil {
 		t.Fatal(c.content)
 	}
+}
+
+func TestStreamCommentarySurvivesToolsAndResume(t *testing.T) {
+	home := t.TempDir()
+
+	var requests atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+
+		w.Header().Set("Content-Type", "text/event-stream")
+
+		if requests.Add(1) == 1 {
+			_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"role":"assistant","content":"Checking files"}}]}
+data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"bash","arguments":"{\"command\":\"pwd\"}"}},{"index":1,"id":"b","type":"function","function":{"name":"bash","arguments":"{\"command\":\"true\"}"}}]},"finish_reason":"tool_calls"}]}
+data: [DONE]
+`)
+
+			return
+		}
+
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"role":"assistant","content":"All done"},"finish_reason":"stop"}]}
+data: [DONE]
+`)
+	}))
+	defer server.Close()
+
+	c := testChat(t)
+
+	s, err := agent.OpenSessionAt(home, home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	model := agent.Model{ID: "test", URL: server.URL, NoAuth: true}
+
+	a, err := s.Start(model, "main", func(e agent.ToolEvent) { c.Update(e) }, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c.open(a)
+	cmd := c.runTurn(agent.Input{Text: "check"})
+	c.Update(cmd())
+
+	check := func() {
+		t.Helper()
+
+		before, after, ok := strings.Cut(c.content, "Tool ×2")
+		if !ok || strings.Count(before, "Checking files") != 1 || strings.Contains(after, "Checking files") || strings.Count(after, "All done") != 1 || c.lastAnswer != "All done" {
+			t.Fatal(c.content)
+		}
+	}
+	check()
+	s.Close()
+
+	next, err := s.OpenSaved(s.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+
+	resumed, err := next.Start(model, "main", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c.open(resumed)
+	check()
 }

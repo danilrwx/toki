@@ -1,0 +1,129 @@
+// Copyright 2026 Daniil Antoshin
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package agent
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestDraftIsolation(t *testing.T) {
+	home := t.TempDir()
+	a := persistedAgent(t, home)
+	s := a.session
+
+	other, _, err := a.Branch(false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+
+	if err := other.SaveDraft(Input{Text: "new", Images: []string{"screenshot"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := os.Stat(filepath.Join(other.dir, "draft.json"))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatal(err)
+	}
+
+	if id, err := latestID(s.root); err != nil || id != s.ID() {
+		t.Fatal("draft selected another chat")
+	}
+
+	if draft, err := s.LoadDraft(); err != nil || draft.Text != "" {
+		t.Fatal("cross-session draft")
+	}
+
+	other.Close()
+
+	if other.SaveDraft(Input{}) == nil {
+		t.Fatal("unlocked save")
+	}
+
+	next, err := s.OpenSaved(other.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+
+	draft, err := next.LoadDraft()
+	if err != nil || draft.Text != "new" || len(draft.Images) != 1 || draft.Images[0] != "screenshot" || next.HasTurns() {
+		t.Fatal("draft not restored")
+	}
+
+	data, err := os.ReadFile(filepath.Join(other.dir, "messages.jsonl"))
+	if err != nil || strings.Contains(string(data), "screenshot") {
+		t.Fatal("attachment leaked to journal")
+	}
+
+	next.Binding = "changed"
+	if _, err = next.LoadDraft(); err == nil {
+		t.Fatal("transferred draft to new endpoint")
+	}
+
+	if err := next.SaveDraft(Input{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if draft, err = next.LoadDraft(); err != nil || draft.Text != "" {
+		t.Fatal("failed to clear")
+	}
+}
+
+func TestLocalBashResume(t *testing.T) {
+	home := t.TempDir()
+
+	s, err := OpenSessionAt(home, home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	a, err := s.Start(Model{ID: "test"}, "test", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const command = "echo one >> runs; cat runs"
+
+	out, err := a.RunLocal(t.Context(), command)
+	if err != nil || out != "exit 0\none\n" || s.Saved() {
+		t.Fatal(err)
+	}
+
+	if err := a.IncludeLocal(command, out); err != nil {
+		t.Fatal(err)
+	}
+
+	s.Close()
+
+	next, err := OpenSessionAt(home, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+
+	data, err := os.ReadFile(filepath.Join(home, "runs"))
+	if err != nil || string(data) != "one\n" || len(next.Messages) != 2 || !strings.Contains(next.projection()[1].Content, out) {
+		t.Fatal("missing result or replayed command")
+	}
+
+	if _, ok := next.Input(1); ok {
+		t.Fatal("shell output is editable prompt")
+	}
+}

@@ -46,7 +46,11 @@ func (a *Agent) SideQuestion(ctx context.Context, question string) (string, Usag
 // Only a handoff records a failure in the source chat. The question and
 // answer of /btw are transient, even when the provider rejects the request.
 func (a *Agent) sideRequest(ctx context.Context, question, failureScope string) (string, Usage, error) {
-	reply, err := a.complete(ctx, a.context(question), textOnly, nil, nil)
+	return a.sideHistory(ctx, a.context(question), failureScope, textOnly)
+}
+
+func (a *Agent) sideHistory(ctx context.Context, history []message, failureScope string, mode requestMode) (string, Usage, error) {
+	reply, err := a.complete(ctx, history, mode, nil, nil)
 	save := err == nil || reply.reported()
 
 	var usage Usage
@@ -67,7 +71,9 @@ func (a *Agent) sideRequest(ctx context.Context, question, failureScope string) 
 		save = true
 	}
 
-	if save {
+	// An automatic summary may run with a pending prompt. The turn writer
+	// must commit its usage together with the next complete journal state.
+	if save && (mode != summarizing || len(a.session.Messages) == a.session.stored) {
 		err = errors.Join(err, a.session.save())
 	}
 

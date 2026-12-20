@@ -24,6 +24,7 @@ type ContextStats struct {
 	Budget                                                                       int
 	Paused                                                                       bool
 	User, Assistant, Instructions, Tools, Calls, Reasoning, Images               int
+	Summarized                                                                   int
 	FileDiffs, DiffBytes                                                         int
 	Prompts, Results, Attachments, Repeats, SavedBytes                           int
 }
@@ -49,7 +50,11 @@ func (a *Agent) ContextStats() ContextStats {
 		}
 	}
 
-	for i, m := range a.context("") {
+	history := a.context("")
+	shift := len(a.session.Messages) - len(history)
+	stats.Summarized = max(0, a.session.summaryEnd()-1)
+
+	for i, m := range history {
 		switch m.Role {
 		case "system":
 			stats.Instructions += len(m.Content)
@@ -62,6 +67,7 @@ func (a *Agent) ContextStats() ContextStats {
 				stats.Images += len(url)
 			}
 		case "tool":
+			i += shift
 			stats.Results++
 
 			stats.Tools += len(m.Content)

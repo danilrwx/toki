@@ -17,6 +17,7 @@ package agent
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -106,12 +107,17 @@ func copyOutputs(src, dst string) error {
 			return fmt.Errorf("invalid output file %q", name)
 		}
 
-		data, err := os.ReadFile(filepath.Join(src, name))
-		if err != nil {
-			return err
-		}
+		if err := writePrivateFile(dst, name, func(w io.Writer) error {
+			f, err := os.Open(filepath.Join(src, name))
+			if err != nil {
+				return err
+			}
+			defer func() { _ = f.Close() }()
 
-		if err := writePrivate(dst, name, data); err != nil {
+			_, err = io.Copy(w, f)
+
+			return err
+		}); err != nil {
 			return err
 		}
 	}

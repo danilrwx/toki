@@ -14,7 +14,10 @@
 
 package agent
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestCacheDrops(t *testing.T) {
 	a := &Agent{session: &Session{}}
@@ -56,7 +59,13 @@ func TestAlertKeepsMissPrefix(t *testing.T) {
 	history := a.context("")
 	prefix := func(mode requestMode) {
 		body := modelRequest{model: a.model, history: history, mode: mode}.body(a.provider)
-		a.prefix, a.report = trace(a.prefix, body, history)
+
+		wire, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		a.prefix, a.report = trace(a.prefix, body, history, wire)
 	}
 	prefix(withTools)
 	prefix(textOnly)
@@ -81,5 +90,19 @@ func TestAlertKeepsMissPrefix(t *testing.T) {
 	event := disk.LastAlert
 	if event == nil || event.Request != 2 || event.After.Read != 0 || len(event.Prefix.Removed) != 1 || event.Prefix.Removed[0] != "bash" {
 		t.Fatal(event)
+	}
+}
+
+func TestWireHistoryUsesEncodedArray(t *testing.T) {
+	for _, field := range []string{"messages", "input"} {
+		const array = `[{"content":"test ] [ \"input\""}]`
+
+		prefix := `{"extra":{"messages":[]},"` + field + `":`
+		data := []byte(prefix + array + `,"stream":true}`)
+
+		got := wireHistory(data)
+		if string(got) != array[:len(array)-1] || &got[0] != &data[len(prefix)] {
+			t.Fatal("wrong wire prefix or extra copy", field)
+		}
 	}
 }

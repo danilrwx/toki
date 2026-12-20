@@ -75,18 +75,7 @@ func (o shellOutput) String() string {
 }
 
 func (a *Agent) bash(ctx context.Context, command string) (shellOutput, error) {
-	executor := a.shell
-	if executor == nil {
-		executor = systemShell{}
-	}
-
-	parent := os.Environ()
-	if a.session != nil && a.session.paths.home != "" {
-		parent = slices.DeleteFunc(parent, func(pair string) bool { return strings.HasPrefix(pair, "HOME=") })
-		parent = append(parent, "HOME="+a.session.paths.home)
-	}
-
-	result, err := executor.Run(ctx, command, a.bashEnv.build(parent, a.outputDir))
+	result, err := a.runShell(ctx, command)
 	if err == nil && result.success() {
 		before := len(result.Text)
 		result.Text = a.preview(command, result.Text)
@@ -128,4 +117,19 @@ func (sh systemShell) Run(parent context.Context, command string, env []string) 
 	}
 
 	return shellOutput{Text: strings.ToValidUTF8(out.buf.String(), "�"), ExitCode: cmd.ProcessState.ExitCode(), Limited: out.limited, TimedOut: timeout}, nil
+}
+
+func (a *Agent) runShell(ctx context.Context, command string) (shellOutput, error) {
+	executor := a.shell
+	if executor == nil {
+		executor = systemShell{}
+	}
+
+	parent := os.Environ()
+	if a.session != nil && a.session.paths.home != "" {
+		parent = slices.DeleteFunc(parent, func(pair string) bool { return strings.HasPrefix(pair, "HOME=") })
+		parent = append(parent, "HOME="+a.session.paths.home)
+	}
+
+	return executor.Run(ctx, command, a.bashEnv.build(parent, a.outputDir))
 }

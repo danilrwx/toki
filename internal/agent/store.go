@@ -150,6 +150,10 @@ func (s *Session) load() error {
 		s.stored = len(s.Messages)
 	}
 
+	if s.Summary != nil && (s.summaryEnd() < 2 || s.summaryEnd() > len(s.Messages) || s.Summary.Text == "" || s.summaryEnd() < len(s.Messages) && s.Messages[s.summaryEnd()].Role == "tool") {
+		return errors.New("invalid context summary")
+	}
+
 	if s.Running {
 		s.interrupt()
 	}
@@ -231,6 +235,13 @@ func (fileStore) commit(s *Session) error {
 
 	if s.lock == nil {
 		return errors.New("session not locked")
+	}
+
+	if s.DraftOnly && s.HasTurns() {
+		s.DraftOnly = false
+		if s.Title == "Draft" {
+			s.Title = ""
+		}
 	}
 
 	if s.Title == "" {
@@ -396,13 +407,17 @@ func savedDirectory(dir string) bool {
 }
 
 func writePrivate(dir, name string, data []byte) error {
+	return writePrivateFile(dir, name, func(w io.Writer) error { _, err := w.Write(data); return err })
+}
+
+func writePrivateFile(dir, name string, write func(io.Writer) error) error {
 	f, err := os.CreateTemp(dir, ".session-")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.Remove(f.Name()) }()
 
-	_, writeErr := f.Write(data)
+	writeErr := write(f)
 	if err := errors.Join(writeErr, f.Close()); err != nil {
 		return err
 	}

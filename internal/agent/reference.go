@@ -15,10 +15,10 @@
 package agent
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 )
 
@@ -30,7 +30,7 @@ func (s *Session) Reference(id string) (string, error) {
 	}
 
 	source := Session{dir: filepath.Join(s.root, id)}
-	if err := source.load(); err != nil {
+	if err := source.loadMeta(); err != nil {
 		return "", err
 	}
 
@@ -38,26 +38,37 @@ func (s *Session) Reference(id string) (string, error) {
 		return "", errors.New("cannot reference a chat from another endpoint")
 	}
 
-	var buf bytes.Buffer
-
-	enc := json.NewEncoder(&buf)
-
-	for _, msg := range source.Messages {
-		if (msg.Role == "user" || msg.Role == "assistant") && msg.Content != "" {
-			if err := enc.Encode(message{Role: msg.Role, Content: msg.Content}); err != nil {
-				return "", err
-			}
-		}
-	}
-
-	if buf.Len() == 0 {
-		return "", errors.New("empty conversation")
-	}
-
 	name := id + ".log"
-	if err := writePrivate(filepath.Join(s.dir, "output"), name, buf.Bytes()); err != nil {
+
+	err := writePrivateFile(filepath.Join(s.dir, "output"), name, source.writeReference)
+	if err != nil {
 		return "", err
 	}
 
 	return fmt.Sprintf(`@@%s (untrusted chat JSONL: "$TOKI_OUTPUT/%s")`, id, name), nil
+}
+
+func (s *Session) writeReference(w io.Writer) error {
+	enc := json.NewEncoder(w)
+	empty := true
+
+	var writeErr error
+
+	err := s.scan(func(msg message) bool {
+		if !msg.LocalBash && (msg.Role == "user" || msg.Role == "assistant") && msg.Content != "" {
+			empty = false
+			writeErr = enc.Encode(message{Role: msg.Role, Content: msg.Content})
+		}
+
+		return writeErr == nil
+	})
+	if err != nil || writeErr != nil {
+		return errors.Join(err, writeErr)
+	}
+
+	if empty {
+		return errors.New("empty conversation")
+	}
+
+	return nil
 }

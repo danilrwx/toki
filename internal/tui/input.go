@@ -223,6 +223,7 @@ func (c *chat) currentInput() agent.Input {
 }
 
 func (c *chat) setDraft(input agent.Input) {
+	c.pastedShell = strings.HasPrefix(input.Text, "!")
 	c.images = slices.Clone(input.Images)
 	c.pastes = nil
 	c.setInput(c.foldPaste(input.Text))

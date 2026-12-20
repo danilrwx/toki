@@ -30,7 +30,7 @@ import (
 func TestFinishJoinsSessionWriter(t *testing.T) {
 	c := testChat(t)
 
-	for _, kind := range []operation{answering, refreshingCache, generatingBrief} {
+	for _, kind := range []operation{answering, refreshingCache, generatingBrief, compacting} {
 		started := make(chan struct{})
 		done := make(chan struct{})
 
@@ -120,7 +120,7 @@ func TestContextCommands(t *testing.T) {
 		t.Fatal("missing /compact completion")
 	}
 
-	for _, input := range []string{"/settings budget 64000", "/context restore", "/context auto", "/context compact", "/compact"} {
+	for _, input := range []string{"/settings budget 64000", "/context restore", "/context auto", "/context summary", "/archive", "/context archive", "/context compact", "/compact"} {
 		c.setInput(input)
 
 		if cmd := c.key(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil || c.cancel != nil || c.agent.Session().HasTurns() {

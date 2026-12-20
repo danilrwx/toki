@@ -30,7 +30,7 @@ const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
 	"model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
-	"welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "extended": "Extended context",
+	"welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "action": "When context fills", "extended": "Extended context",
 }
 
 func settingDuration(d time.Duration) string {
@@ -100,6 +100,7 @@ func (c *chat) settingsMenu(query string) {
 		{"updates", onOff(c.cfg.UpdatesEnabled())},
 		{"quota", onOff(c.cfg.RefreshLimits())},
 		{"budget", budget},
+		{"action", c.cfg.Context.FillAction()},
 		{"extended", onOff(c.cfg.Context.AllowsExtended())},
 	}
 	name, q, sub := strings.Cut(query, " ")
@@ -117,10 +118,13 @@ func (c *chat) settingsMenu(query string) {
 		case "extended":
 			current = onOff(c.cfg.Context.AllowsExtended())
 			items = []choice{{"on", "Allow higher input tiers"}, {"off", "Guard the standard tier · supported OpenAI models"}}
+		case "action":
+			current = c.cfg.Context.FillAction()
+			items = []choice{{"archive", "Local only · no model request"}, {"compact", "Summarize with the model · uses quota"}, {"hybrid", "Archive first, then summarize if needed · uses quota"}}
 		case "budget":
 			current = budget
 
-			items = []choice{{"auto", "Follow the model context window"}, {"off", "Manual /compact only"}}
+			items = []choice{{"auto", "Follow the model context window"}, {"off", "Manual /archive or /compact only"}}
 			for _, n := range []int{32000, 64000, 128000, 256000, 512000} {
 				items = append(items, choice{strconv.Itoa(n), "tokens · may invalidate cached input"})
 			}
@@ -276,6 +280,19 @@ func (c *chat) settings(arg string) tea.Cmd {
 
 			c.cfg.Context.Extended = new(value == "on")
 			c.cfg.ConfigureContext(c.agent)
+		case "action":
+			if !save("context", "action", value) {
+				return nil
+			}
+
+			c.cfg.Context.Action = value
+			c.cfg.ConfigureContext(c.agent)
+
+			if c.cfg.Context.Budget.String() == "off" {
+				c.add("Automatic context management is off · /settings budget")
+			} else if c.agent.Session().ContextPaused {
+				c.add("Paused in this chat · /context auto to resume")
+			}
 		case "budget":
 			if !save("context", "budget", value) {
 				return nil

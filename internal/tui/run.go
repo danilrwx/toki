@@ -31,8 +31,10 @@ const (
 	idle operation = iota
 	answering
 	generatingBrief
+	compacting
 	askingAside
 	refreshingCache
+	runningShell
 )
 
 // The worker never waits for the UI. Sample its text at the UI tick rate.
