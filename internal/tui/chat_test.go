@@ -2001,3 +2001,22 @@ func TestBrowserOwnsFilterAndIsolatesPreview(t *testing.T) {
 		t.Fatal("opened over an attachment")
 	}
 }
+
+func TestQueuePickerClosesAfterLastDelivery(t *testing.T) {
+	c := testChat(t)
+	_ = c.send("start")
+	c.pushSteering("accepted")
+	c.setInput("draft")
+	c.Update(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
+
+	if c.activeOverlay() != queueOverlay {
+		t.Fatal("queue not open")
+	}
+
+	c.steer.Take()
+	c.Update(result{answer: "done"})
+
+	if c.activeOverlay() != noOverlay || c.editor.Value() != "draft" {
+		t.Fatal("empty queue still owns input")
+	}
+}

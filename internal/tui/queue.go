@@ -257,9 +257,11 @@ func (c *chat) continueWork(ok bool) tea.Cmd {
 		}
 	}
 
-	empty := c.steer.Len() == 0 && len(c.queue) == 0
-	if empty && (c.queueDraft == nil || ok && !c.stopping) {
-		return nil
+	if c.steer.Len() == 0 && len(c.queue) == 0 {
+		c.queuePicker = nil
+		if c.queueDraft == nil || ok && !c.stopping {
+			return nil
+		}
 	}
 
 	if !ok || c.stopping {
