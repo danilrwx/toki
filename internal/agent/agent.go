@@ -178,6 +178,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 
 	a.retry = nil
 	failedRequest := false
+	tookSteering := false
 	ranTool := false
 	before := len(s.Messages)
 	compactions := s.Compactions
@@ -201,10 +202,11 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 			a.usageMu.Unlock()
 
 			if a.Usage().Requests == 0 && !ranTool {
-				if failedRequest {
+				canceled := errors.Is(turnErr, context.Canceled)
+				if failedRequest || canceled && tookSteering {
 					// Preserve rolled-back prompts in this agent only, including any
 					// steering accepted before the failed request. Never persist them.
-					plan := &retryPlan{limit: maxRequests}
+					plan := &retryPlan{limit: maxRequests, canceled: canceled}
 
 					for _, m := range s.Messages[before:] {
 						if m.Role == "user" {
@@ -279,6 +281,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 
 	for step := 1; ; step++ {
 		for _, update := range takeSteering() {
+			tookSteering = true
 			correction = ""
 
 			s.Messages = append(s.Messages, message{Role: "user", At: a.clock(), Content: update.Text, Images: update.Images})

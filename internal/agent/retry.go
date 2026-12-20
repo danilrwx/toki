@@ -20,8 +20,9 @@ import (
 )
 
 type retryPlan struct {
-	inputs []Input
-	limit  int
+	canceled bool
+	inputs   []Input
+	limit    int
 }
 
 // A request that reached the journal already has its inputs and results.
@@ -58,4 +59,17 @@ func (a *Agent) Retry(ctx context.Context, steer func() []Input, preview func(st
 	}
 
 	return a.turn(ctx, plan.inputs, steer, plan.limit, preview)
+}
+
+// TakeCanceledInputs hands a rolled-back batch back to the editor. Once
+// claimed it must not also be available through a separate retry action.
+func (a *Agent) TakeCanceledInputs() []Input {
+	if a.retry == nil || !a.retry.canceled {
+		return nil
+	}
+
+	inputs := a.retry.inputs
+	a.retry = nil
+
+	return inputs
 }

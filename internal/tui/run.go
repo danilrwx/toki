@@ -107,7 +107,8 @@ func (c *chat) finishRun(success bool) {
 	}
 
 	if r.committed != nil {
-		c.steer.finish(r.committed(), r.submitted, !success && !c.agent.CanRetry())
+		rolledBack := c.agent.TakeCanceledInputs()
+		c.steer.finish(r.committed(), r.submitted, rolledBack, !success && !c.agent.CanRetry())
 		r.committed = nil
 		r.submitted = nil
 	}

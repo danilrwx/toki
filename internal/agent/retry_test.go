@@ -126,3 +126,20 @@ func TestRetryDoesNotTransferFailedInput(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCanceledSteeringReturnedOnce(t *testing.T) {
+	a := persistedAgent(t, t.TempDir())
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	_, err := a.StreamTurn(ctx, Input{Text: "question"}, func() []Input { cancel(); return []Input{{Text: "change", Images: []string{"screenshot"}}} }, nil)
+	if !errors.Is(err, context.Canceled) || !a.CanRetry() {
+		t.Fatal(err)
+	}
+
+	got := a.TakeCanceledInputs()
+	if len(got) != 2 || got[0].Text != "question" || got[1].Text != "change" || len(got[1].Images) != 1 || a.CanRetry() || a.TakeCanceledInputs() != nil {
+		t.Fatal(got)
+	}
+}

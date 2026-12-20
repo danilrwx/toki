@@ -35,10 +35,10 @@ type queuedInput struct {
 // The worker takes pending inputs under the same lock used by picker edits.
 // Keep taken inputs until the session writer has confirmed their commit.
 type steeringQueue struct {
-	mu        sync.Mutex
-	pending   []queuedInput
-	delivered []agent.Input
-	taken     []queuedInput
+	mu      sync.Mutex
+	pending []queuedInput
+	shown   int
+	taken   []queuedInput
 }
 
 func (q *steeringQueue) push(item queuedInput) bool {
@@ -111,7 +111,6 @@ func (q *steeringQueue) Take() []agent.Input {
 		inputs = append(inputs, item.Input)
 	}
 
-	q.delivered = append(q.delivered, inputs...)
 	q.taken = append(q.taken, q.pending...)
 	q.pending = nil
 
@@ -120,8 +119,17 @@ func (q *steeringQueue) Take() []agent.Input {
 
 // Called after the worker has stopped. Restore in the original order,
 // before messages which arrived while the request was in flight.
-func (q *steeringQueue) finish(committed int, submitted *agent.Input, restore bool) {
-	if restore {
+func (q *steeringQueue) finish(committed int, submitted *agent.Input, rolledBack []agent.Input, restore bool) {
+	switch {
+	case len(rolledBack) > 0:
+		// A retry can carry multiple original inputs unknown to this editor.
+		items := make([]queuedInput, len(rolledBack))
+		for i, input := range rolledBack {
+			items[i].Input = input
+		}
+
+		q.pending = append(items, q.pending...)
+	case restore:
 		if submitted != nil {
 			q.taken = append([]queuedInput{{Input: *submitted}}, q.taken...)
 		}
@@ -130,6 +138,7 @@ func (q *steeringQueue) finish(committed int, submitted *agent.Input, restore bo
 	}
 
 	q.taken = nil
+	q.shown = 0
 }
 
 func (q *steeringQueue) drain() []queuedInput {
@@ -146,8 +155,12 @@ func (q *steeringQueue) deliveredInputs() []agent.Input {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
-	items := q.delivered
-	q.delivered = nil
+	var items []agent.Input
+	for _, item := range q.taken[q.shown:] {
+		items = append(items, item.Input)
+	}
+
+	q.shown = len(q.taken)
 
 	return items
 }
