@@ -172,6 +172,11 @@ ui:
 | `usage` | Session token totals |
 | `cost` | Estimated session cost, if known |
 | `limits` | Subscription limits, if available |
+| `cwd`, `session` | Project path (home abbreviated) and short session ID |
+| `cache`, `fresh` | Hit percentage and uncached input tokens for the last measured cache sample |
+| `duration`, `queue` | Active operation duration and pending steering plus queued messages |
+| `turn_cost`, `speed` | Last reply cost and output tokens per second over the entire turn, including tools |
+| `git_diff`, `git_dirty`, `git_sync` | Lines changed vs HEAD, changed paths including untracked files (renames count twice), and commits ahead/behind local upstream. No fetch. Zero changes are hidden. |
 | `git` | Current branch and linked worktree, for example ` feature (my-worktree)`. The main worktree has no suffix. If HEAD is detached, the widget shows a short commit ID instead of the branch. |
 
 Older layouts still load. Toki combines `git_branch` and `git_worktree` into one `git` widget at the first Git entry in display order.

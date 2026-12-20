@@ -11,6 +11,18 @@ import (
 type Widget string
 
 const (
+	WidgetCWD      Widget = "cwd"
+	WidgetCache    Widget = "cache"
+	WidgetFresh    Widget = "fresh"
+	WidgetDuration Widget = "duration"
+	WidgetGitDiff  Widget = "git_diff"
+	WidgetGitDirty Widget = "git_dirty"
+	WidgetQueue    Widget = "queue"
+	WidgetTurnCost Widget = "turn_cost"
+	WidgetGitSync  Widget = "git_sync"
+	WidgetSpeed    Widget = "speed"
+	WidgetSession  Widget = "session"
+
 	WidgetModel   Widget = "model"
 	WidgetEffort  Widget = "effort"
 	WidgetContext Widget = "context"
@@ -29,7 +41,7 @@ type Statusline struct {
 }
 
 func StatuslineWidgets() []Widget {
-	return []Widget{WidgetModel, WidgetEffort, WidgetContext, WidgetUsage, WidgetCost, WidgetLimits, WidgetGit}
+	return []Widget{WidgetModel, WidgetEffort, WidgetContext, WidgetUsage, WidgetCost, WidgetLimits, WidgetGit, WidgetCWD, WidgetCache, WidgetFresh, WidgetDuration, WidgetGitDiff, WidgetGitDirty, WidgetQueue, WidgetTurnCost, WidgetGitSync, WidgetSpeed, WidgetSession}
 }
 
 func (s Statusline) Widgets() (left, right []Widget) {
