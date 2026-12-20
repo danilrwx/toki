@@ -78,6 +78,14 @@ func (c *transcript) reflow() {
 		item := &thread[i]
 		item.row = row
 
+		if item.mcp {
+			block := mcpBlock(item.calls, c.view.Width, c.expanded)
+			blocks = append(blocks, block)
+			row += strings.Count(block, "\n") + 2
+
+			continue
+		}
+
 		prefix, text := item.prefix, item.text
 		if len(item.calls) > 0 {
 			prefix = "•"
@@ -172,13 +180,58 @@ func (c *transcript) reflow() {
 }
 
 func (c *transcript) recordCommand(line string) {
+	c.recordTool(line, false)
+}
+
+func (c *transcript) recordTool(line string, mcp bool) {
 	n := len(c.thread)
-	if n == c.cleared || c.thread[n-1].calls == nil {
-		c.thread = append(c.thread, entry{})
+	if n == c.cleared || c.thread[n-1].calls == nil || c.thread[n-1].mcp != mcp {
+		c.thread = append(c.thread, entry{mcp: mcp})
 	}
 
 	last := &c.thread[len(c.thread)-1]
 	last.calls = append(last.calls, strings.Map(terminal.Clean, line))
+}
+
+// Keep the full names for search and expansion. Only collapse adjacent calls.
+func mcpBlock(calls []string, width int, expanded bool) string {
+	var lines []string
+
+	for len(calls) > 0 {
+		name := calls[0]
+		calls = calls[1:]
+
+		if expanded {
+			line := ansi.Hardwrap(name, max(1, width-2), true)
+			lines = append(lines, terminal.Dim.Render("• "+strings.ReplaceAll(line, "\n", "\n  ")))
+
+			continue
+		}
+
+		count := 1
+		for len(calls) > 0 && calls[0] == name {
+			count++
+			calls = calls[1:]
+		}
+
+		server, tool := "MCP", name
+		if rest, ok := strings.CutPrefix(name, "mcp__"); ok {
+			if id, action, found := strings.Cut(rest, "__"); found && id != "" && action != "" && !strings.Contains(action, "__") {
+				server, tool = strings.ToUpper(id[:1])+id[1:], action
+			}
+		}
+
+		suffix := ""
+		if count > 1 {
+			suffix = fmt.Sprintf(" ×%d", count)
+		}
+
+		label := terminal.Marker.Render("•") + " " + terminal.Accent.Render(fmt.Sprintf("%-4s", server)) + "  " + tool
+		label = ansi.Truncate(label, max(0, width-ansi.StringWidth(suffix)), "…")
+		lines = append(lines, label+terminal.Dim.Render(suffix))
+	}
+
+	return strings.Join(lines, "\n")
 }
 
 func (c *transcript) jumpPrompt(next bool) {

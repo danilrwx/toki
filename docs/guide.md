@@ -123,7 +123,7 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Open quick settings | `/settings` |
 | Customize the status line | `/statusline` |
 | Choose a model / reasoning level | Ctrl+P or `/model` / `/reasoning` |
-| Show exact Bash commands instead of summaries | Ctrl+O or `/bash` |
+| Show full MCP tool names and Bash commands | Ctrl+O or `/bash` |
 | Clear the screen without deleting scrollback | Ctrl+L or `/clear`; scroll up or press PgUp to see earlier messages |
 | Jump to your previous / next message | Alt+PgUp / Alt+PgDn |
 | Scroll / jump to the beginning or end | Wheel or PgUp/PgDn / Ctrl+Home or Ctrl+End |
@@ -136,6 +136,8 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Suspend Toki and resume from the shell | Ctrl+Z, then `fg` |
 
 **Model and reasoning.** Type `/` for `/model` and `/reasoning` at the top of the menu. The status line keeps the model and reasoning level ahead of token counts and limits when space is tight.
+
+**MCP calls.** In the live chat, Toki groups consecutive calls to the same tool. For example, `Loop  read_post ×6` means six calls to `mcp__loop__read_post`. Press Ctrl+O to see each call with its full name. Press Ctrl+O again to return to the compact view.
 
 **Local Bash.** At an idle prompt, enter `!git status` to share a result with the next model request, or `!!git status` to keep it out of the journal and model context. Both run immediately in the project with the configured Bash environment, timeout and output limit. Pasted and multiline commands require a second Enter. Esc cancels the process but cannot undo its effects. `!!` is not a sandbox: files and changes remain accessible to later commands.
 
