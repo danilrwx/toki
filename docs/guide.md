@@ -149,6 +149,9 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 
 ### Status line
 
+Click model, effort or queue to open the corresponding picker. While idle, click context, cache, fresh input, usage, cost, limits or speed to inspect the corresponding report.
+
+
 Open `/statusline` to edit the widget layout. The menu lists the left widgets in display order, then the right widgets in display order, then the hidden widgets. The status line previews your changes as you edit:
 
 - **↑/↓** selects a widget. **←/→** moves it one position earlier or later on its current side.
