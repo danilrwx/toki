@@ -71,7 +71,7 @@ go install github.com/danilrwx/toki/cmd/tk@latest
 - **Stay in the terminal.** Search old prompts with **Ctrl+R**, open a draft in your editor with **Ctrl+G**, and read the Markdown response right in your shell.
 - **Use your team’s tools.** Install skills and MCP connections from a single Git repo. Bring your own [model endpoint](docs/guide.md#models).
 - **Pipe a review into a file.** With a default model set, run `git diff --staged | tk -p 'What could break?' > review.md`. Commands go to stderr, so the file contains just the answer.
-- **Know what each turn used.** Toki counts every trip to the model, including the ones between commands. `/usage` shows totals with and without cache reads, plus an estimated cost if you’ve set prices.
+- **Know what each turn used.** Toki counts every trip to the model, including the ones between commands. `/status` shows totals with and without cache reads, plus an estimated cost if you’ve set prices.
 
 ## How Toki saves tokens
 
@@ -84,7 +84,7 @@ A coding agent might read the same file three times while fixing a bug. You want
 - Toki shortens repetitive command output and saves the original locally. If the details matter, the agent can read them back.
 - If the same command succeeds again and its large output matches byte for byte, Toki sends a short note in place of the second copy.
 
-For long chats, `/context compact` replaces older results with local references and sets earlier screenshots aside. `/context restore` brings them back. Both work locally. Toki [manages the context budget automatically](docs/guide.md#context-checkpoints) unless you turn it off.
+For long chats, `/compact` shortens old tool calls, replaces large results with local references and sets aside earlier images and reasoning. `/context restore` brings them back. Both work locally. Toki [manages the context budget automatically](docs/guide.md#context-checkpoints) unless you turn it off.
 
 **What the provider can reuse**
 

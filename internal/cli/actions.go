@@ -303,8 +303,8 @@ func (c *chat) contextReport() string {
 
 	lines = append(lines, "Context budget · "+mode)
 
-	if s.ArchivedTools+s.ArchivedImages > 0 {
-		lines = append(lines, fmt.Sprintf("Checkpoint · %d results (%d stale reads) · %d images archived", s.ArchivedTools, s.Stale, s.ArchivedImages))
+	if s.ArchivedReplies+s.ArchivedTools+s.ArchivedImages > 0 {
+		lines = append(lines, fmt.Sprintf("Checkpoint · %d results (%d stale reads) · %d images · %d replies shortened", s.ArchivedTools, s.Stale, s.ArchivedImages, s.ArchivedReplies))
 	}
 
 	if s.Repeats > 0 {
@@ -333,22 +333,40 @@ func (c *chat) limitLabel(now time.Time) string {
 	return formatLimits(c.codexLimits, now, limitCompact)
 }
 
-func formatLimits(limits agent.Limits, now time.Time, style limitStyle) string {
-	var parts []string
+type quotaWindow struct {
+	name  string
+	quota agent.Quota
+}
 
-	for _, item := range []struct {
-		name  string
-		quota agent.Quota
-	}{{"5h", limits.FiveHour}, {"7d", limits.Weekly}} {
+func quotaWindows(limits agent.Limits, now time.Time) []quotaWindow {
+	var windows []quotaWindow
+
+	for _, item := range []quotaWindow{{"5h", limits.FiveHour}, {"7d", limits.Weekly}} {
 		q := item.quota
 		if q.Seen.IsZero() || !q.Reset.IsZero() && !now.Before(q.Reset) || q.Reset.IsZero() && now.Sub(q.Seen) > 15*time.Minute {
 			continue
 		}
 
-		pct := fmt.Sprintf("%.0f%%", q.Remaining)
-		if q.Remaining > 0 && q.Remaining < 1 {
-			pct = "<1%"
-		}
+		windows = append(windows, item)
+	}
+
+	return windows
+}
+
+func remainingPercent(q agent.Quota) string {
+	if q.Remaining > 0 && q.Remaining < 1 {
+		return "<1%"
+	}
+
+	return fmt.Sprintf("%.0f%%", q.Remaining)
+}
+
+func formatLimits(limits agent.Limits, now time.Time, style limitStyle) string {
+	var parts []string
+
+	for _, item := range quotaWindows(limits, now) {
+		q := item.quota
+		pct := remainingPercent(q)
 
 		text := item.name + " " + pct
 		if style == limitDetail {
@@ -384,10 +402,14 @@ func (c *chat) contextCommand(arg string) {
 	case "compact":
 		var saved int
 
+		before := c.agent.ArchivedCount()
+
 		saved, err = c.agent.Compact(true)
 		if err == nil {
-			if saved == 0 {
+			if c.agent.ArchivedCount() == before {
 				c.add("Nothing eligible to archive")
+			} else if saved == 0 {
+				c.add("Reasoning archived · token savings unknown · /context restore to undo")
 			} else {
 				c.add(fmt.Sprintf("Context checkpoint · ~%d tokens removed · /context restore to undo", saved))
 			}

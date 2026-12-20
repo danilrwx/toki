@@ -24,6 +24,10 @@ import (
 	"strings"
 )
 
+func responseCall(call call) map[string]string {
+	return map[string]string{"type": "function_call", "call_id": call.ID, "name": call.Function.Name, "arguments": call.Function.Arguments}
+}
+
 // Stateless Responses requests must replay reasoning and function calls in order.
 func (m generation) responsesBody(history []message) map[string]any {
 	var input []any
@@ -49,7 +53,7 @@ func (m generation) responsesBody(history []message) map[string]any {
 			}
 
 			for _, call := range msg.Calls {
-				input = append(input, map[string]string{"type": "function_call", "call_id": call.ID, "name": call.Function.Name, "arguments": call.Function.Arguments})
+				input = append(input, responseCall(call))
 			}
 		}
 	}

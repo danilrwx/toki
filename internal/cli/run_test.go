@@ -81,7 +81,7 @@ func TestInjectedQuotaReader(t *testing.T) {
 	c.readLimits = func(context.Context) (agent.Limits, error) {
 		return agent.Limits{Weekly: agent.Quota{Remaining: 42, Seen: time.Now()}}, nil
 	}
-	cmd := c.showUsage()
+	cmd := c.showStatus()
 	c.Update(cmd())
 
 	if c.codexLimits.Weekly.Remaining != 42 {
@@ -112,7 +112,13 @@ func TestInjectedTerminalActions(t *testing.T) {
 
 func TestContextCommands(t *testing.T) {
 	c := testChat(t)
-	for _, input := range []string{"/settings budget 64000", "/context restore", "/context auto", "/context compact"} {
+	c.setInput("/comp")
+
+	if len(c.menu) == 0 || c.menu[0].value != "/compact" {
+		t.Fatal("missing /compact completion")
+	}
+
+	for _, input := range []string{"/settings budget 64000", "/context restore", "/context auto", "/context compact", "/compact"} {
 		c.setInput(input)
 
 		if cmd := c.key(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil || c.cancel != nil || c.agent.Session().HasTurns() {

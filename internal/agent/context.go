@@ -55,6 +55,10 @@ func (a *Agent) replayOrigin() string {
 	return fmt.Sprintf("%x", digest([]any{a.provider, a.model.ID}))
 }
 
+func (a *Agent) foreignReplay(m message, origin string) bool {
+	return m.ReplayOrigin != "" && m.ReplayOrigin != origin || m.ReplayOrigin == "" && a.session.PortableReplay
+}
+
 func (a *Agent) portableHistory(history []message) []message {
 	origin := a.replayOrigin()
 	copied := false
@@ -65,7 +69,7 @@ func (a *Agent) portableHistory(history []message) []message {
 		if m.Role == "assistant" {
 			remap = nil
 
-			foreign := m.ReplayOrigin != "" && m.ReplayOrigin != origin || m.ReplayOrigin == "" && a.session.PortableReplay
+			foreign := a.foreignReplay(m, origin)
 			if !foreign || len(m.Items) == 0 && len(m.Calls) == 0 {
 				continue
 			}
@@ -236,7 +240,7 @@ func (a *Agent) account(reply completion) {
 	a.lastRequest = u
 	a.usage.add(u)
 	a.session.LastTurn = a.usage
-	a.session.Total.add(u)
+	a.track(u, false)
 }
 
 func (a *Agent) record(reply completion) {
@@ -345,7 +349,7 @@ func trace(prev prefixState, body map[string]any, history []message) (prefixStat
 // ContextStats measures projected history, not tokenizer output. Image URLs
 // and encrypted reasoning are opaque; their byte sizes are not token costs.
 type ContextStats struct {
-	ArchivedTools, ArchivedImages, Stale                           int
+	ArchivedTools, ArchivedImages, ArchivedReplies, Stale          int
 	Budget                                                         int
 	Paused                                                         bool
 	User, Assistant, Instructions, Tools, Calls, Reasoning, Images int
@@ -359,9 +363,12 @@ func (a *Agent) ContextStats() ContextStats {
 	archived := make(map[int]bool)
 	for _, e := range a.session.Archived {
 		archived[e.Index] = true
-		if m := a.session.Messages[e.Index]; m.Role == "user" {
+		switch m := a.session.Messages[e.Index]; m.Role {
+		case "assistant":
+			stats.ArchivedReplies++
+		case "user":
 			stats.ArchivedImages += len(m.Images)
-		} else {
+		case "tool":
 			stats.ArchivedTools++
 		}
 
@@ -398,8 +405,7 @@ func (a *Agent) ContextStats() ContextStats {
 
 			if a.provider.Responses {
 				for _, raw := range m.Items {
-					var item struct{ Type string }
-					if json.Unmarshal(raw, &item) == nil && item.Type == "reasoning" {
+					if reasoningItem(raw) {
 						stats.Reasoning += len(raw)
 					}
 				}

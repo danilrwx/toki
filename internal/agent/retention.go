@@ -224,7 +224,7 @@ func (a *Agent) RefreshCache(ctx context.Context) (Usage, error) {
 		u = measure(reply, a.model.Prices)
 		a.usageMu.Lock()
 		a.observeCache(reply, &u)
-		a.session.Total.add(u)
+		a.track(u, true)
 		a.session.Refreshes.add(u)
 		a.idle.spent.add(u)
 		a.usageMu.Unlock()

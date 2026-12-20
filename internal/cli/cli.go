@@ -55,7 +55,7 @@ const usage = `usage: tk [-r | --session ID] [-p] [--model alias|provider/id] [-
        tk doctor | whoami
        tk config show|validate|edit
        tk sessions list|export|remove|prune
-       tk usage [--json]
+       tk usage [--period today|week|month|all] [--all-projects] [--json]
        tk completion bash|zsh|fish
        tk --no-color
        tk --version
@@ -512,6 +512,10 @@ func (cfg configFile) configureContext(a *agent.Agent) {
 }
 
 func compactionLabel(event agent.Compaction) string {
+	if event.Before == event.After {
+		return "Reasoning archived · token savings unknown"
+	}
+
 	return fmt.Sprintf("Context compacted · ~%s → ~%s · %d items archived", tokenCount(event.Before), tokenCount(event.After), event.Items)
 }
 

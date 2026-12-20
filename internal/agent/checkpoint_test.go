@@ -30,7 +30,7 @@ func checkpointChat(t *testing.T) *Agent {
 	a := persistedAgent(t, dir)
 	s := a.session
 	s.Messages = append(s.Messages, message{Role: "user", Content: "keep this text", Images: []string{"data:image/png;base64,QQ=="}})
-	large := strings.Repeat("a", 4096)
+	large := strings.Repeat("a", 6144)
 
 	for i, cmd := range []string{"cat settings", "cat other # raw", "false", "cat stable", "mcp"} {
 		id := string(rune('a' + i))
@@ -334,11 +334,16 @@ func TestOverflowRecovery(t *testing.T) {
 
 func TestAutoInsideTurn(t *testing.T) {
 	a := persistedAgent(t, t.TempDir())
-	a.SetContextPolicy(ContextPolicy{Window: 20000})
+	a.SetContextPolicy(ContextPolicy{Window: 11000})
 
 	steps := 0
 	a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) {
-		return shellOutput{Text: strings.Repeat("q", 4096)}, nil
+		size := 24000
+		if steps == 2 {
+			size = 5000
+		}
+
+		return shellOutput{Text: strings.Repeat("q", size)}, nil
 	})
 
 	a.backend = modelFunc(func(_ context.Context, r modelRequest) (completion, error) {
@@ -353,9 +358,293 @@ func TestAutoInsideTurn(t *testing.T) {
 
 		id := string(rune('a' + steps))
 
-		return completion{message: message{Role: "assistant", Calls: []call{invocationFor(id, "bash", `{"command":"`+id+`"}`)}}, measured: true, promptTokens: 18000}, nil
+		return completion{message: message{Role: "assistant", Calls: []call{invocationFor(id, "bash", `{"command":"`+id+`"}`)}}, measured: true, promptTokens: 10000}, nil
 	})
 	if _, err := a.Turn(t.Context(), "go"); err != nil || steps != 3 {
 		t.Fatal(err)
+	}
+}
+
+func TestPlannedCompactionRequiresHalf(t *testing.T) {
+	t.Parallel()
+	a := checkpointChat(t)
+
+	saving, err := a.Compact(true)
+	if err != nil || saving == 0 {
+		t.Fatal(saving, err)
+	}
+
+	if err := a.RestoreContext(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.ResumeCompaction(); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := a.shrink(force, 2*saving+1, false); err != nil || got != 0 {
+		t.Fatal("below half", got, err)
+	}
+
+	if got, err := a.shrink(force, 2*saving, false); err != nil || got != saving {
+		t.Fatal("exactly half", got, err)
+	}
+}
+
+func TestAutoCompactionNeedsLargeBatch(t *testing.T) {
+	t.Parallel()
+	a := checkpointChat(t)
+	a.SetContextPolicy(ContextPolicy{Window: 872000})
+	s := a.session
+	s.Cache = CacheSample{Input: 743500, Read: 743000}
+	before := s.projection()
+
+	for _, used := range []int{743500, 741700, 850000} {
+		if saved, err := a.shrink(a.contextPolicy.pressure(used), used, false); err != nil || saved != 0 {
+			t.Fatal("small planned checkpoint broke prefix", saved, err)
+		}
+	}
+
+	if len(s.Archived) != 0 || s.projection()[5].Content != before[5].Content {
+		t.Fatal("changed projection on skip")
+	}
+
+	if saved, err := a.shrink(emergency, 850000, true); err != nil || saved == 0 {
+		t.Fatal("confirmed overflow could not recover", saved, err)
+	}
+}
+
+func checkpointBodies(t *testing.T, a *Agent) map[string][]byte {
+	t.Helper()
+
+	req := modelRequest{history: a.portableHistory(a.context("")), model: a.model, mode: withTools}
+	bodies := map[string][]byte{}
+
+	for name, p := range map[string]provider{"Responses": {Responses: true}, "Chat": {}, "Anthropic": {Anthropic: true}} {
+		data, err := json.Marshal(req.body(p))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		bodies[name] = data
+	}
+
+	return bodies
+}
+
+func TestDeepCheckpointWire(t *testing.T) {
+	a := persistedAgent(t, t.TempDir())
+	s := a.session
+	payload := strings.Repeat("payload", 80000)
+	calls := []call{invocationFor("first-id", "bash", `{"command":"echo `+payload+`"}`), invocationFor("second-id", "lookup", `{"query":"`+payload+`"}`)}
+	first, _ := json.Marshal(responseCall(calls[0]))
+	second, _ := json.Marshal(responseCall(calls[1]))
+	items := []json.RawMessage{
+		json.RawMessage(`{"type":"reasoning","encrypted_content":"` + strings.Repeat("opaque", 180000) + `"}`),
+		first,
+		json.RawMessage(`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"decision"}]}`),
+		second,
+	}
+	s.Messages = append(s.Messages,
+		message{Role: "user", Content: "goal"},
+		message{Role: "assistant", Content: "decision", Calls: calls, Items: items},
+		message{Role: "tool", CallID: "first-id", BashOK: true, Content: "exit 0\nresult"},
+		message{Role: "tool", CallID: "second-id", MCPOK: true, Content: "other result"},
+		message{Role: "assistant", Content: "answer"},
+		message{Role: "user", Content: "recent"},
+		message{Role: "assistant", Content: "fresh", Items: []json.RawMessage{
+			json.RawMessage(`{"type":"reasoning","encrypted_content":"recent-only"}`),
+			json.RawMessage(`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"fresh"}]}`),
+		}},
+		message{Role: "user", Content: "latest"},
+		message{Role: "assistant", Content: "done"},
+	)
+	s.ContextTokens = 740000
+
+	s.Cache = CacheSample{Input: 740000, Read: 739000}
+	if err := s.save(); err != nil {
+		t.Fatal(err)
+	}
+
+	before := checkpointBodies(t, a)
+	a.SetContextPolicy(ContextPolicy{Window: 870000})
+
+	if saved, err := a.Compact(false); err != nil || saved != 0 {
+		t.Fatal("planned checkpoint below half", saved, err)
+	}
+
+	saved, err := a.Compact(true)
+	if err != nil || saved < 270000 || saved > 281000 {
+		t.Fatal(saved, err)
+	}
+
+	after := checkpointBodies(t, a)
+	for name, data := range after {
+		t.Logf("%s: %d → %d bytes", name, len(before[name]), len(data))
+
+		if len(data)*10 >= len(before[name]) || bytes.Contains(data, []byte("opaque")) || bytes.Contains(data, []byte("payload")) {
+			t.Fatal(name, "original items leaked")
+		}
+
+		for _, id := range []string{"first-id", "second-id"} {
+			if bytes.Count(data, []byte(id)) != 2 {
+				t.Fatal(name, id)
+			}
+		}
+
+		for _, text := range []string{"goal", "decision", "other result", "answer", "fresh", "latest"} {
+			if !bytes.Contains(data, []byte(text)) {
+				t.Fatal(name, text)
+			}
+		}
+	}
+
+	wire := string(after["Responses"])
+	if !strings.Contains(wire, "recent-only") || strings.Index(wire, "first-id") > strings.Index(wire, "decision") || strings.Index(wire, "decision") > strings.Index(wire, "second-id") {
+		t.Fatal("wrong replay order or lost protected reasoning")
+	}
+
+	if stats := a.ContextStats(); stats.ArchivedReplies != 1 || stats.ArchivedTools != 0 || stats.Calls > 128 {
+		t.Fatal(stats)
+	}
+
+	if saved, err := a.Compact(true); err != nil || saved != 0 {
+		t.Fatal(saved, err)
+	}
+
+	fork, child, err := a.Branch(true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fork.Close()
+
+	if !bytes.Equal(checkpointBodies(t, child)["Responses"], after["Responses"]) {
+		t.Fatal("fork lost projection")
+	}
+
+	for _, index := range []int{3, 8} {
+		branch, edited, err := a.EditBranch(index)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if (edited.ContextStats().ArchivedReplies == 1) != (index == 8) {
+			t.Fatal("bad branch prefix")
+		}
+
+		branch.Close()
+	}
+
+	s.Close()
+
+	reopened, err := fork.OpenSaved(s.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+
+	resumed, err := reopened.Start(a.config(), "test", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, data := range checkpointBodies(t, resumed) {
+		if !bytes.Equal(data, after[name]) {
+			t.Fatal(name, "changed on restart")
+		}
+	}
+
+	if err := resumed.RestoreContext(); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, data := range checkpointBodies(t, resumed) {
+		if !bytes.Equal(data, before[name]) {
+			t.Fatal(name, "restore failed")
+		}
+	}
+}
+
+func TestReasoningOnlyOverflow(t *testing.T) {
+	a := persistedAgent(t, t.TempDir())
+	s := a.session
+	s.Messages = append(s.Messages,
+		message{Role: "user", Content: "old"},
+		message{Role: "assistant", Content: "decision", Items: []json.RawMessage{
+			json.RawMessage(`{"type":"reasoning","encrypted_content":"opaque"}`),
+			json.RawMessage(`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"decision"}]}`),
+		}})
+
+	s.Messages = append(s.Messages,
+		message{Role: "user", Content: "recent"},
+		message{Role: "assistant", Content: "latest"},
+	)
+	if err := s.save(); err != nil {
+		t.Fatal(err)
+	}
+
+	a.SetContextPolicy(ContextPolicy{Window: 8000})
+
+	requests := 0
+
+	a.backend = modelFunc(func(_ context.Context, r modelRequest) (completion, error) {
+		requests++
+		if requests == 1 {
+			if len(r.history[4].Items) == 0 {
+				t.Fatal("planned checkpoint counted opaque data")
+			}
+
+			return completion{}, errContextFull
+		}
+
+		if len(r.history[4].Items) != 0 || r.history[4].Content != "decision" {
+			t.Fatal("wrong emergency retry")
+		}
+
+		return completion{message: message{Role: "assistant", Content: "ok"}}, nil
+	})
+	if _, err := a.Turn(t.Context(), "next"); err != nil || requests != 2 {
+		t.Fatal(err, requests)
+	}
+}
+
+func TestCompactPreviouslyArchivedBatch(t *testing.T) {
+	a := persistedAgent(t, t.TempDir())
+	s := a.session
+	args := `{"command":"echo ` + strings.Repeat("x", 4096) + `"}`
+	calls := []call{invocationFor("a", "bash", args), invocationFor("b", "bash", args), invocationFor("c", "bash", args)}
+	s.Messages = append(s.Messages,
+		message{Role: "user", Content: "goal"},
+		message{Role: "assistant", Calls: calls},
+		message{Role: "tool", CallID: "a", BashOK: true, Content: "exit 0\n" + strings.Repeat("x", 4096)},
+		message{Role: "tool", CallID: "b", Content: "exit 1\nfailed"},
+		message{Role: "tool", CallID: "c", Command: "cat file # raw", BashOK: true, Content: "exit 0\nraw"},
+		message{Role: "assistant", Content: "answer"},
+		message{Role: "user", Content: "recent"},
+		message{Role: "assistant", Calls: calls[:1]},
+		message{Role: "tool", CallID: "a", BashOK: true, Content: "exit 0\nnew"},
+		message{Role: "user", Content: "latest"},
+	)
+
+	s.Archived = []checkpointEntry{{Index: 5}}
+	if err := s.materialize(s.Archived); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.save(); err != nil {
+		t.Fatal(err)
+	}
+
+	if saved, err := a.Compact(true); err != nil || saved < 1000 {
+		t.Fatal(saved, err)
+	}
+
+	h := s.projection()
+	if h[4].Calls[0].Function.Arguments == args || h[4].Calls[1] != calls[1] || h[4].Calls[2] != calls[2] || h[10].Calls[0] != calls[0] || !strings.Contains(h[5].Content, "$TOKI_OUTPUT/") {
+		t.Fatal("wrong batch or call shortened")
+	}
+
+	if saved, err := a.shrink(emergency, 740000, true); err != nil || saved != 0 {
+		t.Fatal("latest batch not protected", saved, err)
 	}
 }

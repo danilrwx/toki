@@ -42,7 +42,8 @@ var commands = []choice{
 	{"/fork", "Branch the current chat"},
 	{"/queue", "After this turn · Ctrl+Q"},
 	{"/handoff", "Draft a new chat for a goal · 1 request"},
-	{"/usage", "Tokens, cache, cost and subscription limits"},
+	{"/status", "Session, limits and activity by period"},
+	{"/compact", "Archive old tool data, reasoning and images locally"},
 	{"/context", "Inspect history · compact, restore or auto"},
 	{"/cache", "Retention, refresh estimate, hits and usage"},
 	{"/effort", "Choose reasoning effort"},
@@ -105,7 +106,12 @@ func (c *chat) suggest() {
 
 	switch name {
 	case "/context":
-		choices = []choice{{"", "Inspect current context"}, {"compact", "Archive old results and images locally"}, {"restore", "Restore archived data and pause compaction"}, {"auto", "Resume the configured budget"}}
+		choices = []choice{{"", "Inspect current context"}, {"compact", "Same as /compact"}, {"restore", "Restore archived data and pause compaction"}, {"auto", "Resume the configured budget"}}
+	case "/status":
+		choices = append(choices, choice{"", "Session and limits"})
+		for _, p := range periods {
+			choices = append(choices, choice{p.id, p.label})
+		}
 	case "/settings":
 		c.settingsMenu(q)
 		return
@@ -310,6 +316,10 @@ func (c *chat) execute(text string) tea.Cmd {
 
 	c.restoreDraft()
 
+	if name == "/status" || name == "/usage" {
+		return c.openStatus(arg)
+	}
+
 	if name == "/context" {
 		c.contextCommand(arg)
 		return nil
@@ -321,6 +331,8 @@ func (c *chat) execute(text string) tea.Cmd {
 	}
 
 	switch name {
+	case "/compact":
+		c.contextCommand("compact")
 	case "/copy", "/clip":
 		return c.copyLastAnswer()
 	case "/paste":
@@ -347,8 +359,6 @@ func (c *chat) execute(text string) tea.Cmd {
 		c.add("Reasoning · " + label)
 	case "/cache":
 		c.add(c.cacheReport())
-	case "/usage":
-		return c.showUsage()
 	case "/new", "/fork":
 		if err := c.branch(name == "/fork"); err != nil {
 			c.add("! " + err.Error())

@@ -347,14 +347,14 @@ func TestWelcomeLayout(t *testing.T) {
 		width, height int
 		artRows       int
 	}{
-		{42, 11, 4}, {42, 20, 13}, {80, 16, 4}, {66, 20, 13}, {45, 24, 13}, {46, 24, 17}, {80, 32, 17},
+		{42, 11, 4}, {42, 20, 13}, {80, 16, 4}, {66, 20, 13}, {45, 22, 13}, {46, 22, 17}, {80, 22, 17},
 	} {
 		c.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
 
 		view := ansi.Strip(c.View())
 		if lipgloss.Height(view) != size.height || lipgloss.Width(view) > size.width ||
 			strings.Contains(view, "⢀⣠⠴⠒⠒") != (size.artRows == 13) ||
-			strings.Contains(view, "⣀⡤⠔⠒") != (size.artRows == 17) || strings.Contains(view, inputPrompt) || !strings.Contains(view, "Toki\n") {
+			strings.Contains(view, "⣀⡤⠔⠒") != (size.artRows == 17) || strings.Contains(view, inputPrompt) || !strings.Contains(view, "Toki") {
 			t.Fatalf("%dx%d:\n%s", size.width, size.height, view)
 		}
 	}
@@ -959,5 +959,94 @@ func TestCopyCommandAndKeymap(t *testing.T) {
 
 	if copied != reply || c.editor.Value() != "draft" {
 		t.Fatal(copied, c.editor.Value())
+	}
+}
+
+func TestMidnightWelcome(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "1")
+	c := testChat(t)
+	c.cfg.noColor = true
+	c.welcomeUpdate = welcomeUpdateHint()
+
+	if len(midnightIbis) != 36 || midnightIbis[0] == midnightIbis[1] {
+		t.Fatal("want all 36 Midnight ibis frames")
+	}
+
+	for _, size := range []struct{ width, height, birdWidth, birdHeight int }{
+		{42, 42, 39, 19}, {80, 24, 39, 19}, {62, 34, 59, 29}, {108, 50, 78, 38},
+	} {
+		c.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
+		c.frame = 1
+
+		first := c.View()
+
+		for i, frame := range midnightIbis {
+			art := scaleIbis(frame, size.birdHeight)
+			view := c.View()
+
+			if len(art) != size.birdHeight || lipgloss.Width(art[0]) != size.birdWidth ||
+				lipgloss.Height(view) != size.height || lipgloss.Width(view) > size.width ||
+				!strings.Contains(view, c.welcomeUpdate) || strings.ContainsRune(view, '\x1b') {
+				t.Fatalf("bad layout for frame %d at %v:\n%s", i, size, view)
+			}
+
+			if !strings.Contains(view, art[1]+"\n") {
+				t.Fatal("missing enlarged ibis")
+			}
+
+			c.Update(blink{c.frame})
+		}
+
+		if view := c.View(); view != first {
+			t.Fatal("animation did not loop")
+		}
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("я")})
+
+	if c.showMascot() || c.editor.Value() != "я" {
+		t.Fatal("first key lost")
+	}
+}
+
+func TestScaleIbisEnlargesDots(t *testing.T) {
+	var frame [ibisHeight][ibisWidth]rune
+
+	frame[0][0] = 1
+	if row := scaleIbis(frame, 2*ibisHeight)[0]; !strings.HasPrefix(row, "⠛ ") {
+		t.Fatalf("top-left dot should become a 2×2 square, got %q", row)
+	}
+}
+
+func TestScaleIbisEngravesOnlyEnlargedPlumage(t *testing.T) {
+	// Use a solid patch where a neck strand crosses the interior, and
+	// leave a blank row above it to check that etching adds no marks.
+	var frame [ibisHeight][ibisWidth]rune
+
+	for y := 9; y <= 16; y++ {
+		for x := 17; x <= 29; x++ {
+			frame[y][x] = 255
+		}
+	}
+
+	native := scaleIbis(frame, ibisHeight)
+	for y := 9; y <= 16; y++ {
+		if row := []rune(native[y]); string(row[17:30]) != strings.Repeat("⣿", 13) {
+			t.Fatal("native-size ibis lost dots")
+		}
+	}
+
+	large := scaleIbis(frame, 2*ibisHeight)
+	for y, line := range large {
+		for x, ch := range []rune(line) {
+			inside := y >= 18 && y < 34 && x >= 34 && x < 60
+			if (ch != ' ') != inside {
+				t.Fatalf("etching changed the outline at %d,%d", x, y)
+			}
+		}
+	}
+
+	if strings.Count(strings.Join(large, ""), "⣿") >= 16*26 {
+		t.Fatal("enlarged neck has no feather detail")
 	}
 }

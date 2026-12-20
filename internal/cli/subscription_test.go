@@ -22,6 +22,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/danilrwx/toki/internal/agent"
 )
 
@@ -51,20 +53,20 @@ echo '{"id":2,"result":{"accountId":"private-fixture","rateLimitsByLimitId":{"co
 
 	c := testChat(t)
 	c.cfg.Models["main"] = agent.Model{ID: "gpt-6.3-astra", Provider: "openai", ChatGPT: true}
-	c.setInput("/usage")
+	c.setInput("/status")
 
 	cmd := c.key(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("no check")
 	}
 
-	if duplicate := c.showUsage(); duplicate != nil {
+	if duplicate := c.showStatus(); duplicate != nil {
 		t.Fatal("overlapping quota checks")
 	}
 
 	c.Update(cmd())
 
-	if len(c.thread) != 1 || !strings.Contains(c.thread[0].text, "Subscription\n5h 75% left") || strings.Contains(c.thread[0].text, "Checking") {
+	if len(c.thread) != 0 || !strings.Contains(c.View(), "75% left") || strings.Contains(c.View(), "Checking") {
 		t.Fatal("expected one combined report")
 	}
 
@@ -89,7 +91,7 @@ func TestCodexLegacyAndError(t *testing.T) {
 
 func TestUsageWithoutSubscription(t *testing.T) {
 	c := testChat(t)
-	if c.showUsage() != nil || c.checkingLimits != nil || len(c.thread) != 1 {
+	if c.showStatus() != nil || c.checkingLimits != nil || len(c.thread) != 0 {
 		t.Fatal("unexpected external lookup")
 	}
 }
@@ -135,20 +137,91 @@ echo '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":8,"windowDuration
 	}
 
 	cmd = c.pollLimits(now.Add(5*time.Minute), 5*time.Minute)
-	if cmd == nil || c.showUsage() != nil {
+	if cmd == nil || c.showStatus() != nil {
 		t.Fatal("missing refresh or duplicate /usage")
 	}
 
 	c.Update(cmd())
 
-	if len(c.thread) != 1 || !strings.Contains(c.thread[0].text, "7d 92% left") {
+	if len(c.thread) != 0 || !strings.Contains(c.View(), "92% left") {
 		t.Fatal("/usage did not join")
 	}
 
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
 	c.setInput("/settings quota")
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
 
 	if c.cfg.refreshLimits() || c.pollLimits(now.Add(time.Hour), time.Minute) != nil {
 		t.Fatal("refresh not disabled")
+	}
+}
+
+func TestStatusCommandAndAlias(t *testing.T) {
+	for _, name := range []string{"/status", "/usage"} {
+		c := testChat(t)
+		c.agent.Session().Total = agent.Usage{Input: 563000, Cached: 562537, Output: 146, Requests: 2, Complete: true, CacheKnown: true, CostKnown: true, Cost: 0.018}
+		c.setInput(name)
+
+		if _, cmd := c.Update(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil || len(c.thread) != 0 || c.statsPanel == nil || c.agent.Session().HasTurns() {
+			t.Fatal("status should be local", name)
+		}
+
+		c.agent.Session().Total.Input = 1
+		for _, width := range []int{100, 54, 38, 30} {
+			c.Update(tea.WindowSizeMsg{Width: width, Height: 36})
+
+			screen := ansi.Strip(c.View())
+			for _, want := range []string{"Last turn", "Session", "563,000", "562,537", "463", "563,146", "609", "~$0.018000"} {
+				if !strings.Contains(screen, want) {
+					t.Fatalf("width %d missing %q:\n%s", width, want, screen)
+				}
+			}
+
+			if lipgloss.Width(screen) > width || lipgloss.Height(screen) != 36 {
+				t.Fatal(screen)
+			}
+		}
+	}
+}
+
+func TestStatusSubscriptionCard(t *testing.T) {
+	now := time.Now()
+	s := statusCard{model: "fixture", at: now, used: 512, window: 1024, source: "ChatGPT", limits: agent.Limits{Weekly: agent.Quota{Remaining: 92, Seen: now, Reset: now.Add(time.Hour)}}}
+
+	text := ansi.Strip(s.render(74))
+	if !strings.Contains(text, "50.0% used") || !strings.Contains(text, "92% left · resets") || strings.Contains(text, "5h") || !strings.Contains(text, "No requests yet") {
+		t.Fatal(text)
+	}
+
+	for _, row := range strings.Split(text, "\n") {
+		if ansi.StringWidth(row) != 74 {
+			t.Fatal("uneven frame", row)
+		}
+	}
+}
+
+func TestStatusTabs(t *testing.T) {
+	c := testChat(t)
+	c.setInput("/status")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	for _, label := range []string{"Session", "Today", "7 days", "30 days", "All time", "Session"} {
+		if !strings.Contains(ansi.Strip(c.View()), "[ "+label+" ]") {
+			t.Fatal(label, c.View())
+		}
+
+		c.key(tea.KeyMsg{Type: tea.KeyRight})
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+
+	if !strings.Contains(ansi.Strip(c.View()), "This project") {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if c.statsPanel != nil || len(c.thread) != 0 {
+		t.Fatal("status leaked into chat")
 	}
 }

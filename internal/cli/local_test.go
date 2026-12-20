@@ -106,6 +106,13 @@ func TestLocalCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	for _, period := range []string{"today", "week", "month", "all"} {
+		report, err := run("usage", "--period", period, "--all-projects", "--json")
+		if err != nil || !strings.Contains(report, `"sessions":1`) || !strings.Contains(report, `"projects":1`) {
+			t.Fatal(period, err, report)
+		}
+	}
+
 	id := base.ID()
 	if _, err := run("sessions", "remove", id); err == nil {
 		t.Fatal("removed a locked chat")

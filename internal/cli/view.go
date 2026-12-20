@@ -162,6 +162,10 @@ func (c *chat) viewScreen() string {
 		return "tk"
 	}
 
+	if c.statsPanel != nil {
+		return c.statsPanel.view(c.width, c.height)
+	}
+
 	if c.showMascot() {
 		return c.mascot()
 	}

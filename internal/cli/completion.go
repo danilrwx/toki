@@ -15,7 +15,7 @@
 package cli
 
 import (
-	_ "embed"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -26,70 +26,106 @@ import (
 	"slices"
 	"strings"
 
+	command "github.com/urfave/cli/v3"
+
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/mcp"
 	"github.com/danilrwx/toki/internal/skills"
 )
 
-//go:embed completion.bash
-var bashCompletion string
+const completionFlag = "--generate-shell-completion"
 
-//go:embed completion.zsh
-var zshCompletion string
+func configureCompletion(c *command.Command) {
+	c.Hidden = false
+	c.Usage = "Generate shell completion"
+	c.Description = ""
 
-//go:embed completion.fish
-var fishCompletion string
+	c.Commands = slices.DeleteFunc(c.Commands, func(child *command.Command) bool { return child.Name == "pwsh" })
+	for _, child := range c.Commands {
+		generate := child.Action
+		child.Action = func(ctx context.Context, cmd *command.Command) error {
+			root := cmd.Root()
+			out := root.Writer
 
-// A completion is not an invocation. Never run a command, create a config,
-// refresh OAuth, open a session for writing or contact a provider on Tab.
-func (paths appPaths) completion(args []string, out io.Writer) error {
-	if len(args) == 1 {
-		var script string
+			var b strings.Builder
 
-		switch args[0] {
-		case "bash":
-			script = bashCompletion
-		case "zsh":
-			script = zshCompletion
-		case "fish":
-			script = fishCompletion
-		}
+			root.Writer = &b
+			err := generate(ctx, cmd)
+			root.Writer = out
 
-		if script != "" {
-			_, err := io.WriteString(out, script)
-			return err
+			if err != nil {
+				return err
+			}
+
+			return writeCompletion(out, cmd.Name, b.String())
 		}
 	}
+}
 
-	if len(args) == 0 || len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Fprintln(out, "usage: tk completion bash|zsh|fish")
-		return nil
+// Adapt the upstream templates, not the command tree. Never eval a command
+// line on Tab. Toki emits plain candidates: ':' belongs to a qualified name.
+func writeCompletion(out io.Writer, shell, script string) error {
+	switch shell {
+	case "bash":
+		script = strings.Replace(script, `__tk_init_completion -n "=:" || return`, `local prefix="" last="${words[cword-1]}"
+    if [[ $last == : && $cword -ge 3 ]]; then
+      prefix="${words[cword-2]}:"
+      ((cword-=2))
+    fi
+    if [[ ${words[cword-1]} == = ]]; then ((--cword)); fi
+    if [[ $cur == = ]]; then cur=""; fi
+    if [[ ${words[cword-1]} == --config || ${words[cword-1]} == install ]]; then
+      local file
+      while IFS= read -r file; do COMPREPLY+=("$file"); done < <(compgen -f -- "$cur")
+      compopt -o filenames 2>/dev/null || :
+      return 0
+    fi`, 1)
+		script = strings.Replace(script, `request_comp="$(__tk_build_completion_request)"`+"\n"+`    opts=$(eval "${request_comp}" 2>/dev/null)`, `opts=$(command tk "${words[@]:1:cword-1}" --generate-shell-completion 2>/dev/null)`, 1)
+		script = strings.Replace(script, `if [[ "${line}" == *:* ]]; then
+        token="${line%%:*}"
+        description="${line#*:}"
+      fi`, `if [[ -n "$prefix" ]]; then
+        [[ $line == "$prefix"* ]] || continue
+        token=${line#"$prefix"}
+      fi`, 1)
+	case "zsh":
+		script = strings.Replace(script, `local current`, `local current
+ local -a words=("${words[@]:0:$CURRENT}")`, 1)
+		script = strings.Replace(script, `"-"*`, `--*=*`, 1)
+		script = strings.Replace(script, `_describe 'values' opts`, `compadd -a opts`, 1)
+	case "fish":
+		script = strings.Replace(script, `"-*"`, `"--*=*"`, 1)
+		script = strings.Replace(script, `string split -m 1 ":"`, `string split -m 1 \t`, 1)
+		script = strings.Replace(script, "complete -c tk -f -a", "complete -c tk -a", 1)
 	}
 
-	if len(args) < 2 || args[0] != "--words" {
-		return errors.New("usage: tk completion bash|zsh|fish")
+	if strings.Contains(script, "eval ") || strings.Contains(script, `token="${line%%:*}"`) || !strings.Contains(script, completionFlag) {
+		return errors.New("unsupported completion template")
 	}
 
-	prefix := args[len(args)-1]
-	matches := paths.candidates(args[1 : len(args)-1])
-	slices.Sort(matches)
+	_, err := io.WriteString(out, script)
 
-	for _, word := range slices.Compact(matches) {
-		if strings.HasPrefix(word, prefix) && safeWord.MatchString(word) {
-			fmt.Fprintln(out, word)
-		}
-	}
-
-	return nil
+	return err
 }
 
 var safeWord = regexp.MustCompile(`^[-a-zA-Z0-9_./:+@]+$`)
 
-func (paths appPaths) candidates(words []string) []string {
-	skillsRoot := filepath.Join(paths.config, "skills")
-	available := func() []string {
-		names, _ := skills.Discover(skillsRoot, paths.home, paths.project).Available()
-		return names
+func (paths appPaths) complete(ctx context.Context, root *command.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+
+	prefix, words := args[len(args)-1], args[:len(args)-1]
+
+	var attach string
+
+	if name, part, ok := strings.Cut(prefix, "="); ok && strings.HasPrefix(name, "--") {
+		words = append(slices.Clone(words), name)
+		attach, prefix = name+"=", part
+	}
+
+	if slices.Contains(words, "--") {
+		return nil
 	}
 
 	var value string
@@ -98,9 +134,44 @@ func (paths appPaths) candidates(words []string) []string {
 		words = words[:len(words)-1]
 	}
 
-	c, service := paths.completionState(words)
-	if c == nil {
-		return nil
+	service := serviceMode(words, root)
+	if !service {
+		root.Commands = nil
+	}
+
+	finish := func(_ context.Context, c *command.Command) {
+		if c.Bool("version") {
+			return
+		}
+
+		matches := paths.candidates(c, value)
+		slices.Sort(matches)
+
+		for _, word := range slices.Compact(matches) {
+			if strings.HasPrefix(word, prefix) && safeWord.MatchString(word) {
+				fmt.Fprintln(root.Writer, attach+word)
+			}
+		}
+	}
+	root.EnableShellCompletion = true
+
+	root.ConfigureShellCompletionCommand = func(c *command.Command) {
+		configureCompletion(c)
+		c.Hidden = !service
+		c.ShellComplete = finish
+	}
+	if err := root.Walk(func(c *command.Command) error { c.ShellComplete = finish; return nil }); err != nil {
+		return err
+	}
+
+	return root.Run(ctx, append(append([]string{"tk"}, words...), completionFlag))
+}
+
+func (paths appPaths) candidates(c *command.Command, value string) []string {
+	skillsRoot := filepath.Join(paths.config, "skills")
+	available := func() []string {
+		names, _ := skills.Discover(skillsRoot, paths.home, paths.project).Available()
+		return names
 	}
 
 	opts := readOptions(c)
@@ -131,27 +202,19 @@ func (paths appPaths) candidates(words []string) []string {
 	var names []string
 
 	if !c.Args().Present() {
-		for _, node := range c.Lineage() {
-			for _, f := range node.Flags {
-				if visible, ok := f.(interface{ IsVisible() bool }); ok && !visible.IsVisible() {
-					continue
+		for _, f := range c.VisibleFlags() {
+			for _, name := range f.Names() {
+				prefix := "--"
+				if len(name) == 1 {
+					prefix = "-"
 				}
 
-				for _, name := range f.Names() {
-					prefix := "--"
-					if len(name) == 1 {
-						prefix = "-"
-					}
-
-					names = append(names, prefix+name)
-				}
+				names = append(names, prefix+name)
 			}
 		}
 
-		for _, child := range c.Commands {
-			if !child.Hidden && (c != c.Root() || service) {
-				names = append(names, child.Name)
-			}
+		for _, child := range c.VisibleCommands() {
+			names = append(names, child.Name)
 		}
 	}
 

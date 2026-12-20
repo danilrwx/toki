@@ -23,6 +23,14 @@ import (
 
 func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	c.frame = 0
+	if c.statsPanel != nil {
+		if !k.Paste {
+			return c.statsKey(k)
+		}
+
+		return nil
+	}
+
 	if c.confirmModel != nil && !k.Paste {
 		return c.modelApproval(k.String())
 	}
