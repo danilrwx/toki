@@ -6,11 +6,7 @@ The first Midnight ibis frame from Toki's terminal welcome screen.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 77 74">
   <title>Toki the ibis</title>
-  <style>
-    .ibis { stroke: #304b43; }
-    @media (prefers-color-scheme: dark) { .ibis { stroke: #f3ddba; } }
-  </style>
-  <g class="ibis" stroke="#304b43" stroke-width=".91" stroke-linecap="round">
+  <g stroke="#304b43" stroke-width=".91" stroke-linecap="round">
     <path d="M21 2h.01M23 2h.01M25 2h.01M27 2h.01"/>
     <path d="M14 3h.01M16 3h.01M17 3h.01M18 3h.01M19 3h.01M20 3h.01M21 3h.01M22 3h.01M23 3h.01M24 3h.01M25 3h.01M26 3h.01M27 3h.01M28 3h.01M29 3h.01M30 3h.01M31 3h.01M32 3h.01M34 3h.01M36 3h.01"/>
     <path d="M13 4h.01M14 4h.01M15 4h.01M16 4h.01M17 4h.01M19 4h.01M21 4h.01M23 4h.01M24 4h.01M25 4h.01M26 4h.01M27 4h.01M28 4h.01M29 4h.01M30 4h.01M31 4h.01M32 4h.01M33 4h.01M35 4h.01M36 4h.01M37 4h.01"/>

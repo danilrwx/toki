@@ -1,89 +1,51 @@
 <!-- Copyright 2026 Daniil Antoshin · SPDX-License-Identifier: Apache-2.0 -->
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="900" height="294" viewBox="0 0 900 294" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="246" viewBox="0 0 900 246" role="img" aria-labelledby="title desc">
   <title id="title">Estimated tokens across 16 scripted tasks. Lower is better.</title>
   <desc id="desc">Total tokens and tokens excluding simulated cache reads: Toki 696,534 and 106,326; Pi 1,183,645 and 145,437; Codex CLI 2,299,353 and 266,073. Each column has its own scale.</desc>
-  <style>
-    text { font-family: system-ui, sans-serif; font-size: 18px; font-weight: 600; fill: #eee6db }
-    .heading text { font-size: 16px; fill: #fff6ea }
-    .number { font-family: 'DejaVu Sans Mono', monospace; font-size: 19px; text-anchor: end }
-    .toki text { fill: #ff947b; font-weight: 700 }
-    .toki .name { font-family: Georgia, serif; font-size: 26px; font-style: italic }
-    .bar { fill: #cec5bc }
-    .toki .bar { fill: #f67355 }
-  </style>
   <defs>
-    <linearGradient id="paper" x2="0" y2="1">
-      <stop stop-color="#28272c"/><stop offset=".38" stop-color="#1f1f24"/>
-      <stop offset=".8" stop-color="#222228"/><stop offset="1" stop-color="#776966"/>
-    </linearGradient>
-    <pattern id="rain" width="83" height="65" patternUnits="userSpaceOnUse">
-      <path d="M5 6l-4 28m19-37-2 14m-2 15-3 23m22-38-6 44m19-58-4 33m15 11-2 17m19-51-3 22m-4 14-3 21" stroke="#fff8ee" stroke-width=".8" opacity=".18"/>
+    <pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse">
+      <circle cx="2.5" cy="2.5" r="2.15" fill="#849bb0"/>
     </pattern>
-    <pattern id="windows" width="12" height="10" patternUnits="userSpaceOnUse">
-      <path d="M1 1h4v6H1zm6 0h3v6H7z" fill="#ffeed6"/>
+    <pattern id="accent" width="5" height="5" patternUnits="userSpaceOnUse">
+      <circle cx="2.5" cy="2.5" r="2.25" fill="#f3ddba"/>
     </pattern>
-    <!-- Keep the dry brush marks inside the measured extent of each stroke. -->
-    <svg id="stroke" viewBox="0 0 180 16" preserveAspectRatio="none">
-      <path d="M0 2L71 1 43 2 154 0 133 1.5 180 1 169 4 179 4 175 6 180 7 162 9 178 9 171 12 179 13 103 14 145 15 0 14Z"/>
-      <path d="M4 4L82 3 35 5Zm81 8 81-3-31 2zM1 13l47-1-26 1z" fill="#1f1f24" opacity=".45"/>
-    </svg>
-    <g id="bank" fill="#111217">
-      <path d="M0 247h44v8h57v6h32v10h55v5h24v7h47v5h64v6H0Z"/>
-      <path d="M0 223l66 21-4 3-62-17zm63 25 37-3 44 14-6 3-38-12-34 2zm68 15 31-4 36 11-8 2-29-9zm63 12 21-5 41 10-10 2-31-9z"/>
-      <path d="M0 229l49 15v20H0zm76 21 24-2 30 9v20H76zm69 14 17-3 23 8v14h-40zm62 12h26v12h-26z"/>
-      <path d="M0 240h39v14H0zm85 16h37v12H85zm64 13h30v9h-30zm60 9h20v7h-20z" fill="url(#windows)"/>
-      <g fill="none" stroke="#0e1016">
-        <path d="M65 220v68m-11-62h23m-20 5h17m50 6v44m-7-39h15" stroke-width="2"/>
-        <path d="M0 201q43 29 65 25 36 18 59 16 41 19 96 24M0 210q41 25 65 21 35 19 59 14 41 18 75 20" stroke-width=".8"/>
-      </g>
-    </g>
   </defs>
-  <path fill="url(#paper)" d="M0 0h900v294H0z"/>
-  <path fill="#121216" d="M0 0h900v52l-92 2 33-2-247 1-115-2-235 3 70-2L0 55Z"/>
-  <path fill="url(#rain)" d="M0 0h900v52H0z"/>
+  <style>
+    text { font-family: 'DejaVu Sans Mono', monospace; font-size: 18px; fill: #dce1e8 }
+    .heading text { font-size: 15px; fill: #acb8c5 }
+    .number { text-anchor: end }
+    .toki text { font-weight: 700; fill: #f3ddba }
+    .bar { fill: url(#dots) }
+    .toki .bar { fill: url(#accent) }
+  </style>
+  <rect width="900" height="246" rx="8" fill="#0c1118"/>
   <g class="heading">
-    <text x="30" y="33">Agent</text>
-    <text x="174" y="33">Total tokens</text>
-    <text x="539" y="33">Excluding simulated cache reads</text>
+    <text x="26" y="35">Agent</text>
+    <text x="180" y="35">Total tokens</text>
+    <text x="545" y="35">Excluding simulated cache reads</text>
   </g>
-  <path d="M23 119l860-1M23 177l860 1M515 65v161" stroke="#94877e" opacity=".32"/>
-  <g transform="translate(30 74) rotate(-5 15 15)">
-    <path d="M0 1L30 0l1 30-30 1Z" fill="#be3923"/>
-    <path d="M3 4l24-1 1 24-24 1Z M8 9l7 6-7 6m8 0h8" fill="none" stroke="#fff4e8" stroke-width="1.7"/>
+  <rect x="10" y="54" width="880" height="56" rx="8" fill="#1c2520"/>
+  <path d="M26 170H874 M521 18V228" stroke="#31414c" stroke-dasharray="2 4"/>
+  <!-- Bar lengths are proportional to each column's maximum in benchmarks/results.csv. -->
+  <g class="toki" transform="translate(0 82)">
+    <text x="26" y="6">Toki</text>
+    <rect class="bar" x="180" y="-10" width="54.5" height="20"/>
+    <text class="number" x="495" y="6">696,534</text>
+    <rect class="bar" x="545" y="-10" width="71.9" height="20"/>
+    <text class="number" x="868" y="6">106,326</text>
   </g>
-  <!-- Independent linear scales: each column's maximum is 180 units. -->
-  <g class="toki" transform="translate(0 90)">
-    <text class="name" x="71" y="8">Toki</text>
-    <use class="bar" xlink:href="#stroke" x="174" y="-8" width="54.5" height="16"/>
-    <text class="number" x="493" y="7">696,534</text>
-    <use class="bar" xlink:href="#stroke" x="539" y="-8" width="71.9" height="16"/>
-    <text class="number" x="868" y="7">106,326</text>
+  <g transform="translate(0 140)">
+    <text x="26" y="6">Pi</text>
+    <rect class="bar" x="180" y="-10" width="92.7" height="20"/>
+    <text class="number" x="495" y="6">1,183,645</text>
+    <rect class="bar" x="545" y="-10" width="98.4" height="20"/>
+    <text class="number" x="868" y="6">145,437</text>
   </g>
-  <g transform="translate(0 148)">
-    <text x="30" y="6">Pi</text>
-    <use class="bar" xlink:href="#stroke" x="174" y="-8" width="92.7" height="16"/>
-    <text class="number" x="493" y="7">1,183,645</text>
-    <use class="bar" xlink:href="#stroke" x="539" y="-8" width="98.4" height="16"/>
-    <text class="number" x="868" y="7">145,437</text>
+  <g transform="translate(0 200)">
+    <text x="26" y="6">Codex CLI</text>
+    <rect class="bar" x="180" y="-10" width="180" height="20"/>
+    <text class="number" x="495" y="6">2,299,353</text>
+    <rect class="bar" x="545" y="-10" width="180" height="20"/>
+    <text class="number" x="868" y="6">266,073</text>
   </g>
-  <g transform="translate(0 206)">
-    <text x="30" y="6">Codex CLI</text>
-    <use class="bar" xlink:href="#stroke" x="174" y="-8" width="180" height="16"/>
-    <text class="number" x="493" y="7">2,299,353</text>
-    <use class="bar" xlink:href="#stroke" x="539" y="-8" width="180" height="16"/>
-    <text class="number" x="868" y="7">266,073</text>
-  </g>
-  <!-- The canal below the village, outside the plotting area. -->
-  <circle cx="450" cy="260" r="18" fill="#ff7959"/>
-  <path d="M0 269Q77 210 166 248T346 262Q394 247 433 263L358 265Q272 288 0 281M900 250Q799 224 716 252T537 261L484 266Q652 293 900 275" fill="#817775" opacity=".22"/>
-  <path d="M223 282v-14h28v5h11v-14h15v14h25v-6h8v8h32v-14h9v12h25v-5h10v16zm307 1v-12h14v-6h23v10h19v-15h14v-9h3v14h6v9h29v-8h36v18z" fill="#39363d"/>
-  <path d="M0 286Q450 269 900 286V294H0Z" fill="#242329"/>
-  <g fill="none" stroke="#3b3738">
-    <path d="M348 280Q450 253 552 280" stroke-width="4"/>
-    <path d="M348 274Q450 247 552 274M387 264v18m32-23v10m31-11v8m31-7v10m32-5v18" stroke-width="1.6"/>
-  </g>
-  <path d="M241 286l143-4-48 4zm278-3 100 2-83 1zM314 291l104-3-41 3zm176-2 131 3-103-1z" fill="#e2d6c9"/>
-  <path d="M432 280h39l-29 2 23 2-34 1 23 2-31 2h54l-28 2 16 3h-35l11-3-27-1 22-4-11-3z" fill="#f37250"/>
-  <use xlink:href="#bank"/><use xlink:href="#bank" transform="translate(900 4) scale(-1 1)"/>
-  <path fill="url(#rain)" d="M0 227h900v67H0z"/>
 </svg>
