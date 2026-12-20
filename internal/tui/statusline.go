@@ -10,11 +10,12 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/danilrwx/toki/internal/terminal"
+	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/config"
+	"github.com/danilrwx/toki/internal/terminal"
 )
 
 func (c *chat) displayStatusline() config.Statusline {
@@ -152,7 +153,8 @@ func (c *chat) statusWidget(w config.Widget) widgetText {
 	return widgetText{}
 }
 
-func (c *chat) status() string {
+func (c *chat) status() string { line, _ := c.statusAt(-1); return line }
+func (c *chat) statusAt(x int) (string, config.Widget) {
 	left, right := c.displayStatusline().Widgets()
 	labels := make(map[config.Widget]widgetText, len(left)+len(right))
 
@@ -176,6 +178,29 @@ func (c *chat) status() string {
 		return strings.Join(parts, " · ")
 	}
 
+	hit := func(line string) (string, config.Widget) {
+		if x >= 0 {
+			for i, side := range [][]config.Widget{left, right} {
+				pos := 0
+				if i == 1 {
+					pos = c.width - ansi.StringWidth(join(right))
+				}
+
+				for _, id := range side {
+					if text := labels[id].full; text != "" {
+						end := pos + ansi.StringWidth(text)
+						if x >= pos && x < end {
+							return line, id
+						}
+
+						pos = end + 3
+					}
+				}
+			}
+		}
+
+		return line, ""
+	}
 	fit := func() (string, bool) {
 		l, r := join(left), join(right)
 		gap := c.width - ansi.StringWidth(l) - ansi.StringWidth(r)
@@ -191,7 +216,7 @@ func (c *chat) status() string {
 	}
 
 	if line, ok := fit(); ok {
-		return line
+		return hit(line)
 	}
 
 	// Keep the model and reasoning effort visible on narrow screens.
@@ -235,23 +260,30 @@ func (c *chat) status() string {
 
 		if line, ok := fit(); ok {
 			if line == "" {
-				return ansi.Truncate(label.full, c.width, "…")
+				return ansi.Truncate(label.full, c.width, "…"), step.id
 			}
 
-			return line
+			return hit(line)
 		}
 	}
 
 	model, effort := labels[config.WidgetModel].full, labels[config.WidgetEffort].full
 	if model == "" {
-		return ansi.Truncate(effort, c.width, "…")
+		return ansi.Truncate(effort, c.width, "…"), config.WidgetEffort
 	}
 
 	if space := c.width - ansi.StringWidth(effort) - 1; effort != "" && space >= 2 {
-		return ansi.Truncate(model, space, "…") + " " + effort
+		short := ansi.Truncate(model, space, "…")
+
+		id := config.WidgetModel
+		if x > ansi.StringWidth(short) {
+			id = config.WidgetEffort
+		}
+
+		return short + " " + effort, id
 	}
 
-	return ansi.Truncate(model, c.width, "…")
+	return ansi.Truncate(model, c.width, "…"), config.WidgetModel
 }
 
 func singleLine(s string) string {
@@ -262,4 +294,40 @@ func singleLine(s string) string {
 
 		return r
 	}, s)
+}
+
+func (c *chat) clickWidget(x int) tea.Cmd {
+	if c.picker != "" || c.editIndex != 0 || c.draft != nil || c.pasting {
+		return nil
+	}
+
+	_, id := c.statusAt(x)
+	switch id {
+	case config.WidgetModel:
+		return c.key(tea.KeyMsg{Type: tea.KeyCtrlP})
+	case config.WidgetQueue:
+		return c.key(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
+	}
+
+	if c.cancel != nil {
+		return nil
+	}
+
+	switch id {
+	case config.WidgetEffort:
+		c.stashDraft()
+		return c.executePicker("/effort")
+	case config.WidgetContext:
+		c.openContext("")
+	case config.WidgetCache, config.WidgetFresh:
+		c.openContext("cache")
+	case config.WidgetUsage, config.WidgetCost, config.WidgetTurnCost:
+		c.openContext("usage")
+	case config.WidgetLimits:
+		return c.openStatus("")
+	case config.WidgetSpeed:
+		c.openContext("turns")
+	}
+
+	return nil
 }

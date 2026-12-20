@@ -345,6 +345,9 @@ func (c *chat) mouse(m tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 
+	if c.view.MouseWheelEnabled && c.statusRows() > 0 && m.Y == c.height-1 && m.Button == tea.MouseButtonLeft && m.Action == tea.MouseActionPress {
+		return c.clickWidget(m.X)
+	}
 	// Legacy X10 releases do not identify a button. Only accept one if
 	// Toki already owns an active selection.
 	legacyRelease := c.drag != nil && m.Action == tea.MouseActionRelease && m.Button == tea.MouseButtonNone

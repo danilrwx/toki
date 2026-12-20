@@ -1385,3 +1385,17 @@ func TestContextTabs(t *testing.T) {
 		t.Fatal("panel stayed open")
 	}
 }
+
+func TestWidgetClick(t *testing.T) {
+	c := testChat(t)
+	c.cfg.UI.Statusline = config.Statusline{Left: []config.Widget{config.WidgetGit}, Right: []config.Widget{config.WidgetContext}}
+	c.git.branch = "界"
+	c.agent.Session().PromptTokens = 123
+	c.view.MouseWheelEnabled = true
+	c.setInput("draft")
+	c.mouse(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: c.width - 1, Y: c.height - 1})
+
+	if c.statsPanel == nil || c.editor.Value() != "draft" {
+		t.Fatal("context click lost draft or missed widget")
+	}
+}
