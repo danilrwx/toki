@@ -24,6 +24,7 @@ import (
 )
 
 type transcript struct {
+	preview   string
 	lineClick lineClick
 	flash     *lineFlash
 	content   string
@@ -83,6 +84,7 @@ func (c *transcript) reflow() {
 
 	for i := range thread {
 		item := &thread[i]
+		item.row = row
 
 		prefix, text := item.prefix, item.text
 		if len(item.calls) > 0 {
@@ -134,6 +136,11 @@ func (c *transcript) reflow() {
 
 		blocks = append(blocks, indent+text)
 		row += strings.Count(text, "\n") + 2
+	}
+
+	if c.preview != "" {
+		text := markdown(c.preview, max(1, c.view.Width-2))
+		blocks = append(blocks, "  "+strings.ReplaceAll(text, "\n", "\n  "))
 	}
 
 	follow := c.view.AtBottom()

@@ -78,6 +78,10 @@ func meter(pct float64, width int) string {
 }
 
 func (s *statusCard) render(w int, column string, comparison agent.Usage) string {
+	return s.renderPanel(w, column, comparison, nil)
+}
+
+func (s *statusCard) renderPanel(w int, column string, comparison agent.Usage, savings *agent.ContextStats) string {
 	framed := w >= 48
 	if framed {
 		w -= 4
@@ -93,10 +97,6 @@ func (s *statusCard) render(w int, column string, comparison agent.Usage) string
 
 		lines = append(lines, value)
 	}
-	field := func(label, value string) {
-		value = strings.Join(strings.Fields(strings.Map(clean, value)), " ")
-		line(dim.Render(fmt.Sprintf("%-10s", label)) + value)
-	}
 
 	title := "Toki"
 	if s.version != "" {
@@ -107,6 +107,25 @@ func (s *statusCard) render(w int, column string, comparison agent.Usage) string
 		lines = append(lines, dim.Render("╭─ ")+accent.Render(title)+dim.Render(" "+strings.Repeat("─", w-ansi.StringWidth(title)-1)+"╮"))
 	} else {
 		line(accent.Render(title))
+	}
+
+	if savings != nil {
+		renderSavings(w, *savings, s.total, line)
+	} else {
+		s.renderUsage(w, column, comparison, line)
+	}
+
+	if framed {
+		lines = append(lines, dim.Render("╰"+strings.Repeat("─", w+2)+"╯"))
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+func (s *statusCard) renderUsage(w int, column string, comparison agent.Usage, line func(string)) {
+	field := func(label, value string) {
+		value = strings.Join(strings.Fields(strings.Map(clean, value)), " ")
+		line(dim.Render(fmt.Sprintf("%-10s", label)) + value)
 	}
 
 	model := strings.Join(strings.Fields(strings.Map(clean, s.model)), " ")
@@ -261,12 +280,6 @@ func (s *statusCard) render(w int, column string, comparison agent.Usage) string
 			line(dim.Render("API equivalent · not subscription charges"))
 		}
 	}
-
-	if framed {
-		lines = append(lines, dim.Render("╰"+strings.Repeat("─", w+2)+"╯"))
-	}
-
-	return strings.Join(lines, "\n")
 }
 
 func usageCell(u agent.Usage, key string) string {
@@ -332,4 +345,71 @@ func tierCell(t agent.TierUsage) string {
 	}
 
 	return n
+}
+
+func renderSavings(w int, stats agent.ContextStats, total agent.Usage, line func(string)) {
+	row := func(label, value string) {
+		pad := max(1, w-ansi.StringWidth(label)-ansi.StringWidth(value))
+		line(dim.Render(label) + strings.Repeat(" ", pad) + value)
+	}
+	percent := func(label string, n, d int) {
+		if d <= 0 {
+			row(label, "—")
+			return
+		}
+
+		pct := 100 * float64(n) / float64(d)
+
+		value := fmt.Sprintf("%.1f%%", pct)
+		if space := w - len(label) - len(value) - 4; space >= 8 && pct >= 0 {
+			value = meter(pct, min(32, space)) + "  " + value
+		}
+
+		row(label, value)
+	}
+
+	line(accent.Render("Tool output · current context"))
+	row("Measured results", fmt.Sprintf("%d / %d", stats.MeasuredResults, stats.Results))
+
+	if stats.MeasuredResults > 0 {
+		row("Original", contextBytes(stats.OriginalBytes))
+		row("In context", contextBytes(stats.ProjectedBytes))
+		percent("Reduced", stats.OriginalBytes-stats.ProjectedBytes, stats.OriginalBytes)
+	} else if stats.Results > 0 {
+		line(dim.Render("No original sizes recorded"))
+	} else {
+		line(dim.Render("No tool results yet"))
+	}
+
+	line("")
+	line(accent.Render("Optimizations"))
+
+	filtered := "—"
+	if stats.MeasuredResults > 0 {
+		filtered = statusNumber(stats.FilteredResults)
+	}
+
+	row("Filtered results", filtered)
+	row("Exact repeats", statusNumber(stats.Repeats))
+	row("File diffs", statusNumber(stats.FileDiffs))
+	row("Archived results", statusNumber(stats.ArchivedTools))
+	row("Archived images", statusNumber(stats.ArchivedImages))
+	row("Recorded compactions", statusNumber(stats.Compactions))
+
+	line("")
+	line(accent.Render("Prompt cache · session"))
+	row("Total input", usageCell(total, "Input"))
+	row("Cache read", usageCell(total, "  Cache read"))
+
+	if total.CacheWrite > 0 {
+		row("Cache write", usageCell(total, "  Cache write"))
+	}
+
+	row("Uncached", usageCell(total, "  Uncached"))
+
+	if total.Requests > 0 && total.Complete && total.CacheKnown {
+		percent("Cache hit", total.Cached, total.Input)
+	} else {
+		row("Cache hit", "—")
+	}
 }

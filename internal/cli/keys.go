@@ -39,7 +39,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return c.modelApproval(k.String())
 	}
 
-	if c.operation == generatingBrief {
+	if c.operation == generatingBrief || c.operation == askingAside {
 		if k.Type == tea.KeyEsc || k.Type == tea.KeyCtrlC {
 			c.stopping = true
 			c.cancel()

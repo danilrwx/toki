@@ -268,7 +268,7 @@ func (paths appPaths) completionConfig(config string) configFile {
 	path := paths.configPath(config)
 
 	cfg := configFile{paths: paths, path: path}
-	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() <= catalogLimit {
+	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() <= configLimit {
 		if data, err := os.ReadFile(path); err == nil {
 			if loaded, err := cfg.decode(path, data); err == nil {
 				return loaded

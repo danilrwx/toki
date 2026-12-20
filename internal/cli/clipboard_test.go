@@ -102,7 +102,7 @@ case "$*" in *image/png*|*AppKit*) exec /bin/cat shot;; *) exit 1;; esac
 
 			m := agent.Model{ID: "vision", URL: server.URL, Responses: responses, NoAuth: true}
 
-			s, err := agent.OpenSession(home, false)
+			s, err := agent.OpenSessionAt(home, ".", false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -149,7 +149,7 @@ case "$*" in *image/png*|*AppKit*) exec /bin/cat shot;; *) exit 1;; esac
 
 			s.Close()
 
-			saved, err := agent.OpenSession(home, true)
+			saved, err := agent.OpenSessionAt(home, ".", true)
 			if err != nil {
 				t.Fatal(err)
 			}

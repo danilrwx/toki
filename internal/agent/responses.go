@@ -67,7 +67,7 @@ func (m generation) responsesBody(history []message) map[string]any {
 }
 
 // Only the completed event authorizes a batch. Never act on argument deltas.
-func (a *Limits) parseResponses(raw io.Reader, allowBash bool) (completion, error) {
+func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(string)) (completion, error) {
 	scan := bufio.NewScanner(raw)
 	scan.Buffer(nil, 8<<20+1)
 
@@ -79,6 +79,7 @@ func (a *Limits) parseResponses(raw io.Reader, allowBash bool) (completion, erro
 
 		var event struct {
 			Type     string
+			Delta    json.RawMessage
 			Response json.RawMessage
 		}
 		if json.Unmarshal(data, &event) != nil {
@@ -86,6 +87,11 @@ func (a *Limits) parseResponses(raw io.Reader, allowBash bool) (completion, erro
 		}
 
 		switch event.Type {
+		case "response.output_text.delta":
+			var text string
+			if preview != nil && json.Unmarshal(event.Delta, &text) == nil && text != "" {
+				preview(text)
+			}
 		case "codex.rate_limits":
 			a.limitEvent(data)
 		case "response.completed":

@@ -70,6 +70,21 @@ func (c *chat) queuePickerKey(key string) bool {
 		}
 
 		p.selected = p.items[next].id
+	case "ctrl+up", "ctrl+down":
+		if i < 0 {
+			return true
+		}
+
+		step := 1
+		if key == "ctrl+up" {
+			step = -1
+		}
+
+		if i < p.steering {
+			c.steer.reorder(p.selected, step)
+		} else {
+			reorderQueued(c.queue, p.selected, step)
+		}
 	case "enter", "delete", "ctrl+d", "tab":
 		if i < 0 {
 			return true
@@ -171,7 +186,7 @@ func (c *chat) queuePickerRows() []string {
 	if h > n {
 		hint := p.notice
 		if hint == "" {
-			hint = "↑↓ Select · Enter Edit · Del Remove · Tab Move · Esc Back"
+			hint = "↑↓ Select · Enter Edit · Del Remove · Tab Move · Ctrl+↑↓ Reorder · Esc Back"
 			if i < 0 {
 				hint = "Message already accepted · ↑↓ Select another"
 			}

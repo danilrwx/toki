@@ -81,7 +81,7 @@ func TestInjectedQuotaReader(t *testing.T) {
 	c.readLimits = func(context.Context) (agent.Limits, error) {
 		return agent.Limits{Weekly: agent.Quota{Remaining: 42, Seen: time.Now()}}, nil
 	}
-	cmd := c.showStatus()
+	cmd := c.openStatus("")
 	c.Update(cmd())
 
 	if c.codexLimits.Weekly.Remaining != 42 {

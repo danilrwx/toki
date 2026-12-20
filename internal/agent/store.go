@@ -394,3 +394,18 @@ func savedDirectory(dir string) bool {
 
 	return err == nil && meta.Mode().IsRegular()
 }
+
+func writePrivate(dir, name string, data []byte) error {
+	f, err := os.CreateTemp(dir, ".session-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+
+	_, writeErr := f.Write(data)
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		return err
+	}
+
+	return os.Rename(f.Name(), filepath.Join(dir, name))
+}

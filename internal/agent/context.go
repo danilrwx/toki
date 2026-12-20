@@ -15,26 +15,11 @@
 package agent
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/danilrwx/toki/internal/mcp"
 )
-
-func (a *Agent) SetServers(servers mcp.Servers) {
-	a.newTools = func() tools { return mcp.New(servers) }
-	a.remote = a.newTools()
-}
-
-func (a *Agent) config() Model {
-	p := a.provider
-	return Model{URL: p.URL, KeyEnv: p.KeyEnv, Provider: p.Provider, NoAuth: p.NoAuth, ChatGPT: p.ChatGPT, Responses: p.Responses, Anthropic: p.Anthropic, AnthropicBearer: p.AnthropicBearer, MaxOutputTokens: a.model.MaxOutputTokens, ID: a.model.ID, Reasoning: a.model.Reasoning, Prices: a.model.Prices}
-}
 
 // A skill activated mid-chat is a new instruction, not a rewrite of the system prefix.
 func (a *Agent) AddSkill(text string) {
@@ -123,7 +108,10 @@ func (a *Agent) context(extra string) []message {
 // after appending messages, including after a fork or a process restart.
 func requestHistory(messages []message) []message {
 	history := slices.Clip(messages)
-	last := make(map[string]string)
+
+	type prior struct{ index, depth int }
+
+	last := make(map[string]prior)
 	copied := false
 
 	for i, m := range messages {
@@ -131,45 +119,45 @@ func requestHistory(messages []message) []message {
 			continue
 		}
 
-		previous := last[m.Command]
+		prev, seen := last[m.Command]
 
-		last[m.Command] = m.Content
-		if len(m.Content) < 1024 || !m.BashOK || previous != m.Content {
+		last[m.Command] = prior{index: i}
+		if !seen || len(m.Content) < 1024 || !m.BashOK {
 			continue
 		}
+
+		base := messages[prev.index]
+		exact := base.Content == m.Content
+
+		var text string
+
+		switch {
+		case exact:
+			text = "exit 0\n[Output byte-for-byte identical to the previous result of this same Bash command.]"
+		case prev.depth < 3:
+			text = readDiff(base, m)
+		}
+
+		if text == "" {
+			continue
+		}
+
+		if !exact {
+			prev.depth++
+		}
+
+		last[m.Command] = prior{index: i, depth: prev.depth}
 
 		if !copied {
 			history = slices.Clone(messages)
 			copied = true
 		}
 
-		history[i].Content = "exit 0\n[Output byte-for-byte identical to the previous result of this same Bash command.]"
+		history[i].Content = text
+		history[i].fileDiff = !exact
 	}
 
 	return history
-}
-
-func (a *Agent) resetUsage() {
-	a.usageMu.Lock()
-	defer a.usageMu.Unlock()
-
-	a.usage = Usage{}
-	a.lastRequest = Usage{}
-	a.alerts = nil
-}
-
-func (a *Agent) request(ctx context.Context, history []message, mode requestMode, extra []mcp.Definition) (completion, error) {
-	reply, err := a.complete(ctx, history, mode, extra)
-	if err == nil {
-		a.record(reply)
-	} else if reply.reported() {
-		// A rejected reply was billed but never joined the working context.
-		a.usageMu.Lock()
-		a.account(reply)
-		a.usageMu.Unlock()
-	}
-
-	return reply, err
 }
 
 // LastInput is the most recent request, not the sum of all steps in a turn.
@@ -234,188 +222,3 @@ func (a *Agent) ContextSize() (int, bool) {
 }
 
 // Caller holds usageMu.
-func (a *Agent) account(reply completion) {
-	u := measure(reply, a.model.Prices)
-	a.observeCache(reply, &u)
-	a.lastRequest = u
-	a.usage.add(u)
-	a.session.LastTurn = a.usage
-	a.track(u, false)
-}
-
-func (a *Agent) record(reply completion) {
-	a.usageMu.Lock()
-	defer a.usageMu.Unlock()
-
-	a.account(reply)
-	a.session.Estimated = false
-	a.session.PromptTokens = reply.promptTokens
-
-	a.session.ContextTokens = reply.promptTokens + reply.completionTokens
-	if reply.promptTokens == 0 {
-		a.session.ContextTokens = a.projected + estimateTokens([]message{reply.message})
-	}
-
-	a.projected = 0
-}
-
-// Retain only digests of the previous wire prefix, never request bodies.
-type prefixState struct {
-	names                                    []string
-	model, tools, instructions, key, history [32]byte
-	size                                     int
-}
-
-func digest(v any) [32]byte { data, _ := json.Marshal(v); return sha256.Sum256(data) }
-
-type PrefixReport struct {
-	Known, First, Model, Tools, Instructions, Key, AppendOnly bool
-	Added, Removed                                            []string `json:",omitempty"`
-}
-
-// Only names of advertised functions enter diagnostics, not their schemas or arguments.
-func toolNames(defs any) []string {
-	items, _ := defs.([]any)
-
-	var names []string
-
-	for _, item := range items {
-		if _, ok := item.(json.RawMessage); ok {
-			names = append(names, "bash")
-			continue
-		}
-
-		fn, _ := item.(map[string]any)
-		if nested, ok := fn["function"].(map[string]any); ok {
-			fn = nested
-		}
-
-		if name, ok := fn["name"].(string); ok {
-			names = append(names, name)
-		}
-	}
-
-	return names
-}
-
-func trace(prev prefixState, body map[string]any, history []message) (prefixState, PrefixReport) {
-	field := "messages"
-	if body["input"] != nil {
-		field = "input"
-	}
-
-	data, err := json.Marshal(body[field])
-	if err != nil || len(data) < 2 {
-		return prev, PrefixReport{}
-	}
-
-	body[field] = json.RawMessage(data)
-	data = data[:len(data)-1]
-
-	var instructions []string
-
-	for _, m := range history {
-		if m.Role == "system" {
-			instructions = append(instructions, m.Content)
-		}
-	}
-
-	next := prefixState{model: digest([]any{body["model"], body["reasoning"], body["reasoning_effort"]}), tools: digest(body["tools"]), instructions: digest(instructions), key: digest(body["prompt_cache_key"]), history: sha256.Sum256(data), size: len(data)}
-
-	next.names = toolNames(body["tools"])
-
-	report := PrefixReport{
-		Known: true, First: prev.size == 0, Model: prev.model == next.model, Tools: prev.tools == next.tools,
-		Instructions: prev.instructions == next.instructions, Key: prev.key == next.key,
-		AppendOnly: len(data) >= prev.size && sha256.Sum256(data[:prev.size]) == prev.history,
-	}
-	if !report.First && !report.Tools {
-		for _, name := range next.names {
-			if !slices.Contains(prev.names, name) {
-				report.Added = append(report.Added, name)
-			}
-		}
-
-		for _, name := range prev.names {
-			if !slices.Contains(next.names, name) {
-				report.Removed = append(report.Removed, name)
-			}
-		}
-	}
-
-	return next, report
-}
-
-// ContextStats measures projected history, not tokenizer output. Image URLs
-// and encrypted reasoning are opaque; their byte sizes are not token costs.
-type ContextStats struct {
-	ArchivedTools, ArchivedImages, ArchivedReplies, Stale          int
-	Budget                                                         int
-	Paused                                                         bool
-	User, Assistant, Instructions, Tools, Calls, Reasoning, Images int
-	Prompts, Results, Attachments, Repeats, SavedBytes             int
-}
-
-// ContextStats is only requested by the idle UI. Never expose message text.
-func (a *Agent) ContextStats() ContextStats {
-	stats := ContextStats{Budget: int(a.contextPolicy.Budget), Paused: a.session.ContextPaused}
-
-	archived := make(map[int]bool)
-	for _, e := range a.session.Archived {
-		archived[e.Index] = true
-		switch m := a.session.Messages[e.Index]; m.Role {
-		case "assistant":
-			stats.ArchivedReplies++
-		case "user":
-			stats.ArchivedImages += len(m.Images)
-		case "tool":
-			stats.ArchivedTools++
-		}
-
-		if e.Stale {
-			stats.Stale++
-		}
-	}
-
-	for i, m := range a.context("") {
-		switch m.Role {
-		case "system":
-			stats.Instructions += len(m.Content)
-		case "user":
-			stats.Prompts++
-			stats.User += len(m.Content)
-
-			stats.Attachments += len(m.Images)
-			for _, url := range m.Images {
-				stats.Images += len(url)
-			}
-		case "tool":
-			stats.Results++
-
-			stats.Tools += len(m.Content)
-			if saved := len(a.session.Messages[i].Content) - len(m.Content); saved > 0 && !archived[i] {
-				stats.Repeats++
-				stats.SavedBytes += saved
-			}
-		case "assistant":
-			stats.Assistant += len(m.Content)
-			for _, call := range m.Calls {
-				stats.Calls += len(call.Function.Arguments)
-			}
-
-			if a.provider.Responses {
-				for _, raw := range m.Items {
-					if reasoningItem(raw) {
-						stats.Reasoning += len(raw)
-					}
-				}
-			}
-		}
-	}
-
-	for _, skill := range a.pendingSkills {
-		stats.Instructions += len(skill)
-	}
-
-	return stats
-}

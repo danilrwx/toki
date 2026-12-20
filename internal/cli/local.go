@@ -38,37 +38,6 @@ const (
 	sessionsHelp = "usage: tk sessions [--json] list | export ID | remove ID | prune [--older-than 720h] [--apply]"
 )
 
-// Inspection must not write a default config or contact any service.
-func (paths appPaths) inspect(config string) (configFile, error) {
-	cfg := configFile{path: config, paths: paths}
-
-	info, err := os.Stat(config)
-	if err != nil {
-		return cfg, err
-	}
-
-	if !info.Mode().IsRegular() {
-		return cfg, errors.New("configuration must be a regular file")
-	}
-
-	f, err := os.Open(config)
-	if err != nil {
-		return cfg, err
-	}
-	defer func() { _ = f.Close() }()
-
-	data, err := io.ReadAll(io.LimitReader(f, catalogLimit+1))
-	if err != nil {
-		return cfg, err
-	}
-
-	if len(data) > catalogLimit {
-		return cfg, errors.New("configuration exceeds 4 MiB")
-	}
-
-	return cfg.decode(config, data)
-}
-
 func (paths appPaths) configCommand(ctx context.Context, action, path string, in io.Reader, out, log io.Writer) error {
 	config := paths.configPath(path)
 

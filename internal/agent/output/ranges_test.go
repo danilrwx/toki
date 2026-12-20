@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package agent
+package output
 
 import (
 	"fmt"
@@ -46,14 +46,14 @@ func TestRanges(t *testing.T) {
 
 			text := tc.head + strings.Join(rows, tc.sep) + tc.tail
 
-			got := compact(tc.cmd, text)
+			got := Preview(tc.cmd, text)
 			for _, want := range []string{"1..6 inclusive", "8..38 inclusive", "40..55 inclusive", rows[6], rows[38]} {
 				if !strings.Contains(got, want) {
 					t.Fatalf("missing %q in %s", want, got)
 				}
 			}
 
-			if compact(tc.cmd+" # raw", text) != text {
+			if Preview(tc.cmd+" # raw", text) != text {
 				t.Fatal("raw changed")
 			}
 		})
@@ -67,7 +67,7 @@ func TestRangesBypass(t *testing.T) {
 	}
 
 	for _, s := range []string{b.String(), "[Repeat x]\n" + b.String(), "{bad json\n" + b.String()} {
-		if compact("kubectl get pods", s) != s {
+		if Preview("kubectl get pods", s) != s {
 			t.Fatal("changed unrecognized format")
 		}
 	}

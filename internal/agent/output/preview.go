@@ -12,13 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package agent
+// Package output shortens complete tool results without reading or writing files.
+package output
 
 import (
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -52,14 +54,15 @@ func foldRuns(text string) string {
 
 var (
 	color       = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	goEmpty     = regexp.MustCompile(`^\?[ \t]+\S+[ \t]+\[no test files\]$`)
 	goPass      = regexp.MustCompile(`^ok[ \t]+\S+[ \t]+(?:[0-9]+\.[0-9]+s|\(cached\))$`)
 	progress    = regexp.MustCompile(`^(Downloading|Building|Progress) (100|[0-9]{1,2})%$`)
 	testCommand = regexp.MustCompile(`^(go test|node --test|npm (?:run )?test)(?: [a-zA-Z0-9_./=+-]+)*$`)
 )
 
-// compact returns a preview or the original text if savings are small. Callers
+// Preview returns a preview or the original text if savings are small. Callers
 // must keep the original available and bypass errors and partial results.
-func compact(command, text string) string {
+func Preview(command, text string) string {
 	command = strings.TrimSpace(command)
 	if len(text) < 512 || strings.ContainsAny(text, "\x00\uFFFD") || !utf8.ValidString(text) || strings.HasSuffix(command, " # raw") {
 		return text
@@ -86,6 +89,9 @@ func compact(command, text string) string {
 		}
 	default:
 		s = foldRuns(foldProgress(s))
+		if strings.Contains(s, "Z INFO ") || strings.Contains(s, "Z DEBUG ") {
+			s = foldLogTimes(s)
+		}
 	}
 
 	if len(text)-len(s) < 192 {
@@ -127,10 +133,19 @@ func status(text string) string {
 
 func goTests(s string) string {
 	lines := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+	empty := 0
+
 	for _, line := range lines {
-		if !goPass.MatchString(line) {
+		switch {
+		case goEmpty.MatchString(line):
+			empty++
+		case !goPass.MatchString(line):
 			return s
 		}
+	}
+
+	if empty > 0 {
+		return fmt.Sprintf("[go test: %d packages passed, %d without test files]\n", len(lines)-empty, empty)
 	}
 
 	return fmt.Sprintf("[go test: %d packages passed]\n", len(lines))
@@ -180,4 +195,51 @@ func foldProgress(s string) string {
 	b.WriteString(s[end:])
 
 	return b.String()
+}
+
+// Keep both timestamps at the ends of each run. A clock reversal, a new
+// severity or even one changed byte of the message starts a new run.
+func foldLogTimes(text string) string {
+	var out strings.Builder
+
+	lines := strings.SplitAfter(text, "\n")
+
+	var (
+		previous time.Time
+		body     string
+	)
+
+	start := 0
+	flush := func(end int) {
+		if end-start >= 5 {
+			out.WriteString(lines[start])
+			fmt.Fprintf(&out, "[%d repeated log entries omitted; timestamps differ]\n", end-start-2)
+			out.WriteString(lines[end-1])
+		} else {
+			for _, line := range lines[start:end] {
+				out.WriteString(line)
+			}
+		}
+
+		start = end
+	}
+
+	for i, line := range lines {
+		stamp, msg, _ := strings.Cut(line, " ")
+
+		var at time.Time
+		if strings.HasSuffix(stamp, "Z") && (strings.HasPrefix(msg, "INFO ") || strings.HasPrefix(msg, "DEBUG ")) && strings.HasSuffix(line, "\n") {
+			at, _ = time.Parse(time.RFC3339Nano, stamp)
+		}
+
+		if previous.IsZero() || msg != body || !at.After(previous) {
+			flush(i)
+		}
+
+		previous, body = at, msg
+	}
+
+	flush(len(lines))
+
+	return out.String()
 }

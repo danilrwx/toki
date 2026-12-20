@@ -60,7 +60,7 @@ func TestRepeatPrefixAfterResume(t *testing.T) {
 	open := func(resume bool) *Agent {
 		t.Helper()
 
-		s, err := OpenSession(home, resume)
+		s, err := OpenSessionAt(home, ".", resume)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -83,7 +83,7 @@ func TestRepeatPrefixAfterResume(t *testing.T) {
 	c.ID, c.Type, c.Function.Name, c.Function.Arguments = "id", "function", "bash", `{"command":"cat file"}`
 	text := "exit 0\n" + strings.Repeat("x", 2048)
 	add := func() {
-		s.Messages = append(s.Messages, message{Role: "assistant", Calls: []call{c}}, message{Role: "tool", BashOK: true, Command: "cat file", CallID: c.ID, Content: text})
+		s.Messages = append(s.Messages, message{Role: "assistant", Calls: []call{c}}, message{Role: "tool", BashOK: true, Command: "cat file", CallID: c.ID, Content: text, OriginalBytes: new(len(text) + 200)})
 	}
 	add()
 
@@ -102,6 +102,11 @@ func TestRepeatPrefixAfterResume(t *testing.T) {
 
 	resumed := open(true)
 
+	stats := resumed.ContextStats()
+	if stats.MeasuredResults != 2 || stats.FilteredResults != 2 || stats.Repeats != 1 || stats.OriginalBytes != 2*(len(text)+200) || stats.ProjectedBytes != stats.Tools || stats.ProjectedBytes+stats.SavedBytes+400 != stats.OriginalBytes {
+		t.Fatal(stats)
+	}
+
 	after := resumed.context("")
 	if !strings.Contains(after[len(after)-2].Content, "identical") || resumed.session.Messages[len(after)-2].Content != text {
 		t.Fatal("lost result on resume")
@@ -116,7 +121,7 @@ func TestRepeatPrefixAfterResume(t *testing.T) {
 
 			return string(b)
 		}
-		if wire(first) != wire(after[:len(first)]) || wire(before) != wire(after) {
+		if strings.Contains(wire(after), "local_original_bytes") || wire(first) != wire(after[:len(first)]) || wire(before) != wire(after) {
 			t.Fatal("unstable prefix")
 		}
 	}

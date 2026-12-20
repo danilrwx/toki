@@ -89,3 +89,8 @@ func parseBash(arguments string) (string, error) {
 
 	return command, nil
 }
+
+func (a *Agent) SetServers(servers mcp.Servers) {
+	a.newTools = func() tools { return mcp.New(servers) }
+	a.remote = a.newTools()
+}

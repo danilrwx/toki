@@ -175,7 +175,7 @@ func TestSavedPrompts(t *testing.T) {
 	home := t.TempDir()
 	t.Chdir(home)
 
-	s, err := agent.OpenSession(home, false)
+	s, err := agent.OpenSessionAt(home, ".", false)
 	if err != nil {
 		t.Fatal(err)
 	}

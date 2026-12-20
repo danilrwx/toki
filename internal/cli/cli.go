@@ -19,7 +19,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
 	"io"
@@ -30,7 +29,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/term"
-	"go.yaml.in/yaml/v3"
 
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/mcp"
@@ -336,155 +334,6 @@ func manage(ctx context.Context, workspace skills.Workspace, args []string, out 
 	return err
 }
 
-//go:embed config.example.yaml
-var exampleConfig []byte
-
-func createConfig(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-
-	_, err = f.Write(exampleConfig)
-
-	return errors.Join(err, f.Close())
-}
-
-func (cfg configFile) configureAgent(a *agent.Agent) {
-	a.SetServers(cfg.servers)
-	a.SetBashEnv(cfg.Bash)
-	a.SetCachePolicy(cfg.Cache)
-	cfg.configureContext(a)
-}
-
-type configFile struct {
-	noColor bool
-	paths   appPaths
-	Context agent.ContextPolicy `yaml:"context"`
-	UI      struct {
-		Mouse               *bool `yaml:"mouse"`
-		ShowBash            bool  `yaml:"show_bash"`
-		Welcome             *bool `yaml:"welcome"`
-		SubscriptionRefresh *bool `yaml:"subscription_refresh"`
-	} `yaml:"ui"`
-	Update struct {
-		Automatic *bool `yaml:"automatic"`
-	} `yaml:"update"`
-	version   string
-	Cache     agent.CachePolicy `yaml:"cache"`
-	Bash      agent.BashEnv     `yaml:"bash"`
-	servers   mcp.Servers
-	Providers map[string]provider    `yaml:"providers"`
-	Aliases   map[string]string      `yaml:"aliases"`
-	Default   string                 `yaml:"default"`
-	Effort    map[string]string      `yaml:"effort"`
-	Models    map[string]agent.Model `yaml:"models"`
-	path      string
-}
-
-func readConfig(config string) (configFile, error) {
-	paths, err := localPaths()
-	if err != nil {
-		return configFile{}, err
-	}
-
-	return paths.readConfig(config)
-}
-
-func (paths appPaths) readConfig(config string) (configFile, error) {
-	cfg := configFile{path: config, paths: paths}
-
-	data, err := os.ReadFile(config)
-	if errors.Is(err, os.ErrNotExist) {
-		if err := createConfig(config); err != nil {
-			return cfg, err
-		}
-
-		return cfg, fmt.Errorf("created %s; check the endpoint, replace YOUR_MODEL_ID and set the API key environment variable before retrying", config)
-	}
-
-	if err != nil {
-		return cfg, err
-	}
-
-	return cfg.decode(config, data)
-}
-
-func (cfg configFile) decode(config string, data []byte) (configFile, error) {
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-
-	if err := dec.Decode(&cfg); err != nil {
-		return cfg, fmt.Errorf("%s: %w", config, err)
-	}
-
-	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return cfg, fmt.Errorf("%s: expected one YAML document", config)
-	}
-
-	if err := cfg.Context.Validate(); err != nil {
-		return cfg, fmt.Errorf("%s: %w", config, err)
-	}
-
-	if err := cfg.Cache.Validate(); err != nil {
-		return cfg, fmt.Errorf("%s: %w", config, err)
-	}
-
-	if err := cfg.Bash.Validate(); err != nil {
-		return cfg, fmt.Errorf("%s: %w", config, err)
-	}
-
-	if err := cfg.prepare(); err != nil {
-		return cfg, fmt.Errorf("%s: %w", config, err)
-	}
-
-	cfg.loadDefaultModel()
-
-	return cfg, nil
-}
-
-func (cfg configFile) selectModel(alias string) (agent.Model, string, error) {
-	if alias == "" {
-		alias = cfg.Default
-	}
-
-	model, ok := cfg.Models[alias]
-	if !ok && strings.Contains(alias, "/") {
-		var err error
-
-		model, err = cfg.resolve(alias)
-		if err != nil {
-			return agent.Model{}, "", err
-		}
-
-		cfg.Models[alias] = model
-	}
-
-	if model.ID == "YOUR_MODEL_ID" {
-		return agent.Model{}, "", fmt.Errorf("replace YOUR_MODEL_ID in %s before retrying", cfg.path)
-	}
-
-	if model.ID == "" {
-		return agent.Model{}, "", fmt.Errorf("unknown model: %q", alias)
-	}
-
-	model.Reasoning = cfg.modelEffort(alias, model)
-
-	return cfg.priceModel(model), alias, nil
-}
-
-func (cfg configFile) modelEffort(alias string, model agent.Model) string {
-	if effort, ok := cfg.Effort[alias]; ok {
-		return effort
-	}
-
-	return model.Reasoning
-}
-
 func printResume(w io.Writer, s *agent.Session, config string) {
 	if !s.Saved() {
 		return
@@ -512,51 +361,4 @@ func printResume(w io.Writer, s *agent.Session, config string) {
 	}
 
 	fmt.Fprintf(w, "Chat saved. To continue, run:\n%s\n", command)
-}
-
-func (cfg configFile) configureContext(a *agent.Agent) {
-	model := cfg.Models[a.Session().Alias]
-	policy := cfg.contextPolicy(model)
-	a.SetContextPolicy(policy)
-}
-
-func (cfg configFile) contextPolicy(model agent.Model) agent.ContextPolicy {
-	policy := cfg.Context
-
-	policy.Window = model.ContextWindow
-	if policy.Window == 0 {
-		policy.Window, _ = referenceWindow(model)
-	}
-
-	if p := referencePrices(model); p != nil && p.Long != nil {
-		policy.StandardLimit = p.Above
-		if !policy.AllowsExtended() && (policy.Window == 0 || policy.Window > p.Above) {
-			policy.Window = p.Above
-		}
-	}
-
-	return policy
-}
-
-func compactionLabel(event agent.Compaction) string {
-	if event.Before == event.After {
-		return "Reasoning archived · token savings unknown"
-	}
-
-	return fmt.Sprintf("Context compacted · ~%s → ~%s · %d items archived", tokenCount(event.Before), tokenCount(event.After), event.Items)
-}
-
-func (paths appPaths) configPath(config string) string {
-	root := paths.config
-	if config == "" {
-		config = filepath.Join(root, "config.yaml")
-		if _, err := os.Stat(config); errors.Is(err, os.ErrNotExist) {
-			legacy := filepath.Join(root, "config.json")
-			if _, err := os.Stat(legacy); err == nil {
-				config = legacy
-			}
-		}
-	}
-
-	return config
 }

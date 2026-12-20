@@ -64,12 +64,12 @@ func TestStandardLimitBlocksBeforeTransport(t *testing.T) {
 	a.SetContextPolicy(policy)
 
 	a.session.ContextTokens = 258400
-	if _, err := a.complete(t.Context(), a.context(""), withTools, nil); err != nil {
+	if _, err := a.complete(t.Context(), a.context(""), withTools, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 
 	for _, mode := range []requestMode{withTools, textOnly, cacheRefresh} {
-		if _, err := a.complete(t.Context(), a.context("more"), mode, nil); err == nil || !strings.Contains(err.Error(), "extended context disabled") {
+		if _, err := a.complete(t.Context(), a.context("more"), mode, nil, nil); err == nil || !strings.Contains(err.Error(), "extended context disabled") {
 			t.Fatal(mode, err)
 		}
 	}
@@ -81,7 +81,7 @@ func TestStandardLimitBlocksBeforeTransport(t *testing.T) {
 	policy.Extended = new(true)
 	a.SetContextPolicy(policy)
 
-	if _, err := a.complete(t.Context(), a.context("more"), withTools, nil); err != nil || count != 2 {
+	if _, err := a.complete(t.Context(), a.context("more"), withTools, nil, nil); err != nil || count != 2 {
 		t.Fatal(count, err)
 	}
 }

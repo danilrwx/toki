@@ -104,7 +104,7 @@ func TestResponses(t *testing.T) {
 	m := Model{ID: "test", URL: server.URL + "/responses", NoAuth: true, Responses: true, Provider: "openai-api"}
 
 	for _, resume := range []bool{false, true} {
-		s, err := OpenSession(home, resume)
+		s, err := OpenSessionAt(home, ".", resume)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,7 +133,7 @@ func TestResponses(t *testing.T) {
 	}
 
 	for _, raw := range []string{`data: {"type":"response.failed"}`, `data: {"type":"response.function_call_arguments.done"}`, `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"function_call"}]}}`} {
-		if _, err := new(Limits).parseResponses(strings.NewReader(raw), false); err == nil {
+		if _, err := new(Limits).streamResponses(strings.NewReader(raw), false, nil); err == nil {
 			t.Fatal("incomplete or unexpected call")
 		}
 	}
@@ -147,7 +147,7 @@ func TestResponseDiagnostics(t *testing.T) {
 		{`{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}`, "max_output_tokens"},
 		{`{"type":"error","code":"private-fixture"}`, "no recognized error code"},
 	} {
-		_, err := new(Limits).parseResponses(strings.NewReader("data: "+tc.wire), true)
+		_, err := new(Limits).streamResponses(strings.NewReader("data: "+tc.wire), true, nil)
 		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private-fixture") {
 			t.Fatal(err)
 		}

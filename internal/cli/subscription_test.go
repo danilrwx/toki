@@ -60,7 +60,7 @@ echo '{"id":2,"result":{"accountId":"private-fixture","rateLimitsByLimitId":{"co
 		t.Fatal("no check")
 	}
 
-	if duplicate := c.showStatus(); duplicate != nil {
+	if duplicate := c.openStatus(""); duplicate != nil {
 		t.Fatal("overlapping quota checks")
 	}
 
@@ -91,7 +91,7 @@ func TestCodexLegacyAndError(t *testing.T) {
 
 func TestUsageWithoutSubscription(t *testing.T) {
 	c := testChat(t)
-	if c.showStatus() != nil || c.checkingLimits != nil || len(c.thread) != 0 {
+	if c.openStatus("") != nil || c.checkingLimits != nil || len(c.thread) != 0 {
 		t.Fatal("unexpected external lookup")
 	}
 }
@@ -137,7 +137,7 @@ echo '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":8,"windowDuration
 	}
 
 	cmd = c.pollLimits(now.Add(5*time.Minute), 5*time.Minute)
-	if cmd == nil || c.showStatus() != nil {
+	if cmd == nil || c.openStatus("") != nil {
 		t.Fatal("missing refresh or duplicate /usage")
 	}
 
@@ -213,7 +213,7 @@ func TestStatusTabs(t *testing.T) {
 	c.setInput("/status")
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
 
-	for _, label := range []string{"Session", "Today", "7 days", "30 days", "All time", "Session"} {
+	for _, label := range []string{"Session", "Today", "7 days", "30 days", "All time", "Savings", "Session"} {
 		if !strings.Contains(ansi.Strip(c.View()), "[ "+label+" ]") {
 			t.Fatal(label, c.View())
 		}
@@ -269,10 +269,10 @@ func TestStatusKeepsFullModelIDs(t *testing.T) {
 func TestStatusTabsBackwards(t *testing.T) {
 	for _, pair := range [][2]tea.KeyType{{tea.KeyLeft, tea.KeyRight}, {tea.KeyShiftTab, tea.KeyTab}} {
 		c := testChat(t)
-		c.showStatus()
+		c.openStatus("")
 
 		initial := ansi.Strip(c.statsPanel.tabs(76))
-		for _, label := range []string{"All time", "30 days", "7 days", "Today", "Session"} {
+		for _, label := range []string{"Savings", "All time", "30 days", "7 days", "Today", "Session"} {
 			c.Update(tea.KeyMsg{Type: pair[0]})
 
 			tabs := ansi.Strip(c.statsPanel.tabs(76))
@@ -293,7 +293,7 @@ func TestStatusTabsBackwards(t *testing.T) {
 func TestStatusSharedFrameAndTokenUnits(t *testing.T) {
 	c := testChat(t)
 	c.agent.Session().Total = agent.Usage{Input: 18803170, Cached: 18411011, Output: 1430, Requests: 42, Complete: true, CacheKnown: true}
-	c.showStatus()
+	c.openStatus("")
 
 	for _, width := range []int{80, 132} {
 		c.Update(tea.WindowSizeMsg{Width: width, Height: 30})
@@ -323,7 +323,7 @@ func TestFullScreenStatusRestoresDraft(t *testing.T) {
 	c.setInput("my draft")
 	c.layout()
 	before := ansi.Strip(c.View())
-	c.showStatus()
+	c.openStatus("")
 
 	rows := strings.Split(ansi.Strip(c.View()), "\n")
 	if len(rows) != 38 || strings.Contains(c.View(), "my draft") || !strings.Contains(rows[37], "Esc back") || strings.Contains(c.View(), "recent reply") {
@@ -334,5 +334,38 @@ func TestFullScreenStatusRestoresDraft(t *testing.T) {
 
 	if ansi.Strip(c.View()) != before {
 		t.Fatal("status moved the transcript")
+	}
+}
+
+func TestStatusSavings(t *testing.T) {
+	c := testChat(t)
+	c.agent.Session().Total = agent.Usage{Input: 1000, Requests: 2, Cached: 750, CacheWrite: 50, Complete: true, CacheKnown: true}
+	c.setInput("/status savings")
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	p := c.statsPanel
+	if p == nil || p.savings == nil || p.loaded {
+		t.Fatal("expected local savings tab")
+	}
+
+	*p.savings = agent.ContextStats{MeasuredResults: 2, Results: 3, OriginalBytes: 4096, ProjectedBytes: 1024, FilteredResults: 1, Repeats: 1}
+	for _, width := range []int{32, 52, 70, 80, 120} {
+		screen := ansi.Strip(p.view(width, 28))
+		if lipgloss.Width(screen) > width || lipgloss.Height(screen) != 28 {
+			t.Fatal(screen)
+		}
+
+		for _, label := range []string{"Savings", "2 / 3", "4.0 KiB", "1.0 KiB", "75.0%", "Cache write", "200", "750"} {
+			if !strings.Contains(screen, label) {
+				t.Fatal(label, screen)
+			}
+		}
+	}
+
+	p.card.total.CacheKnown = false
+
+	*p.savings = agent.ContextStats{Results: 3}
+	if v := ansi.Strip(p.view(80, 28)); strings.Contains(v, "%") || !strings.Contains(v, "No original sizes recorded") {
+		t.Fatal(v)
 	}
 }

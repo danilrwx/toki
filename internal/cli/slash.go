@@ -1,0 +1,241 @@
+// Copyright 2026 Daniil Antoshin
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package cli
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func (c *chat) execute(text string) tea.Cmd {
+	if len(c.menu) > 0 {
+		text = c.menu[c.selected].value
+	}
+
+	command, arg, _ := strings.Cut(strings.TrimSpace(text), " ")
+	name := canonicalCommand(command)
+
+	if name == "/settings" {
+		return c.settings(arg)
+	}
+
+	if name == "/mcp" {
+		return c.mcpMenu(arg)
+	}
+
+	if name == "/login" || name == "/logout" {
+		return c.login(name, arg)
+	}
+
+	if name == "/queue" || name == "/steer" {
+		if c.cancel == nil {
+			c.setInput(arg)
+			c.add("Idle · Enter to send")
+		} else if name == "/steer" {
+			c.pushSteering(c.expand(arg))
+		} else {
+			c.enqueue(arg)
+		}
+
+		return nil
+	}
+
+	if name == "/search" {
+		query := c.expand(arg)
+		c.restoreDraft()
+		c.stashDraft()
+		c.picker = "search"
+		c.setInput(query)
+
+		return nil
+	}
+
+	if name == "/btw" || name == "/rename" {
+		if strings.TrimSpace(arg) == "" {
+			c.setInput(name + " ")
+			return nil
+		}
+
+		value := strings.TrimSpace(c.expand(arg))
+		c.restoreDraft()
+
+		if name == "/btw" {
+			return c.askAside(value)
+		}
+
+		if err := c.agent.Session().Rename(value); err != nil {
+			c.add("! " + err.Error())
+		} else {
+			c.sessions = nil
+			c.add("Session · " + c.agent.Session().Title)
+		}
+
+		return nil
+	}
+
+	if name == "/handoff" {
+		if strings.TrimSpace(arg) == "" {
+			c.setInput("/handoff ")
+			return nil
+		}
+
+		return c.startHandoff(c.expand(arg))
+	}
+
+	if name == "/fork" && arg != "" {
+		c.add("Use /handoff <goal> for a focused draft · 1 model request")
+		c.setInput("/handoff " + arg)
+
+		return nil
+	}
+
+	if name == "/resume" {
+		if arg == "" {
+			c.setInput("/resume ")
+
+			if len(c.menu) == 0 {
+				c.restoreDraft()
+				c.add("No saved sessions here")
+			}
+
+			return nil
+		}
+
+		if len(c.menu) == 0 {
+			return nil
+		}
+
+		c.restoreDraft()
+
+		if err := c.resume(arg); err != nil {
+			c.add("! " + err.Error())
+		}
+
+		return nil
+	}
+
+	if arg == "" && name == "/effort" {
+		return c.executePicker(command)
+	}
+
+	if arg == "" && (name == "/model" || name == "/skills") {
+		return c.executePicker(name)
+	}
+
+	c.restoreDraft()
+
+	if name == "/status" || name == "/usage" {
+		return c.openStatus(arg)
+	}
+
+	if name == "/context" {
+		c.contextCommand(arg)
+		return nil
+	}
+
+	if arg != "" && name != "/model" && name != "/skills" && name != "/effort" {
+		c.add("Unexpected argument for " + name)
+		return nil
+	}
+
+	switch name {
+	case "/retry":
+		if !c.agent.CanRetry() {
+			c.add("No failed model request to retry")
+			return nil
+		}
+
+		c.add("Retrying failed request")
+		c.view.GotoBottom()
+
+		return tea.Batch(pulse(), c.startAnswer(c.agent.Retry))
+	case "/reload":
+		return c.reload()
+	case "/compact":
+		c.contextCommand("compact")
+	case "/copy", "/clip":
+		return c.copyLastAnswer()
+	case "/paste":
+		return c.pasteClipboard()
+	case "/mouse":
+		return c.toggleMouse()
+	case "/effort":
+		if !slices.Contains(c.efforts(), arg) {
+			c.add("! Unknown effort")
+			return nil
+		}
+
+		label := arg
+
+		if arg == "default" {
+			arg = ""
+		}
+
+		if err := c.agent.SetEffort(arg); err != nil {
+			c.add("! " + err.Error())
+			return nil
+		}
+
+		c.add("Reasoning · " + label)
+	case "/cache":
+		c.add(c.cacheReport())
+	case "/new", "/fork":
+		if err := c.branch(name == "/fork"); err != nil {
+			c.add("! " + err.Error())
+		} else if name == "/new" {
+			return c.welcome()
+		}
+	case "/exit":
+		return tea.Quit
+	case "/bash":
+		c.toggleBash()
+	case "/clear":
+		return c.clearScreen()
+	case "/help":
+		var lines []string
+		for _, item := range commands {
+			lines = append(lines, item.value+"  "+item.detail)
+		}
+
+		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\nCtrl+Q queue · Alt+↑ manage queue · Ctrl+End latest · Shift+drag select\nEnter while working: steer · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Ctrl+J newline · Esc cancel · Ctrl+D quit · Ctrl+Z suspend\nBash and MCP run without confirmation.")
+	case "/session":
+		c.add(fmt.Sprintf("%s · %s · %s · %d saved messages", c.agent.Session().ID(), c.agent.Session().Alias, c.cfg.Models[c.agent.Session().Alias].ID, c.agent.Session().MessageCount()))
+	case "/model", "/skills":
+		if name == "/model" {
+			model, alias, err := c.cfg.selectModel(arg)
+			if err != nil {
+				c.add("! " + err.Error())
+				return nil
+			}
+
+			return c.chooseModel(modelChoice{alias: alias, model: model})
+		} else {
+			skill, err := c.workspace.Instructions([]string{arg})
+			if err != nil {
+				c.add("! " + err.Error())
+			} else {
+				c.agent.AddSkill(skill)
+				c.add("Skill · " + arg)
+			}
+		}
+	default:
+		c.add("Unknown command. Type / for commands.")
+	}
+
+	return nil
+}

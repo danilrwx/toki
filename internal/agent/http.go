@@ -28,99 +28,13 @@ import (
 	"time"
 
 	"github.com/danilrwx/toki/internal/auth"
-	"github.com/danilrwx/toki/internal/mcp"
 )
-
-// Model is the flat YAML configuration. The runtime keeps endpoint and
-// generation settings separate from the session and tool connections.
-type Model struct {
-	Anthropic       bool           `yaml:"-"`
-	AnthropicBearer bool           `yaml:"-"`
-	MaxOutputTokens int            `yaml:"max_output_tokens"`
-	Responses       bool           `yaml:"-"`
-	ChatGPT         bool           `yaml:"-"`
-	Provider        string         `yaml:"-"`
-	NoAuth          bool           `yaml:"-"`
-	CacheWarnAfter  *time.Duration `yaml:"cache_warn_after"`
-	Efforts         []string       `yaml:"efforts"`
-	Prices          *Prices        `yaml:"prices"`
-	ContextWindow   int            `yaml:"context_window"`
-	Reasoning       string         `yaml:"reasoning_effort"`
-	ID              string         `yaml:"id"`
-	URL             string         `yaml:"url"`
-	KeyEnv          string         `yaml:"key_env"`
-}
-
-// Prices are optional USD per million tokens, including the cached input rate.
-type Prices struct {
-	Reference  bool     `yaml:"-" json:"-"`
-	Above      int      `yaml:"-" json:"-"`
-	Long       *Prices  `yaml:"-" json:"-"`
-	Input      float64  `yaml:"input"`
-	Output     float64  `yaml:"output"`
-	Cached     *float64 `yaml:"cached"`
-	CacheWrite *float64 `yaml:"cache_write,omitempty"`
-}
-
-type message struct {
-	ReplayOrigin string            `json:"replay_origin,omitempty"`
-	Reply        *ReplyStats       `json:"local_reply_stats,omitempty"`
-	MCPOK        bool              `json:"mcp_ok,omitempty"`
-	BashOK       bool              `json:"bash_ok,omitempty"`
-	Images       []string          `json:"images,omitempty"`
-	Items        []json.RawMessage `json:"response_items,omitempty"`
-	Command      string            `json:"-"`
-	Role         string            `json:"role"`
-	Content      string            `json:"content"`
-	Calls        []call            `json:"tool_calls,omitempty"`
-	CallID       string            `json:"tool_call_id,omitempty"`
-}
-
-type call struct {
-	ID       string `json:"id"`
-	Type     string `json:"type"`
-	Function struct {
-		Name      string `json:"name"`
-		Arguments string `json:"arguments"`
-	} `json:"function"`
-}
 
 const (
 	bashFunction = `{"name":"bash","description":"Run Bash in the project. Batch related checks; filter large output.","parameters":{"type":"object","required":["command"],"properties":{"command":{"type":"string"}},"additionalProperties":false}}`
 	bashTool     = `{"type":"function","function":` + bashFunction + `}`
 )
 
-// A rejected completion may still carry billable counters, never executable calls.
-type completion struct {
-	cacheWrite int
-	refresh    bool
-	message
-	cached           *int
-	promptTokens     int // Local usage metadata, never sent back to the provider.
-	completionTokens int
-	measured         bool
-
-	limits Limits
-	prefix prefixState
-	report PrefixReport
-}
-
-func (r completion) reported() bool {
-	return r.measured || r.promptTokens > 0 || r.completionTokens > 0 || r.cached != nil
-}
-
-type modelRequest struct {
-	model               generation
-	history             []message
-	mode                requestMode
-	tools               []mcp.Definition
-	retention, cacheKey string
-	prefix              prefixState
-}
-
-type completer interface {
-	Complete(context.Context, modelRequest) (completion, error)
-}
 type tokenSource interface {
 	Token(context.Context) (string, error)
 }
@@ -149,64 +63,6 @@ func newHTTPModel(m provider, home string) *httpModel {
 		client:   &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		auth:     auth.Profile{Dir: authDir, Name: m.Provider, Base: base, Env: m.KeyEnv, ChatGPT: m.ChatGPT},
 	}
-}
-
-type provider struct {
-	URL, Provider, KeyEnv                                  string
-	Responses, ChatGPT, NoAuth, Anthropic, AnthropicBearer bool
-}
-
-func (m Model) provider() provider {
-	return provider{m.URL, m.Provider, m.KeyEnv, m.Responses, m.ChatGPT, m.NoAuth, m.Anthropic, m.AnthropicBearer}
-}
-
-type generation struct {
-	ID, Reasoning   string
-	Prices          *Prices
-	MaxOutputTokens int
-}
-
-func (m Model) generation() generation {
-	return generation{m.ID, m.Reasoning, m.Prices, m.MaxOutputTokens}
-}
-
-type requestMode uint8
-
-const (
-	textOnly requestMode = iota
-	withTools
-	cacheRefresh
-)
-
-func (a *Agent) complete(ctx context.Context, history []message, mode requestMode, defs []mcp.Definition) (completion, error) {
-	if a.contextPolicy.StandardLimit > 0 && !a.contextPolicy.AllowsExtended() {
-		used, _ := a.ContextSize()
-		if len(history) > len(a.session.Messages) {
-			used += estimateTokens(history[len(a.session.Messages):])
-		}
-
-		if a.contextPolicy.exceedsStandard(max(used, estimateTokens(history))) {
-			return completion{}, diagnosticError{fmt.Errorf("extended context disabled · near %d input tokens · try /compact or /new", a.contextPolicy.StandardLimit)}
-		}
-	}
-
-	req := modelRequest{model: a.model, history: a.portableHistory(history), mode: mode, tools: defs, retention: a.Retention(), cacheKey: a.session.cacheKey, prefix: a.prefix}
-
-	reply, err := a.backend.Complete(ctx, req)
-
-	reply.refresh = mode == cacheRefresh
-	if reply.report.Known && (reply.reported() || err == nil) {
-		a.usageMu.Lock()
-		a.prefix = reply.prefix
-		a.report = reply.report
-		a.usageMu.Unlock()
-	}
-
-	if a.provider.ChatGPT {
-		a.mergeLimits(reply.limits)
-	}
-
-	return reply, err
 }
 
 func (h *httpModel) token(ctx context.Context) (string, error) {
@@ -314,6 +170,12 @@ func (h *httpModel) Complete(ctx context.Context, input modelRequest) (out compl
 	}
 
 	body := input.body(m)
+	if input.preview != nil && !m.Responses {
+		body["stream"] = true
+		if !m.Anthropic {
+			body["stream_options"] = map[string]bool{"include_usage": true}
+		}
+	}
 
 	prefix, report := trace(input.prefix, body, history)
 	defer func() { out.prefix = prefix; out.report = report }()
@@ -363,7 +225,9 @@ func (h *httpModel) Complete(ctx context.Context, input modelRequest) (out compl
 		return rejectedHTTP(res, body, m.Anthropic)
 	}
 
-	return decodeHTTP(res.Body, m, mode == withTools, &limits)
+	sse := strings.HasPrefix(strings.ToLower(res.Header.Get("Content-Type")), "text/event-stream")
+
+	return decodeHTTP(res.Body, m, mode == withTools, &limits, input.preview, sse)
 }
 
 func rejectedHTTP(res *http.Response, body map[string]any, anthropic bool) (completion, error) {
@@ -430,14 +294,25 @@ func httpFailure(res *http.Response, body map[string]any, anthropic bool) (compl
 	return result, fmt.Errorf("provider HTTP %d", res.StatusCode)
 }
 
-func decodeHTTP(body io.Reader, p provider, allowTools bool, limits *Limits) (completion, error) {
+func decodeHTTP(body io.Reader, p provider, allowTools bool, limits *Limits, preview func(string), sse bool) (completion, error) {
 	const limit = 8 << 20
 
 	bodyReader := &io.LimitedReader{R: body, N: limit + 1}
-	if p.Responses {
-		msg, err := limits.parseResponses(bodyReader, allowTools)
+
+	if p.Responses || sse {
+		var (
+			msg completion
+			err error
+		)
+		if p.Responses {
+			msg, err = limits.streamResponses(bodyReader, allowTools, preview)
+		} else {
+			msg, err = streamMessages(bodyReader, p.Anthropic, allowTools, preview)
+		}
+
 		if bodyReader.N == 0 {
-			return completion{}, errors.New("provider response exceeds 8 MiB")
+			msg.message = message{}
+			return msg, errors.New("provider response exceeds 8 MiB")
 		}
 
 		return msg, err

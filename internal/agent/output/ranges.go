@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package agent
+package output
 
 import (
 	"encoding/json"
@@ -73,6 +73,12 @@ func ranges(command, text string) string {
 			rows = strings.SplitAfter(text, "\n")
 		}
 	case command == "docker ps" || strings.HasPrefix(command, "docker ps "):
+		rows = strings.SplitAfter(text, "\n")
+	case strings.HasPrefix(command, "rg "), strings.HasPrefix(command, "grep "):
+		if strings.ContainsAny(command, "|;&\n") {
+			return text
+		}
+
 		rows = strings.SplitAfter(text, "\n")
 	default:
 		return text

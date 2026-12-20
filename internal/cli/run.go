@@ -16,6 +16,7 @@ package cli
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,10 +31,36 @@ const (
 	idle operation = iota
 	answering
 	generatingBrief
+	askingAside
 	refreshingCache
 )
 
+// The worker never waits for the UI. Sample its text at the UI tick rate.
+type replyPreview struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (p *replyPreview) append(delta string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if delta == "" {
+		p.text.Reset()
+	} else {
+		p.text.WriteString(delta)
+	}
+}
+
+func (p *replyPreview) snapshot() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return p.text.String()
+}
+
 type runState struct {
+	stream            *replyPreview
 	operation         operation
 	cancel            context.CancelFunc
 	join              func()
@@ -72,6 +99,7 @@ func (r *runState) finish() {
 	r.cancel = nil
 	r.join = nil
 	r.operation = idle
+	r.stream = nil
 }
 
 func pulse() tea.Cmd {
@@ -81,14 +109,24 @@ func pulse() tea.Cmd {
 func (c *chat) runTurn(input agent.Input) tea.Cmd {
 	a := c.agent
 
-	return c.begin(answering, func(ctx context.Context) tea.Msg {
+	return c.startAnswer(func(ctx context.Context, steer func() []agent.Input, preview func(string)) (string, error) {
+		return a.StreamTurn(ctx, input, steer, preview)
+	})
+}
+
+func (c *chat) startAnswer(work func(context.Context, func() []agent.Input, func(string)) (string, error)) tea.Cmd {
+	stream := new(replyPreview)
+	cmd := c.begin(answering, func(ctx context.Context) tea.Msg {
 		start := time.Now()
 
-		answer, err := a.TurnWithSteering(ctx, input, c.steer.Take)
+		answer, err := work(ctx, c.steer.Take, stream.append)
 		if err == nil {
 			err = ctx.Err()
 		}
 
 		return result{answer: answer, err: err, elapsed: time.Since(start)}
 	})
+	c.stream = stream
+
+	return cmd
 }

@@ -36,6 +36,7 @@ var periods = []struct {
 
 type statsPanel struct {
 	card            *statusCard
+	savings         *agent.ContextStats
 	loadErr, loaded bool
 	log             agent.ActivityLog
 	now             time.Time
@@ -56,19 +57,34 @@ func periodIndex(name string) int {
 
 func (c *chat) openStatus(arg string) tea.Cmd {
 	i := periodIndex(arg)
-	if i < 0 && arg != "" {
-		c.add("Usage: /status [today|week|month|all]")
+	if arg == "savings" {
+		i = len(periods)
+	} else if i < 0 && arg != "" {
+		c.add("Usage: /status [today|week|month|all|savings]")
 		return nil
 	}
 
 	card := c.statusSnapshot()
 
 	c.statsPanel = &statsPanel{card: card, now: card.at, period: i, all: true}
-	if i >= 0 {
-		c.loadActivity()
-	}
+	c.loadStatusTab()
 
 	return c.statusLimits()
+}
+
+// Session precedes the activity periods; Savings follows them.
+func (p statsPanel) activityTab() bool { return p.period >= 0 && p.period < len(periods) }
+
+func (c *chat) loadStatusTab() {
+	p := c.statsPanel
+	if p.period == len(periods) && p.savings == nil {
+		stats := c.agent.ContextStats()
+		p.savings = &stats
+	}
+
+	if p.activityTab() && !p.loaded {
+		c.loadActivity()
+	}
 }
 
 func (c *chat) loadActivity() {
@@ -105,11 +121,11 @@ func (c *chat) statsKey(key tea.KeyMsg) tea.Cmd {
 	case "left", "shift+tab":
 		p.period--
 		if p.period < -1 {
-			p.period = len(periods) - 1
+			p.period = len(periods)
 		}
 	case "right", "tab":
 		p.period++
-		if p.period == len(periods) {
+		if p.period > len(periods) {
 			p.period = -1
 		}
 	case "s":
@@ -123,7 +139,7 @@ func (c *chat) statsKey(key tea.KeyMsg) tea.Cmd {
 	case "a":
 		p.period = 3
 	case "p":
-		if p.period < 0 {
+		if !p.activityTab() {
 			return nil
 		}
 
@@ -139,9 +155,8 @@ func (c *chat) statsKey(key tea.KeyMsg) tea.Cmd {
 	}
 
 	p.offset = 0
-	if p.period >= 0 && !p.loaded {
-		c.loadActivity()
-	}
+
+	c.loadStatusTab()
 
 	return nil
 }
@@ -283,12 +298,12 @@ func modelTable(a agent.Activity, width int) []string {
 }
 
 func (p statsPanel) tabs(width int) string {
-	tabs := []string{"Session", "Today", "7 days", "30 days", "All time"}
-	if width < 57 {
-		tabs = []string{"Chat", "1d", "7d", "30d", "All"}
+	tabs := []string{"Session", "Today", "7 days", "30 days", "All time", "Savings"}
+	if width < 69 {
+		tabs = []string{"Chat", "1d", "7d", "30d", "All", "Savings"}
 	}
 
-	if width < 38 {
+	if width < 51 {
 		return accent.Render("‹ " + tabs[p.period+1] + " ›")
 	}
 
@@ -311,7 +326,7 @@ func (p statsPanel) view(width, height int) string {
 
 	var activity agent.Activity
 
-	if p.period >= 0 {
+	if p.activityTab() {
 		hint = "← → tabs · P project · ↑↓ scroll · Esc back"
 		activity = p.log.Summary(p.now, periods[p.period].days, p.all)
 
@@ -329,7 +344,12 @@ func (p statsPanel) view(width, height int) string {
 		comparison = activity.Total
 	}
 
-	rows := strings.Split(p.card.render(w, column, comparison), "\n")
+	var savings *agent.ContextStats
+	if p.period == len(periods) {
+		savings = p.savings
+	}
+
+	rows := strings.Split(p.card.renderPanel(w, column, comparison, savings), "\n")
 	framed := w >= 48 && height >= 7
 	available := height - 2
 
@@ -339,7 +359,7 @@ func (p statsPanel) view(width, height int) string {
 		available -= 2
 	}
 
-	if p.period >= 0 {
+	if p.activityTab() {
 		inner := w
 		if framed {
 			inner -= 4

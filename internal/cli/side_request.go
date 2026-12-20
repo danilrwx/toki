@@ -79,3 +79,20 @@ func (c *chat) finishHandoff(m handoffResult) {
 	c.add("Handoff · review and edit before sending" + tokenStats(m.usage))
 	c.setInput(draft)
 }
+
+type asideResult struct {
+	answer string
+	usage  agent.Usage
+	err    error
+}
+
+func (c *chat) askAside(question string) tea.Cmd {
+	a := c.agent
+	c.message("·", "Side question · "+question)
+	c.view.GotoBottom()
+
+	return c.begin(askingAside, func(ctx context.Context) tea.Msg {
+		answer, usage, err := a.SideQuestion(ctx, question)
+		return asideResult{answer, usage, err}
+	})
+}

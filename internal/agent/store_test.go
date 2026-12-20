@@ -159,3 +159,27 @@ func TestSessionLockContention(t *testing.T) {
 		t.Fatal("concurrent writers", locks)
 	}
 }
+
+func TestReopenClosedSessionRequiresLock(t *testing.T) {
+	s := persistedAgent(t, t.TempDir()).Session()
+	id := s.ID()
+	s.Close()
+
+	next, err := s.OpenSaved(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+
+	if next == s || next.lock == nil {
+		t.Fatal("returned closed session")
+	}
+
+	if _, err := s.OpenSaved(id); err == nil {
+		t.Fatal("opened a locked session")
+	}
+
+	if err := next.Rename("Reopened"); err != nil {
+		t.Fatal(err)
+	}
+}

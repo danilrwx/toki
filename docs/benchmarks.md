@@ -17,12 +17,16 @@ go test ./internal/agent -run '^$' -bench '^BenchmarkToolPayload$' -benchtime=1x
 
 | Synthetic fixture | Raw bytes | Bytes in context | Reduction |
 |---|---:|---:|---:|
+| 250 passing Go packages and 250 without test files | 21,007 | 105 | 99.5% |
+| 500 search matches in sequentially numbered services | 21,397 | 140 | 99.3% |
+| 500 timestamped INFO messages and a final error | 24,521 | 216 | 99.1% |
 | 500 passing Go packages | 18,507 | 81 | 99.6% |
 | 500 identical log lines and a final status | 9,520 | 131 | 98.6% |
 | 500 distinct rows, read once | 7,007 | 7,007 | 0% |
+| Same rows, one changed line on the second read | 14,022 | 7,227 | 48.5% |
 | Same distinct rows, read twice | 14,014 | 7,096 | 49.4% |
 
-Compare `raw-B` with `sent-B`, not `ns/op`. These are bytes of tool content, including the exit status, not tokens or the size of the full HTTP request. The benchmark checks that shortened previews point to a byte-identical local copy. It normalizes the random filename to ten digits plus `.log` for stable counts. In the last row the first read stays intact and only the second is abbreviated. These synthetic inputs illustrate the mechanisms, not an expected average across projects.
+Compare `raw-B` with `sent-B`, not `ns/op`. These are bytes of tool content, including the exit status, not tokens or the size of the full HTTP request. The benchmark checks that shortened previews point to a byte-identical local copy. It normalizes the random filename to ten digits plus `.log` for stable counts. In the last two rows the first read stays intact. The second read contributes 220 bytes for a one-line edit or 89 bytes for an exact repeat. These synthetic inputs illustrate the mechanisms, not an expected average across projects.
 
 ## Agent comparison
 
@@ -105,6 +109,10 @@ The runner creates a new local server for each session, configures the client to
 | After the cleanup | 696,506 | 106,298 |
 
 The nested-instructions reminder is now part of the small system prompt rather than a second unconditional addition at workspace discovery. The spread between the first and last runs is small enough to be noise. The 16 single-turn replays do not measure checkpoint savings. Multi-turn compaction is tested separately with synthetic journals and a fake model in [checkpoint tests](../internal/agent/checkpoint_test.go).
+
+### Filter regression check
+
+[Before and after the mixed Go, search and timestamp filters](../benchmarks/filters.csv), the offline runner completed all 16 tasks (147 requests per build) with no missing markers. Estimated total tokens went from 693,723 to 693,740; excluding simulated cache reads, from 103,899 to 103,916. Neither run shows a meaningful advantage. The original task suite does not exercise the three new patterns in the synthetic table above. Unlike the byte benchmark, the runner does not normalize temporary paths.
 
 ## Provider-reported usage
 

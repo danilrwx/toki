@@ -18,11 +18,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/danilrwx/toki/internal/agent/output"
 )
 
 // Only shorten output when a later Bash call can still read the original.
 func (a *Agent) preview(command, text string) string {
-	folded := compact(command, text)
+	folded := output.Preview(command, text)
 	if folded == text {
 		return text
 	}
