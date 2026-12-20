@@ -17,6 +17,7 @@ package cli
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,7 +28,7 @@ const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
 	"model": "Model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
-	"welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh",
+	"welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget",
 }
 
 func settingDuration(d time.Duration) string {
@@ -78,8 +79,13 @@ func (c *chat) settingsMenu(query string) {
 		delayLabel += " · inactive"
 	}
 
+	budget := "off"
+	if c.cfg.Context.Budget > 0 {
+		budget = strconv.Itoa(c.cfg.Context.Budget)
+	}
+
 	items := []choice{
-		{"model", c.session.Alias},
+		{"model", c.agent.Session().Alias},
 		{"effort", c.currentEffort()},
 		{"mouse", onOff(c.view.MouseWheelEnabled)},
 		{"bash", onOff(c.expanded)},
@@ -90,6 +96,7 @@ func (c *chat) settingsMenu(query string) {
 		{"welcome", onOff(c.cfg.welcomeEnabled())},
 		{"updates", onOff(c.cfg.updatesEnabled())},
 		{"quota", onOff(c.cfg.refreshLimits())},
+		{"budget", budget},
 	}
 	name, q, sub := strings.Cut(query, " ")
 	current := ""
@@ -100,6 +107,13 @@ func (c *chat) settingsMenu(query string) {
 		query = q
 
 		switch name {
+		case "budget":
+			current = budget
+
+			items = []choice{{"off", "Manual /context compact only"}}
+			for _, n := range []int{32000, 64000, 128000, 256000, 512000} {
+				items = append(items, choice{strconv.Itoa(n), "tokens · may invalidate cached input"})
+			}
 		case "retention":
 			current = retention
 			items = []choice{{"auto", "Provider default"}, {"in-memory", "Request in-memory caching"}, {"24h", "Request extended retention"}}
@@ -190,6 +204,18 @@ func (c *chat) settings(arg string) tea.Cmd {
 		}
 	} else {
 		switch name {
+		case "budget":
+			n := 0
+			if value != "off" {
+				n, _ = strconv.Atoi(value)
+			}
+
+			c.cfg.Context.Budget = n
+			c.agent.SetContextPolicy(c.cfg.Context)
+
+			if n > 0 && c.agent.Session().ContextPaused {
+				c.add("Paused in this chat · /context auto to resume")
+			}
 		case "environment":
 			c.cfg.Bash.Inherit = value
 			c.agent.SetBashEnv(c.cfg.Bash)

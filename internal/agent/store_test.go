@@ -71,3 +71,91 @@ func TestSessionIndex(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestResumeRecoversSelection(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	first := persistedAgent(t, home)
+	second := persistedAgent(t, home)
+
+	pointer := filepath.Join(first.session.root, "latest")
+	if err := os.Remove(pointer); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Mkdir(pointer, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	latest := persistedAgent(t, home)
+	if err := first.session.save(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := second.session.save(); err != nil {
+		t.Fatal(err)
+	}
+	// The selected chat is still locked. Never fall back to another one.
+	if s, err := OpenSessionAt(home, home, true); err == nil {
+		s.Close()
+		t.Fatal("wrong fallback")
+	}
+
+	latest.session.Close()
+
+	resumed, err := OpenSessionAt(home, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resumed.Close()
+
+	if resumed.ID() != latest.session.ID() {
+		t.Fatal("background writes stole selection")
+	}
+
+	if err := os.Remove(pointer); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := resumed.Start(latest.config(), "test", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if id, err := os.ReadFile(pointer); err != nil || string(id) != resumed.ID() {
+		t.Fatal("latest not repaired", err)
+	}
+}
+
+func TestSessionLockContention(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	a := persistedAgent(t, home)
+	a.session.Close()
+
+	type opened struct {
+		s   *Session
+		err error
+	}
+
+	results := make(chan opened, 8)
+	for range cap(results) {
+		go func() { s, err := OpenSessionAt(home, home, true); results <- opened{s, err} }()
+	}
+
+	locks := 0
+
+	for range cap(results) {
+		r := <-results
+		if r.err == nil {
+			locks++
+
+			t.Cleanup(r.s.Close)
+		} else if !strings.Contains(r.err.Error(), "already open") {
+			t.Error(r.err)
+		}
+	}
+
+	if locks != 1 {
+		t.Fatal("concurrent writers", locks)
+	}
+}

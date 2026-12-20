@@ -64,13 +64,14 @@ type inputState struct {
 	pasteID       int
 	historyLoaded bool
 	editor        textarea.Model
-	history       []string
+	history       []agent.Input
 	pos, selected int
-	draft         string
+	draft         *agent.Input
+	historyDraft  agent.Input
 	menu          []choice
 }
 type chat struct {
-	readLimits func(context.Context) (agent.Limits, error)
+	terminalActions
 	runState
 	lastLimits     time.Time
 	checkingLimits *subscriptionResult
@@ -88,47 +89,12 @@ type chat struct {
 	emit          func(agent.ToolEvent)
 	ctx           context.Context
 	cfg           configFile
-	session       *agent.Session
 	agent         *agent.Agent
 	terminal      io.Writer
 	width, height int
 	initial       string
 	workspace     skills.Workspace
 	steer         agent.Steering
-}
-
-func tokenCount(n int) string {
-	if n < 1000 {
-		return fmt.Sprint(n)
-	}
-
-	value := float64(n) / 1000
-	for _, unit := range []string{"K", "M", "B", "T", "P", "E"} {
-		if value < 999.95 {
-			return strings.TrimSuffix(fmt.Sprintf("%.1f", value), ".0") + unit
-		}
-
-		value /= 1000
-	}
-
-	return fmt.Sprint(n)
-}
-
-func turnStats(elapsed time.Duration, u agent.Usage) string {
-	return max(time.Second, elapsed.Round(time.Second)).String() + tokenStats(u)
-}
-
-func tokenStats(u agent.Usage) string {
-	if !u.Complete {
-		return ""
-	}
-
-	fresh := "—"
-	if u.CacheKnown {
-		fresh = tokenCount(u.Input - u.Cached)
-	}
-
-	return fmt.Sprintf(" (↑%s/%s ↓%s)", fresh, tokenCount(u.Input), tokenCount(u.Output))
 }
 
 type result struct {
@@ -140,7 +106,7 @@ type tick struct{}
 
 func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg configFile, alias, input string, workspace skills.Workspace, names []string, onExit func(*agent.Session)) error {
 	c := &chat{
-		terminal: out, ctx: ctx, cfg: cfg, session: s, initial: input, workspace: workspace,
+		terminal: out, ctx: ctx, cfg: cfg, initial: input, workspace: workspace,
 		inputState: inputState{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, width: 80, height: 24,
 	}
 	c.editor.ShowLineNumbers = false
@@ -166,7 +132,7 @@ func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg config
 	c.agent = a
 	cfg.configureAgent(a)
 
-	defer func() { c.session.Close() }()
+	defer func() { c.agent.Session().Close() }()
 
 	c.showHistory()
 
@@ -180,22 +146,22 @@ func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg config
 		c.stopUpdate()
 	}
 
-	onExit(c.session)
+	onExit(c.agent.Session())
 
 	return err
 }
 
 func (c *chat) showHistory() {
-	if !c.session.HasTurns() {
+	if !c.agent.Session().HasTurns() {
 		return
 	}
 
 	c.thread = append(c.thread, entry{prefix: "·", text: "Resumed"})
-	for item := range c.session.Transcript {
+	for item := range c.agent.Session().Transcript {
 		switch item.Kind {
 		case agent.UserEntry:
-			c.history = append(c.history, item.Text)
-			c.thread = append(c.thread, entry{prefix: inputPrompt, text: strings.Map(clean, imageLabel(item.Images)+previewPrompt(item.Text))})
+			c.history = append(c.history, agent.Input{Text: item.Text, Images: item.Images})
+			c.thread = append(c.thread, entry{prefix: inputPrompt, text: strings.Map(clean, imageLabel(len(item.Images))+previewPrompt(item.Text))})
 		case agent.AnswerEntry:
 			c.thread = append(c.thread, entry{text: strings.Map(clean, item.Text)})
 		case agent.CommandEntry:
@@ -225,12 +191,12 @@ func (c *chat) startAgent(s *agent.Session, model agent.Model, alias string, nam
 }
 
 func (c *chat) resume(id string) error {
-	next, err := c.session.OpenSaved(id)
+	next, err := c.agent.Session().OpenSaved(id)
 	if err != nil {
 		return err
 	}
 
-	if next == c.session {
+	if next == c.agent.Session() {
 		c.add("Already in this session")
 		return nil
 	}
@@ -247,7 +213,7 @@ func (c *chat) resume(id string) error {
 		return err
 	}
 
-	c.open(next, a)
+	c.open(a)
 
 	return nil
 }
@@ -259,7 +225,7 @@ func (c *chat) Init() tea.Cmd {
 	if strings.HasPrefix(c.initial, "/") {
 		c.setInput(c.initial)
 
-		if c.session.Alias == "" {
+		if c.agent.Session().Alias == "" {
 			return tea.Batch(focus, c.welcome())
 		}
 
@@ -281,49 +247,6 @@ func (c *chat) activityRows() int {
 	}
 
 	return min(2, max(0, c.height-5))
-}
-
-func (c *chat) queueHeight() int {
-	if len(c.pending)+len(c.queue) == 0 {
-		return 0
-	}
-
-	return min(len(c.pending)+len(c.queue)+1, 5, max(0, c.height-c.editor.Height()-4-c.activityRows()))
-}
-
-func (c *chat) showDelivered() {
-	for n := c.steer.Len(); len(c.pending) > n; {
-		c.message(inputPrompt, imageLabel(len(c.pending[0].Images))+previewPrompt(c.pending[0].Text))
-		c.pending[0] = agent.Input{}
-		c.pending = c.pending[1:]
-	}
-}
-
-func (c *chat) editPending() {
-	updates := c.steer.Take()
-	if len(updates)+len(c.queue) == 0 {
-		return
-	}
-
-	c.pending = c.pending[:len(c.pending)-len(updates)]
-	c.history = c.history[:len(c.history)-len(updates)]
-	c.pos = len(c.history)
-
-	var texts, images []string
-	for _, msg := range append(updates, c.queue...) {
-		texts = append(texts, msg.Text)
-		images = append(images, msg.Images...)
-	}
-
-	c.queue = nil
-
-	c.images = append(images, c.images...)
-	if draft := c.editor.Value(); draft != "" {
-		texts = append(texts, c.expand(draft))
-	}
-
-	c.pastes = nil
-	c.setInput(c.foldPaste(strings.Join(texts, "\n")))
 }
 
 func (c *chat) layout() {
@@ -349,10 +272,6 @@ func (c *chat) layout() {
 	}
 }
 
-func pulse() tea.Cmd {
-	return tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg { return tick{} })
-}
-
 func previewPrompt(text string) string {
 	if utf8.RuneCountInString(text) > 1000 {
 		return fmt.Sprintf("[Long prompt · %d lines]", strings.Count(text, "\n")+1)
@@ -362,7 +281,7 @@ func previewPrompt(text string) string {
 }
 
 func (c *chat) send(text string) tea.Cmd {
-	c.history = append(c.history, text)
+	c.history = append(c.history, agent.Input{Text: text, Images: c.images})
 	c.pos = len(c.history)
 	c.view.GotoBottom()
 	images := c.images
@@ -372,33 +291,15 @@ func (c *chat) send(text string) tea.Cmd {
 	return tea.Batch(pulse(), c.runTurn(agent.Input{Text: text, Images: images}))
 }
 
-func (c *chat) runTurn(input agent.Input) tea.Cmd {
-	a := c.agent
-
-	return c.begin(answering, func(ctx context.Context) tea.Msg {
-		start := time.Now()
-
-		answer, err := a.TurnWithSteering(ctx, input, &c.steer)
-		if err == nil {
-			err = ctx.Err()
-		}
-
-		return result{answer: answer, err: err, elapsed: time.Since(start)}
-	})
-}
-
 func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 
 	c.showDelivered()
 
-	// Capture the displayed frame before temporarily expanding the editor.
-	if m, ok := msg.(tea.MouseMsg); ok && c.view.MouseWheelEnabled && m.Button == tea.MouseButtonLeft {
-		return c, c.selectText(m)
-	}
-
 	// Let the editor grow before it scrolls the cursor past the first line.
-	c.editor.SetHeight(max(1, min(6, c.height-4-c.activityRows())))
+	if _, mouse := msg.(tea.MouseMsg); !mouse {
+		c.editor.SetHeight(max(1, min(6, c.height-4-c.activityRows())))
+	}
 
 	switch m := msg.(type) {
 	case *subscriptionResult:
@@ -469,7 +370,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.add("! " + m.err.Error() + suffix)
 		} else {
 			c.message("", m.answer)
-			c.message("stats", turnStats(m.elapsed, c.agent.Usage()))
+			c.message("stats", turnStats(m.elapsed, c.agent.Stats().Request))
 		}
 
 		cmd = c.continueWork(m.err == nil)
@@ -496,8 +397,8 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.reflow()
 	case tick:
 		if c.cancel != nil {
-			if c.operation != generatingBrief {
-				c.live = c.agent.Usage()
+			if c.operation == answering {
+				c.live = c.agent.Stats()
 			}
 
 			c.cacheAlerts()
@@ -505,19 +406,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = pulse()
 		}
 	case tea.MouseMsg:
-		c.drag = nil
-		if c.view.MouseWheelEnabled && m.Action == tea.MouseActionPress && (m.Button == tea.MouseButtonWheelUp || m.Button == tea.MouseButtonWheelDown) {
-			if len(c.menu) > 0 {
-				step := 1
-				if m.Button == tea.MouseButtonWheelUp {
-					step = -1
-				}
-
-				c.selected = max(0, min(len(c.menu)-1, c.selected+step))
-			} else {
-				c.view, cmd = c.view.Update(m)
-			}
-		}
+		cmd = c.mouse(m)
 	case clipboardResult:
 		c.pasting = false
 		if m.err != nil {
@@ -526,7 +415,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			input := strings.TrimSpace(c.editor.Value())
 
 			command, _, _ := strings.Cut(input, " ")
-			if c.picker != "" || c.session.Alias == "" || (strings.HasPrefix(command, "/") && command != "/queue") {
+			if c.picker != "" || c.agent.Session().Alias == "" || (strings.HasPrefix(command, "/") && command != "/queue") {
 				c.add("Paste screenshots into a message, not a command")
 			} else if len(c.images) >= maxImages {
 				c.add("Up to 4 images per message")
@@ -558,341 +447,4 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	c.layout()
 
 	return c, cmd
-}
-
-func (c *chat) key(k tea.KeyMsg) tea.Cmd {
-	c.frame = 0
-	if c.operation == generatingBrief {
-		if k.Type == tea.KeyEsc || k.Type == tea.KeyCtrlC {
-			c.stopping = true
-			c.cancel()
-		}
-
-		return nil
-	}
-
-	if k.Paste {
-		c.editor.InsertString(c.foldPaste(string(k.Runes)))
-		c.pos = len(c.history)
-		c.suggest()
-
-		return nil
-	}
-
-	if c.picker != "" && c.pickKey(k) {
-		return nil
-	}
-
-	key := k.String()
-	if (c.mention != "" || c.modelMenu()) && (key == "ctrl+p" || key == "ctrl+n") {
-		if len(c.menu) == 0 {
-			return nil
-		}
-
-		key = "down"
-		if k.Type == tea.KeyCtrlP {
-			key = "up"
-		}
-	}
-
-	if key == "ctrl+home" {
-		c.view.GotoTop()
-		return nil
-	}
-
-	if key == "ctrl+end" {
-		c.view.GotoBottom()
-		return nil
-	}
-
-	if key == "pgup" || key == "pgdown" {
-		if len(c.menu) > 0 {
-			step := max(1, c.visible())
-			if key == "pgup" {
-				step = -step
-			}
-
-			c.selected = max(0, min(len(c.menu)-1, c.selected+step))
-
-			return nil
-		}
-
-		var cmd tea.Cmd
-
-		c.view, cmd = c.view.Update(k)
-
-		return cmd
-	}
-
-	if key == "esc" && len(c.images) > 0 {
-		c.images[len(c.images)-1] = ""
-		c.images = c.images[:len(c.images)-1]
-
-		return nil
-	}
-
-	if c.cancel != nil && (key == "esc" || key == "ctrl+c") {
-		c.stopping = true
-		c.cancel()
-
-		return nil
-	}
-
-	value := c.editor.Value()
-
-	switch key {
-	case "ctrl+r":
-		if c.cancel == nil && c.editIndex == 0 && c.draft == "" {
-			c.pick("history")
-		}
-
-		return nil
-	case "ctrl+g":
-		if c.cancel == nil {
-			return c.externalEditor()
-		}
-
-		return nil
-	case "ctrl+q", "ctrl+enter":
-		if c.pasting || !c.validImages() {
-			return nil
-		}
-
-		if !strings.HasPrefix(strings.TrimSpace(value), "/") {
-			c.enqueue(value)
-		} else if strings.HasPrefix(value, "/queue ") {
-			c.enqueue(strings.TrimPrefix(value, "/queue "))
-		}
-
-		return nil
-	case "esc", "ctrl+c":
-		if name, _, ok := strings.Cut(strings.TrimPrefix(value, settingsPrefix), " "); ok && strings.HasPrefix(value, settingsPrefix) && key == "esc" && c.editIndex == 0 {
-			c.settingsBack(name)
-			return nil
-		}
-
-		if len(c.images) > 0 {
-			c.images = nil
-			return nil
-		}
-
-		if c.editIndex != 0 {
-			c.editIndex = 0
-			c.setInput("")
-
-			return nil
-		}
-
-		if value == "" && key == "ctrl+c" {
-			return tea.Quit
-		}
-
-		c.restoreDraft()
-
-		if c.editor.Value() == "" {
-			c.pastes = nil
-		}
-
-		c.pos = len(c.history)
-
-		return nil
-	case "ctrl+v":
-		return c.pasteClipboard()
-	case "ctrl+l":
-		return c.clearScreen()
-	case "ctrl+o":
-		c.toggleBash()
-		return nil
-	case "ctrl+d":
-		if value == "" && c.cancel == nil {
-			return tea.Quit
-		}
-	case "ctrl+p":
-		if len(c.images) > 0 {
-			c.add("Esc removes the last image before switching models")
-			return nil
-		}
-
-		if c.cancel != nil {
-			c.add("Model switch available after this turn")
-			return nil
-		}
-
-		if c.editIndex == 0 {
-			if !strings.HasPrefix(value, "/") {
-				c.draft = value
-			}
-
-			return c.executePicker("/model")
-		}
-
-		return nil
-	case "up", "down":
-		step := 1
-		if key == "up" {
-			step = -1
-		}
-
-		if n := len(c.menu); n > 0 {
-			c.selected = (c.selected + step + n) % n
-			return nil
-		}
-
-		if c.picker != "" {
-			return nil
-		}
-
-		if value == "" && step < 0 {
-			c.loadHistory()
-		}
-
-		if value == "" || c.pos < len(c.history) {
-			c.pos = max(0, min(len(c.history), c.pos+step))
-
-			text := ""
-			if c.pos < len(c.history) {
-				text = c.history[c.pos]
-			}
-
-			c.setInput(c.foldPaste(text))
-
-			return nil
-		}
-	case "alt+up":
-		c.editPending()
-		return nil
-	case "tab":
-		if c.modelMenu() && len(c.menu) > 0 {
-			return c.key(tea.KeyMsg{Type: tea.KeyEnter})
-		}
-
-		if value == "" && c.cancel == nil && c.editIndex == 0 && len(c.images) == 0 {
-			c.pick("edit")
-			return nil
-		}
-
-		if c.mention != "" && len(c.menu) > 0 {
-			c.completeFile()
-			return nil
-		}
-
-		if strings.HasPrefix(value, settingsPrefix) {
-			if len(c.menu) > 0 {
-				c.setInput(c.menu[c.selected].value)
-			}
-
-			return nil
-		}
-
-		if strings.HasPrefix(value, "/resume ") {
-			return nil
-		}
-
-		if len(c.menu) > 0 {
-			c.setInput(c.menu[c.selected].value + " ")
-		}
-
-		return nil
-	case "enter":
-		if c.pasting || !c.validImages() {
-			return nil
-		}
-
-		if c.mention != "" && len(c.menu) > 0 {
-			c.completeFile()
-			return nil
-		}
-
-		if c.cancel != nil && c.stopping {
-			return nil
-		}
-
-		if c.editIndex == 0 && strings.HasPrefix(strings.TrimSpace(value), "/") {
-			command := strings.TrimSpace(value)
-			if len(c.menu) > 0 {
-				command = c.menu[c.selected].value
-			}
-
-			name, _, _ := strings.Cut(command, " ")
-			if name != "/paste" && name != "/queue" {
-				if len(c.images) > 0 {
-					c.add("Send the images first or press Esc to remove them")
-					return nil
-				}
-
-				if c.cancel != nil {
-					return nil
-				}
-			}
-
-			return c.execute(strings.TrimSpace(value))
-		}
-
-		if c.session.Alias == "" {
-			c.add("Choose a model with Ctrl+P or /login first")
-			return nil
-		}
-
-		if len(c.images) > 0 && strings.TrimSpace(value) == "" {
-			value = imagePrompt
-		}
-
-		display := value
-
-		value = c.expand(value)
-		if strings.TrimSpace(value) == "" {
-			return nil
-		}
-
-		if c.editIndex != 0 {
-			images := c.images
-			if err := c.forkForEdit(); err != nil {
-				c.add("! " + err.Error())
-				return nil
-			}
-
-			c.images = images
-		}
-
-		if c.cancel != nil {
-			input := agent.Input{Text: value, Images: c.images}
-			if c.steer.Push(input) {
-				c.history = append(c.history, value)
-				c.pos = len(c.history)
-				c.pending = append(c.pending, input)
-				c.images = nil
-				c.pastes = nil
-				c.setInput("")
-			} else {
-				c.add("Steering queue full · draft kept")
-			}
-
-			return nil
-		}
-
-		c.setInput("")
-		c.pastes = nil
-
-		label := imageLabel(len(c.images))
-
-		cmd := c.send(value)
-		if display != value {
-			c.thread[len(c.thread)-1].text = label + strings.Map(clean, display)
-			c.reflow()
-		}
-
-		return cmd
-	case "ctrl+j", "alt+enter":
-		k = tea.KeyMsg{Type: tea.KeyEnter}
-	}
-
-	var cmd tea.Cmd
-
-	c.editor, cmd = c.editor.Update(k)
-	if value != c.editor.Value() {
-		c.pos = len(c.history)
-		c.suggest()
-	}
-
-	return cmd
 }

@@ -41,10 +41,19 @@ type credential struct {
 // Bind keys to both the named profile and its exact API prefix. Never send a
 // saved key to a new host after a configuration change.
 type Profile struct {
+	now             func() time.Time
 	Dir             string
 	Transport       http.RoundTripper
 	Name, Base, Env string
 	ChatGPT         bool
+}
+
+func (p Profile) clock() time.Time {
+	if p.now != nil {
+		return p.now()
+	}
+
+	return time.Now()
 }
 
 func (p Profile) path() (string, error) {
@@ -164,7 +173,7 @@ func (p Profile) token(ctx context.Context, endpoint string) (string, error) {
 		return "", err
 	}
 
-	if !p.ChatGPT || time.Now().Add(3*time.Minute).Unix() < c.Expires {
+	if !p.ChatGPT || p.clock().Add(3*time.Minute).Unix() < c.Expires {
 		return c.Access, nil
 	}
 
@@ -174,7 +183,7 @@ func (p Profile) token(ctx context.Context, endpoint string) (string, error) {
 			return err
 		}
 
-		if current.Expires > time.Now().Add(3*time.Minute).Unix() {
+		if current.Expires > p.clock().Add(3*time.Minute).Unix() {
 			c = current
 			return nil
 		}

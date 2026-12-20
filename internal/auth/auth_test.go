@@ -203,3 +203,36 @@ func TestRefresh(t *testing.T) {
 		t.Fatal("unnecessary refresh", err)
 	}
 }
+
+func TestRefreshClockAndCancellation(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(1600000000, 0)
+
+	p := Profile{Name: "fixture", Base: OpenAI, ChatGPT: true, Dir: t.TempDir(), now: func() time.Time { return now }}
+	if err := p.locked(func(path string) error {
+		return save(path, credential{Access: "valid", Client: "client", Refresh: "original", Expires: now.Add(time.Hour).Unix()})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) { t.Error("unexpected request") }))
+	defer srv.Close()
+
+	if token, err := p.token(t.Context(), srv.URL); err != nil || token != "valid" {
+		t.Fatal(err)
+	}
+
+	now = now.Add(59 * time.Minute)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if _, err := p.token(ctx, srv.URL); err == nil {
+		t.Fatal("cancelled refresh succeeded")
+	}
+
+	path, _ := p.path()
+	if cred, err := read(path); err != nil || cred.Refresh != "original" {
+		t.Fatal("failed refresh replaced credentials")
+	}
+}

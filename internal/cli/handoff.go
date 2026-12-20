@@ -30,7 +30,7 @@ type handoffResult struct {
 }
 
 func (c *chat) startHandoff(goal string) tea.Cmd {
-	if !c.session.HasTurns() {
+	if !c.agent.Session().HasTurns() {
 		c.add("! Handoff needs a completed turn")
 		return nil
 	}
@@ -68,13 +68,13 @@ func (c *chat) finishHandoff(m handoffResult) {
 		return
 	}
 
-	next, child, err := c.agent.HandoffBranch(instructions)
+	_, child, err := c.agent.HandoffBranch(instructions)
 	if err != nil {
 		c.add("! " + err.Error())
 		return
 	}
 
-	c.open(next, child)
+	c.open(child)
 
 	c.add("Handoff · review and edit before sending" + tokenStats(m.usage))
 	c.setInput(draft)

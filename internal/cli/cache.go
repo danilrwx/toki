@@ -48,7 +48,7 @@ func (c *chat) warnIdle(now time.Time) {
 		after = *d
 	}
 
-	if d := c.cfg.Models[c.session.Alias].CacheWarnAfter; d != nil {
+	if d := c.cfg.Models[c.agent.Session().Alias].CacheWarnAfter; d != nil {
 		after = *d
 	}
 

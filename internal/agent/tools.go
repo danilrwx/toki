@@ -27,7 +27,7 @@ import (
 type tools interface {
 	Definitions() []mcp.Definition
 	Known(string) bool
-	Call(context.Context, string, string) (string, error)
+	Call(context.Context, string, string) (mcp.Result, error)
 	Close()
 }
 

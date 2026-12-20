@@ -50,7 +50,7 @@ func plugins(ctx context.Context, root string, args []string, out io.Writer) err
 			name = args[2]
 		}
 
-		name, err := skills.InstallPlugin(ctx, dir, args[1], name, false, mcp.StagePlugin)
+		name, err := (skills.Installer{}).InstallPlugin(ctx, dir, args[1], name, false, mcp.StagePlugin)
 		if err != nil {
 			return err
 		}
@@ -69,7 +69,7 @@ func plugins(ctx context.Context, root string, args []string, out io.Writer) err
 
 		for _, name := range names {
 			if args[0] == "update" {
-				if _, err := skills.InstallPlugin(ctx, dir, "", name, true, mcp.StagePlugin); err != nil {
+				if _, err := (skills.Installer{}).InstallPlugin(ctx, dir, "", name, true, mcp.StagePlugin); err != nil {
 					return err
 				}
 			}

@@ -72,8 +72,7 @@ func TestHandoffDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c.session = s
-	defer func() { c.session.Close() }()
+	defer func() { c.agent.Session().Close() }()
 
 	model := agent.Model{ID: "test", URL: server.URL, KeyEnv: "TEST_KEY"}
 	c.cfg.Models["main"] = model
@@ -98,7 +97,7 @@ func TestHandoffDraft(t *testing.T) {
 
 		c.Update(cmd())
 
-		if i == 0 && (c.session != s || c.editor.Value() != "/handoff next task") {
+		if i == 0 && (c.agent.Session() != s || c.editor.Value() != "/handoff next task") {
 			t.Fatal("lost original on error")
 		}
 	}
@@ -107,7 +106,7 @@ func TestHandoffDraft(t *testing.T) {
 		t.Fatal("unexpected command")
 	}
 
-	if c.session.Parent != s.ID() || c.session.HasTurns() || len(s.Messages) != 3 || calls.Load() != 3 || c.session.Total.Input != 0 || s.Total.Input != 210 || !strings.Contains(c.editor.Value(), "Inspect main.go") {
+	if c.agent.Session().Parent != s.ID() || c.agent.Session().HasTurns() || len(s.Messages) != 3 || calls.Load() != 3 || c.agent.Session().Total.Input != 0 || s.Total.Input != 210 || !strings.Contains(c.editor.Value(), "Inspect main.go") {
 		t.Fatal(c.View())
 	}
 

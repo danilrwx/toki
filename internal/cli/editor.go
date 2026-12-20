@@ -15,6 +15,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -31,6 +32,15 @@ type editedDraft struct {
 }
 
 func (c *chat) externalEditor() tea.Cmd {
+	edit := c.edit
+	if edit == nil {
+		edit = launchEditor
+	}
+
+	return edit(c.ctx, c.expand(c.editor.Value()))
+}
+
+func launchEditor(ctx context.Context, text string) tea.Cmd {
 	name := os.Getenv("VISUAL")
 	if name == "" {
 		name = os.Getenv("EDITOR")
@@ -38,28 +48,24 @@ func (c *chat) externalEditor() tea.Cmd {
 
 	args := strings.Fields(name)
 	if len(args) == 0 {
-		c.add("! Set VISUAL or EDITOR first")
-		return nil
+		return func() tea.Msg { return editedDraft{err: errors.New("set VISUAL or EDITOR first")} }
 	}
 
 	file, err := os.CreateTemp("", "tk-prompt-*.md")
 	if err != nil {
-		c.add("! " + err.Error())
-		return nil
+		return func() tea.Msg { return editedDraft{err: err} }
 	}
 
 	path := file.Name()
 
-	_, err = io.WriteString(file, c.expand(c.editor.Value()))
+	_, err = io.WriteString(file, text)
 	if err = errors.Join(err, file.Close()); err != nil {
 		_ = os.Remove(path)
 
-		c.add("! " + err.Error())
-
-		return nil
+		return func() tea.Msg { return editedDraft{err: err} }
 	}
 
-	return tea.ExecProcess(exec.CommandContext(c.ctx, args[0], append(args[1:], path)...), func(err error) tea.Msg { return readDraft(path, err) })
+	return tea.ExecProcess(exec.CommandContext(ctx, args[0], append(args[1:], path)...), func(err error) tea.Msg { return readDraft(path, err) })
 }
 
 func readDraft(path string, err error) editedDraft {

@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -30,6 +31,8 @@ import (
 )
 
 type Server struct {
+	transport   http.RoundTripper
+	authDir     string
 	Type        string            `yaml:"type"`
 	URL         string            `yaml:"url"`
 	Description string            `yaml:"description"`
@@ -200,7 +203,11 @@ func WithPlugin(root, name string, staged Servers) (Servers, error) {
 	for id, s := range result {
 		if s.Disabled {
 			delete(result, id)
+			continue
 		}
+
+		s.authDir = filepath.Join(root, "auth")
+		result[id] = s
 	}
 
 	return result, nil

@@ -34,7 +34,7 @@ func (c *chat) showMascot() bool {
 type blink struct{ frame int }
 
 func (c *chat) welcome() tea.Cmd {
-	if c.session.HasTurns() || !c.cfg.welcomeEnabled() {
+	if c.agent.Session().HasTurns() || !c.cfg.welcomeEnabled() {
 		return nil
 	}
 

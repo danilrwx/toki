@@ -63,20 +63,37 @@ const usage = `usage: tk [-r | --session ID] [-p] [--model alias|provider/id] [-
 Chat: / commands · Tab complete · Ctrl+P models · Esc cancel
 Bash and MCP run without confirmation or sandbox`
 
-func Run(ctx context.Context, args []string, version string, in *os.File, out, log io.Writer) error {
+type appPaths struct{ home, project, config, cache string }
+
+func localPaths() (appPaths, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return err
+		return appPaths{}, err
 	}
-
-	root := filepath.Join(home, ".config", "toki")
-
-	var config, sessionID string
 
 	cwd, err := os.Getwd()
 	if err != nil {
+		return appPaths{}, err
+	}
+
+	cache, _ := os.UserCacheDir()
+
+	return appPaths{home: home, project: cwd, config: filepath.Join(home, ".config", "toki"), cache: cache}, nil
+}
+
+func Run(ctx context.Context, args []string, version string, in *os.File, out, log io.Writer) error {
+	paths, err := localPaths()
+	if err != nil {
 		return err
 	}
+
+	return paths.run(ctx, args, version, in, out, log)
+}
+
+func (paths appPaths) run(ctx context.Context, args []string, version string, in *os.File, out, log io.Writer) error {
+	home, cwd, root := paths.home, paths.project, paths.config
+
+	var config, sessionID string
 
 	workspace := skills.Discover(filepath.Join(root, "skills"), home, cwd)
 	if len(args) > 0 && args[0] == "plugins" {
@@ -179,7 +196,7 @@ func Run(ctx context.Context, args []string, version string, in *os.File, out, l
 		}
 	}
 
-	cfg, err := readConfig(config)
+	cfg, err := paths.readConfig(config)
 	if err != nil {
 		return err
 	}
@@ -386,13 +403,13 @@ func manage(ctx context.Context, workspace skills.Workspace, args []string, out 
 
 		return nil
 	case len(args) > 0 && args[0] == "update":
-		names, err = skills.Update(ctx, dir, args[1:])
+		names, err = (skills.Installer{}).Update(ctx, dir, args[1:])
 	case len(args) > 1 && args[0] == "remove":
 		names, err = skills.Remove(dir, args[1:])
 	case len(args) == 1 && args[0] == "list":
 		names, err = workspace.Available()
 	case len(args) >= 2 && args[0] == "install":
-		names, err = skills.Install(ctx, dir, args[1], args[2:])
+		names, err = (skills.Installer{}).Install(ctx, dir, args[1], args[2:])
 	default:
 		return errors.New(usage)
 	}
@@ -426,10 +443,13 @@ func (cfg configFile) configureAgent(a *agent.Agent) {
 	a.SetServers(cfg.servers)
 	a.SetBashEnv(cfg.Bash)
 	a.SetCachePolicy(cfg.Cache)
+	a.SetContextPolicy(cfg.Context)
 }
 
 type configFile struct {
-	UI struct {
+	paths   appPaths
+	Context agent.ContextPolicy `yaml:"context"`
+	UI      struct {
 		Welcome             *bool `yaml:"welcome"`
 		SubscriptionRefresh *bool `yaml:"subscription_refresh"`
 	} `yaml:"ui"`
@@ -448,7 +468,16 @@ type configFile struct {
 }
 
 func readConfig(config string) (configFile, error) {
-	cfg := configFile{path: config}
+	paths, err := localPaths()
+	if err != nil {
+		return configFile{}, err
+	}
+
+	return paths.readConfig(config)
+}
+
+func (paths appPaths) readConfig(config string) (configFile, error) {
+	cfg := configFile{path: config, paths: paths}
 
 	data, err := os.ReadFile(config)
 	if errors.Is(err, os.ErrNotExist) {
@@ -472,6 +501,10 @@ func readConfig(config string) (configFile, error) {
 
 	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return cfg, fmt.Errorf("%s: expected one YAML document", config)
+	}
+
+	if err := cfg.Context.Validate(); err != nil {
+		return cfg, fmt.Errorf("%s: %w", config, err)
 	}
 
 	if err := cfg.Cache.Validate(); err != nil {

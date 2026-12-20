@@ -28,6 +28,10 @@ import (
 
 // Session owns the transcript and its durable accounting.
 type Session struct {
+	LastTurn      Usage             `json:"last_turn,omitzero"`
+	Archived      []checkpointEntry `json:"context_checkpoint,omitempty"`
+	ContextPaused bool              `json:"context_paused,omitempty"`
+	Estimated     bool              `json:"context_estimated,omitempty"`
 	paths         projectPaths
 	store         sessionStore
 	Title         string `json:"title,omitempty"`
@@ -83,16 +87,12 @@ func OpenSessionAt(home, cwd string, resume bool) (*Session, error) {
 		return base, nil
 	}
 
-	latest, err := os.ReadFile(filepath.Join(root, "latest"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, errors.New("no saved session in this directory")
-	}
-
+	id, err := latestID(root)
 	if err != nil {
 		return nil, err
 	}
 
-	return base.OpenSaved(string(latest))
+	return base.OpenSaved(id)
 }
 
 func OpenSessionID(home, id string) (*Session, error) {
@@ -180,7 +180,7 @@ func (current *Session) OpenSaved(name string) (*Session, error) {
 			}
 		}
 
-		if m.Role == "tool" && strings.HasPrefix(m.Content, "exit ") {
+		if m.Role == "tool" && calls[m.CallID] != "" && strings.HasPrefix(m.Content, "exit ") {
 			s.Messages[i].Command = calls[m.CallID]
 			// Journals before bash_ok encoded the outcome only in the preview.
 			if !m.BashOK {
@@ -243,6 +243,7 @@ func (s *Session) Start(model Model, alias string, emit Emit, instructions strin
 		}
 
 		a.session = s
+		a.usage = s.LastTurn
 		a.AddSkill(instructions)
 	} else {
 		if err := os.MkdirAll(s.root, 0o700); err != nil {
@@ -264,7 +265,7 @@ func (s *Session) Start(model Model, alias string, emit Emit, instructions strin
 	}
 
 	if s.HasTurns() && s.contextSize() == 0 {
-		s.ContextTokens = estimateTokens(requestHistory(s.Messages))
+		s.ContextTokens = estimateTokens(s.projection())
 	}
 
 	if s.ModelID != model.ID {
@@ -290,6 +291,10 @@ func (s *Session) Start(model Model, alias string, emit Emit, instructions strin
 	// Selecting an existing chat is enough to resume it next time. A new
 	// draft must not displace the last saved chat until its first checkpoint.
 	if s.HasTurns() {
+		if err := s.materialize(s.Archived); err != nil {
+			return nil, fmt.Errorf("restore checkpoint: %w", err)
+		}
+
 		if err := s.activate(); err != nil {
 			return nil, err
 		}
@@ -322,7 +327,7 @@ const (
 type Entry struct {
 	Kind   EntryKind
 	Text   string
-	Images int
+	Images []string
 }
 
 func (s *Session) Transcript(yield func(Entry) bool) {
@@ -331,11 +336,11 @@ func (s *Session) Transcript(yield func(Entry) bool) {
 
 		switch {
 		case m.Role == "user":
-			e = Entry{UserEntry, m.Content, len(m.Images)}
+			e = Entry{UserEntry, m.Content, slices.Clone(m.Images)}
 		case m.Role == "assistant" && m.Content != "":
-			e = Entry{AnswerEntry, m.Content, 0}
+			e = Entry{Kind: AnswerEntry, Text: m.Content}
 		case m.Role == "tool" && m.Command != "":
-			e = Entry{CommandEntry, m.Command, 0}
+			e = Entry{Kind: CommandEntry, Text: m.Command}
 		default:
 			continue
 		}
@@ -467,6 +472,10 @@ func (s *Session) List() ([]Summary, error) {
 			continue
 		}
 
+		if selected, err := os.Lstat(filepath.Join(filepath.Dir(path), "selected")); err == nil && selected.Mode().IsRegular() {
+			info = selected
+		}
+
 		saved := Session{dir: filepath.Dir(path)}
 		if saved.loadMeta() != nil || saved.Alias == "" {
 			continue
@@ -530,12 +539,16 @@ func (a *Agent) Branch(fork bool, instructions string) (*Session, *Agent, error)
 	child.bashEnv = a.bashEnv
 
 	child.policy = a.policy
+
+	child.contextPolicy = a.contextPolicy
 	if !fork {
 		return next, child, nil
 	}
 
 	next.Parent = filepath.Base(s.dir)
 	next.Messages = slices.Clone(s.Messages)
+	next.inheritCheckpoint(s)
+	next.Estimated = s.Estimated
 	child.pendingSkills = slices.Clone(a.pendingSkills)
 
 	next.PromptTokens = s.PromptTokens

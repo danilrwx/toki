@@ -68,10 +68,10 @@ func (u *Usage) add(v Usage) {
 
 // Stats is a small read-only snapshot, independent of the journal representation.
 type Stats struct {
-	Last, Total, Refreshes Usage
-	Cache                  CacheSample
-	LastHit                time.Time
-	Prefix                 PrefixReport
+	Request, Turn, Total, Refreshes Usage
+	Cache                           CacheSample
+	LastHit                         time.Time
+	Prefix                          PrefixReport
 }
 
 func (a *Agent) Stats() Stats {
@@ -80,7 +80,7 @@ func (a *Agent) Stats() Stats {
 
 	s := a.session
 
-	return Stats{Last: a.usage, Total: s.Total, Refreshes: s.Refreshes, Cache: s.Cache, LastHit: s.LastHit, Prefix: a.report}
+	return Stats{Request: a.lastRequest, Turn: a.usage, Total: s.Total, Refreshes: s.Refreshes, Cache: s.Cache, LastHit: s.LastHit, Prefix: a.report}
 }
 
 func (a *Agent) Effort() string { return a.model.Reasoning }

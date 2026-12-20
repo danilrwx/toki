@@ -72,7 +72,7 @@ func (c *chat) continueWork(ok bool) tea.Cmd {
 	next := c.queue[0]
 	c.queue[0] = agent.Input{}
 	c.queue = c.queue[1:]
-	c.history = append(c.history, next.Text)
+	c.history = append(c.history, next)
 	c.pos = len(c.history)
 	c.message(inputPrompt, imageLabel(len(next.Images))+previewPrompt(next.Text))
 
@@ -94,4 +94,47 @@ func isCtrlEnter(msg tea.Msg) bool {
 	}
 
 	return false
+}
+
+func (c *chat) queueHeight() int {
+	if len(c.pending)+len(c.queue) == 0 {
+		return 0
+	}
+
+	return min(len(c.pending)+len(c.queue)+1, 5, max(0, c.height-c.editor.Height()-4-c.activityRows()))
+}
+
+func (c *chat) showDelivered() {
+	for n := c.steer.Len(); len(c.pending) > n; {
+		c.message(inputPrompt, imageLabel(len(c.pending[0].Images))+previewPrompt(c.pending[0].Text))
+		c.pending[0] = agent.Input{}
+		c.pending = c.pending[1:]
+	}
+}
+
+func (c *chat) editPending() {
+	updates := c.steer.Take()
+	if len(updates)+len(c.queue) == 0 {
+		return
+	}
+
+	c.pending = c.pending[:len(c.pending)-len(updates)]
+	c.history = c.history[:len(c.history)-len(updates)]
+	c.pos = len(c.history)
+
+	var texts, images []string
+	for _, msg := range append(updates, c.queue...) {
+		texts = append(texts, msg.Text)
+		images = append(images, msg.Images...)
+	}
+
+	c.queue = nil
+
+	c.images = append(images, c.images...)
+	if draft := c.editor.Value(); draft != "" {
+		texts = append(texts, c.expand(draft))
+	}
+
+	c.pastes = nil
+	c.setInput(c.foldPaste(strings.Join(texts, "\n")))
 }

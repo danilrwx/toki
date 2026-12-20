@@ -112,7 +112,7 @@ func visibleNames(paths map[string]string) []string {
 // snapshot before the snapshot becomes visible. The caller owns its format.
 type StageExtra func(root, name, clone, stage string) (bool, error)
 
-func InstallPlugin(ctx context.Context, root, repo, name string, update bool, stageExtra StageExtra) (string, error) {
+func (inst Installer) InstallPlugin(ctx context.Context, root, repo, name string, update bool, stageExtra StageExtra) (string, error) {
 	if update {
 		meta, err := checked(root, name)
 		if err != nil {
@@ -155,7 +155,7 @@ func InstallPlugin(ctx context.Context, root, repo, name string, update bool, st
 
 	clone := filepath.Join(tmp, ".repo")
 
-	commit, err := checkout(ctx, repo, clone)
+	commit, err := inst.clone(ctx, repo, clone)
 	if err != nil {
 		return "", err
 	}

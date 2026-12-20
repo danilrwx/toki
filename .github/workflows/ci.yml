@@ -25,6 +25,9 @@ jobs:
         with:
           version: v2.15.0
           args: --timeout=10m
-      - run: make check
+      - name: Check package boundaries, race safety and vet
+        run: make check
+      - name: Fuzz protocol and tool boundaries offline
+        run: make fuzz
       - run: make build
       - run: ./tk --version

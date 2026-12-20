@@ -56,6 +56,7 @@ type Prices struct {
 }
 
 type message struct {
+	MCPOK   bool              `json:"mcp_ok,omitempty"`
 	BashOK  bool              `json:"bash_ok,omitempty"`
 	Images  []string          `json:"images,omitempty"`
 	Items   []json.RawMessage `json:"response_items,omitempty"`

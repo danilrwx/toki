@@ -210,9 +210,9 @@ providers:
 
 		return frame{}
 	}
-	wait("gpt-5.4 · reasoning")
+	wait("gpt-5.4 · medium")
 	keys("Fix the off-by-one error in the retry limit.", "Enter")
-	wait("now passes", "↓260")
+	wait("now passes", "↑560/5K ↓52", "Σ ↑5.7K/22.9K ↓260")
 
 	test := exec.Command("python3", "-B", "test_retry.py")
 	test.Dir = dir
@@ -234,7 +234,7 @@ providers:
 
 	const draft = "Add a test for limit = 0. Keep the public API unchanged."
 	keys("C-o", draft)
-	frames["chat"] = wait("sed -i", "Fix the off-by-one", "┃ "+draft, "gpt-5.4 · reasoning medium")
+	frames["chat"] = wait("sed -i", "Fix the off-by-one", "┃ "+draft, "gpt-5.4 · medium")
 
 	keys("Escape")
 	wait("┃  ")
@@ -246,7 +246,7 @@ providers:
 
 	keys("Escape")
 	resize(95, 13)
-	wait("gpt-5.4 · reasoning")
+	wait("gpt-5.4 · medium")
 	keys("/cache", "Enter")
 
 	frames["cache"] = wait("Retention · provider default", "Session alerts", "key stable · history append-only")

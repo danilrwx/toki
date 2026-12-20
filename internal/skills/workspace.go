@@ -104,8 +104,6 @@ func (w Workspace) Startup(names []string) (string, error) {
 		}
 	}
 
-	b.WriteString("\n\nBefore editing in subdirectories, read applicable nested AGENTS.md files. More specific directory instructions take precedence within their scope.")
-
 	paths, err := w.available()
 	if err != nil {
 		return "", err

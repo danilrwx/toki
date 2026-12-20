@@ -37,9 +37,14 @@ const (
 )
 
 func (p provider) cachePath(name string) (string, error) {
-	root, err := os.UserCacheDir()
-	if err != nil {
-		return "", err
+	root := p.cacheDir
+	if root == "" {
+		var err error
+
+		root, err = os.UserCacheDir()
+		if err != nil {
+			return "", err
+		}
 	}
 
 	key, err := p.profile(name).Token(context.Background())
@@ -141,7 +146,7 @@ func (p provider) fetchCatalog(ctx context.Context, name string) (*modelCatalog,
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
 
-	client := http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Transport: p.transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 	res, err := client.Do(req)
 	if err != nil {

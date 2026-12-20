@@ -110,7 +110,6 @@ case "$*" in *image/png*|*AppKit*) exec /bin/cat shot;; *) exit 1;; esac
 				t.Fatal(err)
 			}
 
-			c.session = s
 			cmd := c.key(tea.KeyMsg{Type: tea.KeyCtrlV})
 			c.Update(cmd())
 
@@ -272,8 +271,8 @@ func TestImagesWhileWorking(t *testing.T) {
 			defer server.Close()
 
 			c.agent = agent.New(agent.Model{ID: "vision", URL: server.URL, Responses: responses, NoAuth: true}, nil, "")
-			c.session = c.agent.Session()
-			c.session.Alias = "main"
+
+			c.agent.Session().Alias = "main"
 
 			start := c.runTurn(agent.Input{Text: "start"})
 			defer c.cancel()

@@ -94,6 +94,18 @@ PI_BIN=/path/to/stock/pi node benchmarks/compare.cjs lookup large-migration
 
 The runner creates a new local server for each session, configures the client to use `127.0.0.1`, and does not pass user credentials to the children. The script runs actual commands, including edits and temporary Git fixture initialization. Inspect the scripts and use an isolated machine with trusted binaries. The harness is not a security sandbox.
 
+### Refactor regression check
+
+[Per-task comparison](../benchmarks/regression.csv) using the same offline runner, 16 tasks and 147 requests per Toki build. The fixture workspaces have no personal instructions or installed skills. These runs are separate from the historical comparison above.
+
+| Toki build | Estimated total | Excluding simulated reads |
+|---|---:|---:|
+| `5359613` | 696,576 | 106,368 |
+| `3c0d89d` (before the cleanup) | 700,336 | 107,440 |
+| After the cleanup | 696,506 | 106,298 |
+
+The nested-instructions reminder is now part of the small system prompt rather than a second unconditional addition at workspace discovery. The spread between the first and last runs is small enough to be noise. The 16 single-turn replays do not measure checkpoint savings. Multi-turn compaction is tested separately with synthetic journals and a fake model in [checkpoint tests](../internal/agent/checkpoint_test.go).
+
 ## Provider-reported usage
 
 In the [recorded cache experiment](guide.md#cache-example), the model read a synthetic log and later recovered two exact values after the file was removed. Across five requests:

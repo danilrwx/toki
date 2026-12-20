@@ -52,7 +52,7 @@ func (a *Agent) AddSkill(text string) {
 
 // Keep provider-only corrections and extraction prompts out of the transcript.
 func (a *Agent) context(extra string) []message {
-	history := requestHistory(a.session.Messages)
+	history := a.session.projection()
 	if extra != "" {
 		history = append(history, message{Role: "user", Content: extra})
 	}
@@ -95,6 +95,7 @@ func (a *Agent) resetUsage() {
 	defer a.usageMu.Unlock()
 
 	a.usage = Usage{}
+	a.lastRequest = Usage{}
 	a.alerts = nil
 }
 
@@ -170,14 +171,16 @@ func (a *Agent) ContextSize() (int, bool) {
 
 	n := a.session.contextSize()
 
-	return n, n > 0 && a.session.PromptTokens == 0
+	return n, a.session.Estimated || n > 0 && a.session.PromptTokens == 0
 }
 
 // Caller holds usageMu.
 func (a *Agent) account(reply completion) {
 	u := measure(reply, a.model.Prices)
 	a.observeCache(reply, &u)
+	a.lastRequest = u
 	a.usage.add(u)
+	a.session.LastTurn = a.usage
 	a.session.Total.add(u)
 }
 
@@ -186,6 +189,7 @@ func (a *Agent) record(reply completion) {
 	defer a.usageMu.Unlock()
 
 	a.account(reply)
+	a.session.Estimated = false
 	a.session.PromptTokens = reply.promptTokens
 
 	a.session.ContextTokens = reply.promptTokens + reply.completionTokens
@@ -236,13 +240,30 @@ func trace(prev prefixState, body map[string]any, history []message) (prefixStat
 // ContextStats measures projected history, not tokenizer output. Image URLs
 // and encrypted reasoning are opaque; their byte sizes are not token costs.
 type ContextStats struct {
+	ArchivedTools, ArchivedImages, Stale                           int
+	Budget                                                         int
+	Paused                                                         bool
 	User, Assistant, Instructions, Tools, Calls, Reasoning, Images int
 	Prompts, Results, Attachments, Repeats, SavedBytes             int
 }
 
 // ContextStats is only requested by the idle UI. Never expose message text.
 func (a *Agent) ContextStats() ContextStats {
-	var stats ContextStats
+	stats := ContextStats{Budget: a.contextPolicy.Budget, Paused: a.session.ContextPaused}
+
+	archived := make(map[int]bool)
+	for _, e := range a.session.Archived {
+		archived[e.Index] = true
+		if m := a.session.Messages[e.Index]; m.Role == "user" {
+			stats.ArchivedImages += len(m.Images)
+		} else {
+			stats.ArchivedTools++
+		}
+
+		if e.Stale {
+			stats.Stale++
+		}
+	}
 
 	for i, m := range a.context("") {
 		switch m.Role {
@@ -260,7 +281,7 @@ func (a *Agent) ContextStats() ContextStats {
 			stats.Results++
 
 			stats.Tools += len(m.Content)
-			if saved := len(a.session.Messages[i].Content) - len(m.Content); saved > 0 {
+			if saved := len(a.session.Messages[i].Content) - len(m.Content); saved > 0 && !archived[i] {
 				stats.Repeats++
 				stats.SavedBytes += saved
 			}

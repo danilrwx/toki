@@ -214,14 +214,20 @@ func (t *Tools) search(ctx context.Context, args string) (string, error) {
 	return "Loaded: " + strings.Join(found, ", "), nil
 }
 
-func (t *Tools) Call(ctx context.Context, name, args string) (string, error) {
+type Result struct {
+	Text    string
+	IsError bool
+}
+
+func (t *Tools) Call(ctx context.Context, name, args string) (Result, error) {
 	if name == "tool_search" {
-		return t.search(ctx, args)
+		text, err := t.search(ctx, args)
+		return Result{Text: text}, err
 	}
 
 	target, ok := t.loaded[name]
 	if !ok {
-		return "", errors.New("search for this MCP tool first")
+		return Result{}, errors.New("search for this MCP tool first")
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -233,7 +239,7 @@ func (t *Tools) Call(ctx context.Context, name, args string) (string, error) {
 
 		cs, err = t.servers[target.server].connect(ctx, target.server, nil)
 		if err != nil {
-			return "", err
+			return Result{}, err
 		}
 
 		t.sessions[target.server] = cs
@@ -241,16 +247,16 @@ func (t *Tools) Call(ctx context.Context, name, args string) (string, error) {
 
 	result, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: target.tool.Name, Arguments: json.RawMessage(args)})
 	if err != nil {
-		return "", errors.New("MCP call failed; it may already have run. Do not retry blindly")
+		return Result{}, errors.New("MCP call failed; it may already have run. Do not retry blindly")
 	}
 
 	if len(result.Content) == 1 && result.StructuredContent == nil && !result.IsError {
 		if text, ok := result.Content[0].(*sdk.TextContent); ok {
-			return text.Text, nil
+			return Result{Text: text.Text}, nil
 		}
 	}
 
 	data, err := json.Marshal(result)
 
-	return string(data), err
+	return Result{Text: string(data), IsError: result.IsError}, err
 }

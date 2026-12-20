@@ -15,6 +15,8 @@
 package skills
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,7 +67,7 @@ func TestInstall(t *testing.T) {
 	repo := repository(t, false)
 
 	root := t.TempDir()
-	if _, err := Install(t.Context(), root, "git:"+repo, []string{"first"}); err != nil {
+	if _, err := (Installer{}).Install(t.Context(), root, "git:"+repo, []string{"first"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -78,11 +80,11 @@ func TestInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := Install(t.Context(), root, repo, nil); err == nil {
+	if _, err := (Installer{}).Install(t.Context(), root, repo, nil); err == nil {
 		t.Fatal("overwrote existing skill")
 	}
 
-	names, err = Install(t.Context(), t.TempDir(), repo, nil)
+	names, err = (Installer{}).Install(t.Context(), t.TempDir(), repo, nil)
 	if err != nil || !slices.Equal(names, []string{"first", "second"}) {
 		t.Fatal(names, err)
 	}
@@ -99,7 +101,7 @@ func TestInstall(t *testing.T) {
 
 func TestUnsafeSkill(t *testing.T) {
 	root := t.TempDir()
-	if _, err := Install(t.Context(), root, repository(t, true), nil); err == nil {
+	if _, err := (Installer{}).Install(t.Context(), root, repository(t, true), nil); err == nil {
 		t.Fatal("accepted symlink")
 	}
 
@@ -111,7 +113,7 @@ func TestUnsafeSkill(t *testing.T) {
 
 func TestLifecycle(t *testing.T) {
 	repo, root := repository(t, false), t.TempDir()
-	if _, err := Install(t.Context(), root, repo, nil); err != nil {
+	if _, err := (Installer{}).Install(t.Context(), root, repo, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -133,7 +135,7 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := Update(t.Context(), root, []string{"first"}); err != nil {
+	if _, err := (Installer{}).Update(t.Context(), root, []string{"first"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -147,7 +149,7 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal(text, err)
 	}
 
-	if _, err := Update(t.Context(), root, nil); err != nil {
+	if _, err := (Installer{}).Update(t.Context(), root, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -168,7 +170,7 @@ func TestLifecycle(t *testing.T) {
 
 func TestProtectLocalChanges(t *testing.T) {
 	root := t.TempDir()
-	if _, err := Install(t.Context(), root, repository(t, false), nil); err != nil {
+	if _, err := (Installer{}).Install(t.Context(), root, repository(t, false), nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -177,7 +179,7 @@ func TestProtectLocalChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := Update(t.Context(), root, nil); err == nil {
+	if _, err := (Installer{}).Update(t.Context(), root, nil); err == nil {
 		t.Fatal("overwrote changes")
 	}
 
@@ -230,11 +232,11 @@ func TestPluginLifecycle(t *testing.T) {
 	}
 	commit(`{"mcpServers":{"loop":{"url":"https://loop.example/mcp"}}}`)
 
-	if _, err := InstallPlugin(t.Context(), plugins, repo, "shared", false, mcp.StagePlugin); err != nil {
+	if _, err := (Installer{}).InstallPlugin(t.Context(), plugins, repo, "shared", false, mcp.StagePlugin); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := InstallPlugin(t.Context(), plugins, repo, "duplicate", false, mcp.StagePlugin); err == nil {
+	if _, err := (Installer{}).InstallPlugin(t.Context(), plugins, repo, "duplicate", false, mcp.StagePlugin); err == nil {
 		t.Fatal("accepted duplicate MCP server")
 	}
 
@@ -248,7 +250,7 @@ func TestPluginLifecycle(t *testing.T) {
 
 	commit(`{"mcpServers":{"bad":{"url":"file:///tmp"}}}`)
 
-	if _, err := InstallPlugin(t.Context(), plugins, "", "shared", true, mcp.StagePlugin); err == nil {
+	if _, err := (Installer{}).InstallPlugin(t.Context(), plugins, "", "shared", true, mcp.StagePlugin); err == nil {
 		t.Fatal("invalid update")
 	}
 
@@ -258,7 +260,7 @@ func TestPluginLifecycle(t *testing.T) {
 
 	commit(`{"mcpServers":{"outline":{"url":"https://example.test/mcp"}}}`)
 
-	if _, err := InstallPlugin(t.Context(), plugins, "", "shared", true, mcp.StagePlugin); err != nil {
+	if _, err := (Installer{}).InstallPlugin(t.Context(), plugins, "", "shared", true, mcp.StagePlugin); err != nil {
 		t.Fatal(err)
 	}
 
@@ -270,7 +272,26 @@ func TestPluginLifecycle(t *testing.T) {
 		t.Fatal(list, err)
 	}
 
-	if _, err := InstallPlugin(t.Context(), plugins, repository(t, true), "unsafe", false, mcp.StagePlugin); err == nil {
+	if _, err := (Installer{}).InstallPlugin(t.Context(), plugins, repository(t, true), "unsafe", false, mcp.StagePlugin); err == nil {
 		t.Fatal("accepted symlink")
+	}
+}
+
+func TestCheckoutFailureIsolated(t *testing.T) {
+	t.Parallel()
+
+	inst := Installer{Checkout: func(context.Context, string, string) (string, error) { return "", context.DeadlineExceeded }}
+
+	root := t.TempDir()
+	if _, err := inst.Install(t.Context(), root, "https://example.invalid/repo", nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+
+	if _, err := inst.InstallPlugin(t.Context(), root, "https://example.invalid/repo", "demo", false, mcp.StagePlugin); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+
+	if entries, err := os.ReadDir(root); err != nil || len(entries) > 0 {
+		t.Fatal("partial install", err)
 	}
 }
