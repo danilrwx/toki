@@ -103,14 +103,19 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		c.confirmation = [32]byte{}
 	}
 
-	if (c.mention != "" || c.modelMenu()) && (key == "ctrl+p" || key == "ctrl+n") {
-		if len(c.menu) == 0 {
-			return nil
-		}
+	if key == "ctrl+p" || key == "ctrl+n" {
+		value := c.editor.Value()
 
-		key = "down"
-		if k.Type == tea.KeyCtrlP {
-			key = "up"
+		slashMenu := c.picker == "" && c.editIndex == 0 && strings.HasPrefix(value, "/") && (len(c.menu) > 0 || !strings.Contains(value, " "))
+		if c.mention != "" || c.modelMenu() || slashMenu {
+			if len(c.menu) == 0 {
+				return nil
+			}
+
+			key = "down"
+			if k.Type == tea.KeyCtrlP {
+				key = "up"
+			}
 		}
 	}
 

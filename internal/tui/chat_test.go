@@ -1616,3 +1616,39 @@ func TestToolHalfPage(t *testing.T) {
 		}
 	}
 }
+
+func TestSlashCommandNavigation(t *testing.T) {
+	c := testChat(t)
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+
+	for _, query := range []string{"/", "/mo", "/settings "} {
+		c.setInput(query)
+		n := len(c.menu)
+
+		press(tea.KeyCtrlP)
+
+		if n < 2 || c.selected != n-1 || c.editor.Value() != query {
+			t.Fatal(query, c.View())
+		}
+
+		press(tea.KeyCtrlN)
+
+		if c.selected != 0 || c.editor.Value() != query {
+			t.Fatal(query, c.View())
+		}
+	}
+
+	c.setInput("/nothing-matches")
+	press(tea.KeyCtrlP)
+
+	if c.editor.Value() != "/nothing-matches" {
+		t.Fatal(c.View())
+	}
+
+	c.setInput("draft")
+	press(tea.KeyCtrlP)
+
+	if !c.modelMenu() {
+		t.Fatal(c.View())
+	}
+}
