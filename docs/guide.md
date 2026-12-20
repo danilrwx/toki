@@ -9,6 +9,23 @@ SPDX-License-Identifier: Apache-2.0
 
 > **Toki runs Bash and MCP tools without confirmation or a sandbox.** Work in an isolated environment. The selected provider receives your prompts, active skills and tool results. Local session files and saved credentials may contain sensitive data.
 
+## Updates
+
+Stable builds check GitHub Releases in the background when an interactive chat opens. After a successful check Toki waits a day; after an error it can try again on the next launch at least an hour later. Network failures are quiet. Verification and installation errors appear in the chat. Print mode and development builds never check automatically.
+
+`tk update` checks immediately. A release build with a pinned Ed25519 key verifies the signature over the version, platform archive name and SHA-256 digest, checks the downloaded archive against that digest, then atomically replaces `tk` for the next launch. It preserves ordinary permission bits. The installation directory must be writable. **Without a pinned key, stable builds only notify**, including tagged `go install` builds. Use the original installation method to update them. The initial shell installer checks release checksums, not a pinned signature.
+
+To disable automatic checks or the animated welcome screen, use `~/.config/toki/config.yaml`:
+
+```yaml
+update:
+  automatic: false
+ui:
+  welcome: false
+```
+
+Both default to `true`. `/settings` changes them for the current process only. `TOKI_AUTO_UPDATE=0` and `TOKI_WELCOME=0` take precedence. Disabling checks cancels an outstanding check, not an already completed installation.
+
 ## First run
 
 When no config exists, first chat or print use writes `~/.config/toki/config.yaml` with mode `0600` and stops **before making a request**. On subsequent launches, interactive `tk` can show the login or model picker even before you replace the placeholder. The generated template uses a placeholder endpoint; replace it if you use another service. Here is a generic configuration:
@@ -56,6 +73,8 @@ Open the printed URL in a browser on the same machine and complete sign-in withi
 Toki stores credentials in private files, **not an encrypted keychain**. Bash runs as your user and can read them. See [authentication details](providers.md#authentication) for profile isolation, manual setup and limitations.
 
 ## Terminal
+
+Set `TOKI_WELCOME=0` to skip the animated cat in new chats. Typing dismisses it immediately.
 
 Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, Tab to complete and Enter to run. The interface inherits your terminal palette. Markdown styling is display-only; saved responses and `-p` output keep the original Markdown.
 
@@ -174,14 +193,15 @@ cache:
   retention: auto      # default: omit the field; optional: in-memory or 24h
   keepalive: true      # default: smart refresh; false disables background model requests
   # after: 4m          # override refresh delay (1m to <24h)
+  # max_idle: 30m      # stop refreshing this long after the last user turn
   # warn_after: 0s     # disable local reminders
 ```
 
 OpenAI Responses (including ChatGPT) omits `prompt_cache_retention` unless `24h` or `in-memory` is selected. This is a request, not a confirmed TTL. Extended retention may affect data handling. If a model rejects it, use `auto`; Toki does not silently retry. Local warnings default to 24h for extended retention and 5m otherwise. A model's `cache_warn_after` overrides `warn_after`.
 
-**Keepalive may use quota or incur charges.** With `keepalive: true` in an open interactive chat, after a successful tool-enabled turn, Toki can send the context once more with tools disabled and output capped at 16 tokens. It waits 23h for `24h`, 4m otherwise, and skips missed windows, active work and drafts. No periodic retry, no refresh on resume alone. Esc cancels an active refresh. The answer is discarded, and reported usage is included in session totals, separately itemized in `/cache`.
+**Keepalive may use quota or incur charges.** With `keepalive: true` in an open interactive chat, after a successful tool-enabled turn, Toki can periodically resend the context with tools disabled and output capped at 16 tokens. The interval is 23h for `24h`, 4m otherwise. The default idle limit is 30m or one interval plus a minute, whichever is longer (24h maximum). Refreshes do not restart this limit. Active work and drafts block refreshes. If the one-minute window passes, Toki waits for a new turn. It also stops on a miss, an error, cancellation or missing usage. Resuming alone never triggers a request. Esc cancels an active refresh. The answer is discarded, and reported usage is included in session totals, separately itemized in `/cache`.
 
-The estimate assumes one future cold request and reuse of the last cached portion. Toki requires at least 4,000 input tokens, a previous hit and potential savings above twice the estimated refresh cost. API models require configured input, cached and output prices; ChatGPT without prices uses tokens excluding cache reads. This is a heuristic: a refresh always adds total tokens, may miss, and may not extend the cache. `/cache` shows the plan and the age of observed hits, not a guaranteed expiry.
+The estimate assumes one future cold request and reuse of the last cached portion. Toki requires at least 4,000 input tokens, a previous hit and potential savings above twice the **combined** cost of all refreshes since the last user turn plus the next estimate. The reusable portion is capped at the original hit. API models require configured input, cached and output prices; ChatGPT without prices uses tokens excluding cache reads. This is a heuristic: a refresh always adds total tokens, may miss, and may not extend the cache. `/cache` shows the plan and the age of observed hits, not a guaranteed expiry.
 
 ### Cache example
 
@@ -309,6 +329,7 @@ make fmt     # format using golangci-lint
 make lint    # golangci-lint v2.15.0
 make check   # offline tests with -race, then go vet
 make build   # replace ./tk after a successful build
+make install # build and install ~/.local/bin/tk
 ```
 
 ### README screenshots
@@ -318,3 +339,7 @@ Run `make screenshots` from the repository root to regenerate the four PNGs in `
 The [gallery harness](../scripts/gallery/gallery_test.go) uses a private tmux socket, a temporary HOME and a loopback Responses fixture. It waits for visible TUI markers, checks the demo repair, and captures the visible phase of the cursor blink and normalizes elapsed times. The [renderer](../scripts/gallery/render_test.go) draws the tmux cell grid and ANSI styles without artwork or added labels. Edit the scripted key sequences and expected markers when the UI changes, then regenerate and review the images.
 
 Reference environment: Linux, tmux, Bash, GNU sed, Python 3 and DejaVu Sans Mono (regular and bold). Set `DEJAVU_DIR` if the TTF files are outside `/usr/share/fonts/truetype/dejavu`. Font versions affect pixel comparisons. Rendering dependencies live in a separate Go module; the first build needs the modules cached or available for download. No provider credentials or model calls are needed.
+
+### Release signing
+
+For signed releases the maintainer configures the GitHub Actions variable `TOKI_RELEASE_PUBLIC_KEY` (raw 32-byte Ed25519 public key as 64 lowercase hex characters) and the Actions secret `TOKI_RELEASE_SIGNING_KEY` (matching Ed25519 PEM private key). Keep the private key out of the repository. The build jobs receive only the public key. The publish job signs each archive’s tag, filename and SHA-256 digest and publishes a detached `.sig`. If the configured keys do not match, publication fails. Without a configured public key, the workflow produces notification-only builds. Changing the pinned key requires a trusted manual reinstall.

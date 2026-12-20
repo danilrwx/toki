@@ -19,7 +19,10 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
+
+	"golang.org/x/mod/semver"
 
 	"github.com/danilrwx/toki/internal/cli"
 )
@@ -27,6 +30,10 @@ import (
 var version = "dev"
 
 func main() {
+	if info, ok := debug.ReadBuildInfo(); ok && version == "dev" && semver.IsValid(info.Main.Version) && semver.Prerelease(info.Main.Version) == "" && semver.Build(info.Main.Version) == "" {
+		version = info.Main.Version
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	context.AfterFunc(ctx, func() { _ = os.Stdin.Close() })
 	err := cli.Run(ctx, os.Args[1:], version, os.Stdin, os.Stdout, os.Stderr)

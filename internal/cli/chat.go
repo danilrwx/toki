@@ -69,6 +69,8 @@ type inputState struct {
 	menu          []choice
 }
 type chat struct {
+	frame      int
+	stopUpdate context.CancelFunc
 	refreshing bool
 	transcript
 	inputState
@@ -179,6 +181,10 @@ func runChat(ctx context.Context, in, out *os.File, s *agent.Session, cfg config
 
 	_, err = p.Run()
 
+	if c.stopUpdate != nil {
+		c.stopUpdate()
+	}
+
 	onExit(c.session)
 
 	return err
@@ -240,11 +246,16 @@ func (c *chat) resume(id string) error {
 }
 
 func (c *chat) Init() tea.Cmd {
-	focus := tea.Batch(c.editor.Focus(), checkIdle())
+	focus := tea.Batch(c.editor.Focus(), checkIdle(), c.autoUpdate())
 	c.warnIdle(time.Now())
 
 	if strings.HasPrefix(c.initial, "/") {
 		c.setInput(c.initial)
+
+		if c.session.Alias == "" {
+			return tea.Batch(focus, c.welcome())
+		}
+
 		return focus
 	}
 
@@ -252,7 +263,7 @@ func (c *chat) Init() tea.Cmd {
 		return tea.Batch(focus, c.send(c.initial))
 	}
 
-	return focus
+	return tea.Batch(focus, c.welcome())
 }
 
 // Keep the model line below the editor even during a turn. In tiny
@@ -382,7 +393,15 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	c.editor.SetHeight(max(1, min(6, c.height-4-c.activityRows())))
 
 	switch m := msg.(type) {
+	case updateNotice:
+		c.add(string(m))
+	case blink:
+		if c.frame == m.frame && c.showMascot() {
+			c.frame++
+			cmd = c.animate()
+		}
 	case tea.WindowSizeMsg:
+		wasVisible := c.showMascot()
 		c.drag = nil
 		// Bubble Tea reports the size on startup and after restoring the
 		// terminal, but does not restore mouse tracking after ExecProcess.
@@ -395,6 +414,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.editor.SetWidth(max(5, c.width))
 		c.layout()
 		c.reflow()
+
+		if !wasVisible && c.showMascot() {
+			cmd = tea.Batch(cmd, c.animate())
+		}
 	case credentialsChanged:
 		c.credentialsChanged(m)
 	case loginResult:
@@ -402,11 +425,11 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case handoffResult:
 		c.finishHandoff(m)
 	case idleCheck:
-		c.warnIdle(time.Time(m))
-
 		cmd = checkIdle()
 		if refresh := c.refreshIdle(time.Time(m)); refresh != nil {
 			cmd = tea.Batch(cmd, refresh, pulse())
+		} else {
+			c.warnIdle(time.Time(m))
 		}
 	case refreshResult:
 		c.cancel()
@@ -414,12 +437,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.refreshing = false
 		c.cacheAlerts()
 
-		label := "Cache refresh" + tokenStats(m.usage)
-		if m.err != nil {
-			label += " · " + m.err.Error()
-		}
-
-		c.message("stats", label)
+		c.message("stats", m.label())
 		cmd = c.continueWork(m.err == nil)
 	case result:
 		c.cacheAlerts()
@@ -528,6 +546,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (c *chat) key(k tea.KeyMsg) tea.Cmd {
+	c.frame = 0
 	if c.generating {
 		if k.Type == tea.KeyEsc || k.Type == tea.KeyCtrlC {
 			c.stopping = true

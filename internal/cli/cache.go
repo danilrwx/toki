@@ -16,6 +16,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -56,7 +57,19 @@ func (c *chat) warnIdle(now time.Time) {
 	}
 
 	c.warned = last.At
-	c.message("!", fmt.Sprintf("Cache may have expired · idle %s · last hit %.0f%%", now.Sub(last.At).Truncate(time.Second), 100*last.Hit()))
+	_, plan := c.agent.CachePlan(now)
+
+	reason, _, _ := strings.Cut(plan, " · ")
+	if c.hasDraft() && (reason == "refresh window passed" || strings.HasPrefix(reason, "next in")) {
+		reason = "draft pending"
+	}
+
+	status := "keepalive skipped: " + reason
+	if strings.HasPrefix(reason, "next in") {
+		status = "keepalive " + reason
+	}
+
+	c.message("!", fmt.Sprintf("Cache may have expired · idle %s · last hit %.0f%% · %s", now.Sub(last.At).Truncate(time.Second), 100*last.Hit(), status))
 }
 
 func (c *chat) cacheAlerts() {
@@ -98,6 +111,9 @@ func (c *chat) cacheReport() string {
 	}
 
 	_, plan := c.agent.CachePlan(now)
+	if status, estimate, ok := strings.Cut(plan, " · "); ok && strings.HasPrefix(estimate, "~") {
+		plan = status + "\n" + estimate
+	}
 
 	lines := []string{"Retention · " + retention, "Keepalive · " + plan, last, "Age · " + age(s.At) + " · last hit · " + age(c.session.LastHit)}
 	for _, row := range []struct {
@@ -136,8 +152,12 @@ type refreshResult struct {
 	err   error
 }
 
+func (c *chat) hasDraft() bool {
+	return c.editor.Value() != "" || c.picker != "" || c.editIndex != 0 || c.pasting || len(c.images) > 0 || len(c.queue) > 0 || len(c.pending) > 0
+}
+
 func (c *chat) refreshIdle(now time.Time) tea.Cmd {
-	if c.cancel != nil || c.editor.Value() != "" || c.picker != "" || c.editIndex != 0 || c.pasting || len(c.images) > 0 || len(c.queue) > 0 || len(c.pending) > 0 {
+	if c.cancel != nil || c.hasDraft() {
 		return nil
 	}
 
@@ -153,4 +173,20 @@ func (c *chat) refreshIdle(now time.Time) tea.Cmd {
 	c.started = now
 
 	return func() tea.Msg { u, err := c.agent.RefreshCache(ctx); return refreshResult{u, err} }
+}
+
+func (m refreshResult) label() string {
+	u := m.usage
+	switch {
+	case errors.Is(m.err, context.Canceled):
+		return "Cache refresh cancelled"
+	case m.err != nil:
+		return "Cache refresh failed · " + m.err.Error() + tokenStats(u)
+	case !u.Complete || !u.CacheKnown || u.Input == 0:
+		return "Cache refresh · incomplete counters · stopped" + tokenStats(u)
+	case u.Cached == 0:
+		return "Cache refresh missed · stopped" + tokenStats(u)
+	default:
+		return fmt.Sprintf("Cache refresh · %.1f%% hit", 100*float64(u.Cached)/float64(u.Input)) + tokenStats(u)
+	}
 }

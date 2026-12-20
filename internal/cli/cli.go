@@ -36,6 +36,7 @@ import (
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/mcp"
 	"github.com/danilrwx/toki/internal/skills"
+	"github.com/danilrwx/toki/internal/update"
 )
 
 const usage = `usage: tk [-r | --session ID] [-p] [--model alias|provider/id] [--config file] [--skill name]... [prompt]
@@ -52,6 +53,7 @@ const usage = `usage: tk [-r | --session ID] [-p] [--model alias|provider/id] [-
        tk skills info NAME
        tk skills update [NAME ...]
        tk skills remove NAME ...
+       tk update
        tk --version
 
 -r, --resume, -c, --continue  continue the last session in this directory
@@ -127,6 +129,25 @@ func Run(ctx context.Context, args []string, version string, in *os.File, out, l
 	}
 
 	local := !print && !resume && sessionID == "" && alias == "" && len(names) == 0
+	if local && flags.Arg(0) == "update" {
+		if flags.NArg() != 1 {
+			return errors.New("usage: tk update")
+		}
+
+		tag, err := update.Run(ctx, version, false)
+		if err != nil {
+			return err
+		}
+
+		if tag == "" {
+			fmt.Fprintln(out, "Already up to date · tk", version)
+		} else {
+			fmt.Fprintln(out, updateMessage(tag))
+		}
+
+		return nil
+	}
+
 	login := local && (flags.Arg(0) == "login" || flags.Arg(0) == "logout")
 
 	catalog := local && (flags.Arg(0) == "providers" || flags.Arg(0) == "models")
@@ -233,6 +254,7 @@ func Run(ctx context.Context, args []string, version string, in *os.File, out, l
 	onExit := func(s *agent.Session) { printResume(log, s, customConfig) }
 
 	if interactive {
+		cfg.version = version
 		cfg.loadCatalogs()
 	}
 	// An unconfigured template can still open the picker after a first login.
@@ -390,6 +412,13 @@ func (cfg configFile) configureAgent(a *agent.Agent) {
 }
 
 type configFile struct {
+	UI struct {
+		Welcome *bool `yaml:"welcome"`
+	} `yaml:"ui"`
+	Update struct {
+		Automatic *bool `yaml:"automatic"`
+	} `yaml:"update"`
+	version   string
 	Cache     agent.CachePolicy `yaml:"cache"`
 	Bash      agent.BashEnv     `yaml:"bash"`
 	servers   mcp.Servers

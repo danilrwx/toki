@@ -40,7 +40,13 @@ export GOOS="${target%/*}" GOARCH="$arch"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$output"
-make build VERSION="$version" OUTPUT="$work/tk"
+key=${TOKI_RELEASE_PUBLIC_KEY:-}
+case "$key" in
+    '') ;;
+    *[!0-9a-f]*) echo 'Invalid release public key' >&2; exit 1 ;;
+    *) [ "${#key}" -eq 64 ] || exit 1 ;;
+esac
+make build RELEASE_KEY="$key" VERSION="$version" OUTPUT="$work/tk"
 cp LICENSE README.md "$work/"
 mkdir "$work/docs" "$work/scripts"
 cp scripts/install.sh "$work/scripts/"

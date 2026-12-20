@@ -17,6 +17,7 @@ package cli
 import (
 	"context"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -130,6 +131,7 @@ func TestChatNewline(t *testing.T) {
 }
 
 func TestMinimalPrompt(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "0")
 	c := testChat(t)
 
 	rows := strings.Split(ansi.Strip(c.View()), "\n")
@@ -288,5 +290,109 @@ func TestClearScreen(t *testing.T) {
 
 	if v := c.View(); strings.Contains(v, "previous") || !strings.Contains(v, "Bash ×1") {
 		t.Fatal(v)
+	}
+}
+
+func TestWelcome(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "1")
+
+	c := testChat(t)
+	if !strings.Contains(c.View(), "Toki") || lipgloss.Height(c.View()) != 20 {
+		t.Fatal(c.View())
+	}
+
+	for range 6 {
+		c.Update(blink{c.frame})
+	}
+
+	if !strings.Contains(c.View(), "─ ᴥ ─") {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.WindowSizeMsg{Width: 31, Height: 8})
+
+	if strings.Contains(c.View(), "Toki") || lipgloss.Height(c.View()) != 8 {
+		t.Fatal(c.View())
+	}
+
+	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("hi")})
+	c.Update(blink{7})
+
+	if strings.Contains(c.View(), "Toki") || !strings.HasPrefix(ansi.Strip(c.View()), "┃ hi") {
+		t.Fatal(c.View())
+	}
+}
+
+func TestWelcomeAndUpdateSettings(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "1")
+	t.Setenv("TOKI_AUTO_UPDATE", "1")
+
+	c := testChat(t)
+	if c.autoUpdate() != nil {
+		t.Fatal("dev build started update")
+	}
+
+	c.Update(tea.WindowSizeMsg{Width: 30, Height: 8})
+
+	if _, cmd := c.Update(blink{c.frame}); cmd != nil {
+		t.Fatal("invisible mascot still ticking")
+	}
+
+	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+
+	if !c.showMascot() {
+		t.Fatal("mascot did not resume")
+	}
+
+	c.setInput("/settings welcome")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.cfg.welcomeEnabled() || c.welcome() != nil {
+		t.Fatal("welcome still enabled")
+	}
+
+	c.cfg.version = "v1.0.0"
+	if c.autoUpdate() == nil {
+		t.Fatal("no check scheduled")
+	}
+
+	c.setInput("/settings updates")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.cfg.updatesEnabled() || c.stopUpdate != nil {
+		t.Fatal("check not cancelled")
+	}
+
+	c.setInput("draft")
+	c.Update(updateNotice("Update failed · invalid release signature"))
+
+	if !strings.Contains(c.View(), "invalid release signature") || c.editor.Value() != "draft" {
+		t.Fatal(c.View())
+	}
+
+	t.Setenv("TOKI_WELCOME", "0")
+	t.Setenv("TOKI_AUTO_UPDATE", "0")
+
+	c.cfg.UI.Welcome = new(true)
+
+	c.cfg.Update.Automatic = new(true)
+	if c.cfg.welcomeEnabled() || c.autoUpdate() != nil {
+		t.Fatal("environment overrides ignored")
+	}
+}
+
+func TestWelcomeAndUpdateConfig(t *testing.T) {
+	t.Setenv("TOKI_WELCOME", "1")
+	t.Setenv("TOKI_AUTO_UPDATE", "1")
+
+	path := t.TempDir() + "/config.yaml"
+	if err := os.WriteFile(path, []byte("ui: {welcome: false}\nupdate: {automatic: false}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := readConfig(path)
+	if err != nil || cfg.updatesEnabled() || cfg.welcomeEnabled() {
+		t.Fatal("ignored YAML", err)
 	}
 }

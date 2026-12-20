@@ -55,8 +55,6 @@ func (c *chat) branch(fork bool) error {
 
 	if fork {
 		c.add("Forked · history copied")
-	} else {
-		c.add("New chat")
 	}
 
 	return nil
