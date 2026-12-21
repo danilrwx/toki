@@ -71,3 +71,50 @@ func TestReloadAtomic(t *testing.T) {
 		t.Fatal("changed endpoint")
 	}
 }
+
+func TestReloadThemeAndNoColor(t *testing.T) {
+	c := testChat(t)
+	dir := c.workspace.Root
+	c.cfg.Paths = config.Paths{Home: dir, Config: dir, Project: dir, Cache: dir}
+	write := func(ui string) {
+		t.Helper()
+
+		contents := "models:\n  main: {id: model-primary, url: 'https://example.test'}\nui: {" + ui + "}\n"
+		if err := os.WriteFile(c.cfg.Path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	c.message("", "```go\nhello\n```")
+	write("theme: github-dark, code_background: true")
+	c.execute("/reload")
+
+	if c.cfg.Palette == nil || c.codeBackground == "" {
+		t.Fatal("theme not applied")
+	}
+
+	if !strings.Contains(c.View(), "\x1b[48;2;") {
+		t.Fatal("theme absent from view")
+	}
+
+	c.cfg.NoColor = true
+	if strings.ContainsRune(c.View(), '\x1b') {
+		t.Fatal("no-color emitted escape sequences")
+	}
+
+	write("theme: does-not-exist")
+	c.execute("/reload")
+
+	if c.cfg.Palette == nil || c.codeBackground == "" {
+		t.Fatal("failed reload changed active theme")
+	}
+
+	c.cfg.NoColor = false
+
+	write("theme: ansi, code_background: true")
+	c.execute("/reload")
+
+	if c.cfg.Palette != nil || c.codeBackground != "" {
+		t.Fatal("ansi retained theme background")
+	}
+}

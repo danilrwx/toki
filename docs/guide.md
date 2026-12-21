@@ -109,7 +109,7 @@ Toki stores credentials in private files, **not an encrypted keychain**. Bash ru
 
 Set `TOKI_WELCOME=0` to skip the animated ibis in new chats. Typing dismisses it immediately.
 
-Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, Tab to complete and Enter to run. In lists and scrollable panels, Ctrl+P and Ctrl+N work like ↑ and ↓. Outside menus, Ctrl+P opens the model picker. The interface uses your terminal palette. Code fences with a recognized language tag (such as `go`, `python`, or `diff`) get syntax highlighting. Styling is display-only: the code block’s Copy button copies plain code, and saved responses and `-p` output keep the original Markdown.
+Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, Tab to complete and Enter to run. In lists and scrollable panels, Ctrl+P and Ctrl+N work like ↑ and ↓. Outside menus, Ctrl+P opens the model picker. By default, the interface uses your terminal palette. Code fences with a recognized language tag (such as `go`, `python`, or `diff`) get syntax highlighting. Styling is display-only: the code block’s Copy button copies plain code, and saved responses and `-p` output keep the original Markdown.
 
 | Action | Key or command |
 |---|---|
@@ -157,6 +157,42 @@ The input hint distinguishes shared and private Bash output. During a response, 
 **Temporary provider errors.** During automatic backoff, the activity line shows the HTTP status, countdown and next attempt. Esc cancels the wait. On HTTP 429, 502, 503 or 504, Toki retries the same model request up to twice after 1 and 2 seconds. A longer `Retry-After` takes precedence; over 30 seconds, Toki stops instead. Esc cancels the wait. There is no automatic replay of tools or partial streams. Reported usage, explicit quota exhaustion and cache refreshes disable retries.
 
 **Quick settings.** `/settings` shows categories, current values and an explanation of the selected setting. In the unfiltered list, Space toggles a checkbox. Choose Status line to open its editor. Type to filter, use ↑/↓ and Enter to choose, and Esc to go back. Enter saves the choice to the active configuration file, including a custom `--config` file. For example, `/settings extended off` sets `context.extended: false` immediately and on future launches. Mouse and Bash display use `ui.mouse` and `ui.show_bash`. `/settings effort low` saves `low` for the active model and applies it immediately. Other models keep their own defaults. `/reasoning` (also `/effort`) overrides it for the current chat. New chats use the saved default, and resumed chats keep their override only if that default has not changed. Model sets the launch default in `<config>.default-model` without switching the current chat. Use `/model`, `/effort`, `/mouse` or `/bash` for changes that leave these defaults alone. `keepalive` can incur charges; `environment all` may expose credentials. Existing `allow` and `deny` rules still apply.
+
+### Themes
+
+The default `ui.theme: ansi` keeps the terminal palette and does not query the terminal background. Select a built-in Base16 palette in the config:
+
+```yaml
+ui:
+  theme: github-dark
+  code_background: true
+```
+
+Built-in themes are `ansi`, `github-dark`, `github-light`, `gruvbox-dark`, `gruvbox-light`, `solarized-dark`, `solarized-light`, `dracula`, `nord`, `catppuccin-mocha` and `catppuccin-latte`. Named themes set foreground and background colors in the chat. They require a terminal that supports RGB colors. `ui.code_background` defaults to `false`. It shades code rows and the Copy header when a named theme is active. It has no effect with `ansi`. `--no-color` and `NO_COLOR` disable all colors. Run `/reload` after editing the config or a theme file.
+
+To add a theme named `new`, create `$XDG_CONFIG_HOME/toki/themes/new.yaml`. If `XDG_CONFIG_HOME` is unset or not absolute, use `~/.config/toki/themes/new.yaml`. The filename must contain only lowercase letters, digits, underscores and hyphens, and must start with a letter or digit. It must not match a built-in theme. Use six-digit hexadecimal strings for all 16 colors:
+
+```yaml
+scheme: My theme
+base00: '181818'
+base01: '282828'
+base02: '383838'
+base03: '585858'
+base04: 'b8b8b8'
+base05: 'd8d8d8'
+base06: 'e8e8e8'
+base07: 'f8f8f8'
+base08: 'ab4642'
+base09: 'dc9656'
+base0A: 'f7ca88'
+base0B: 'a1b56c'
+base0C: '86c1b9'
+base0D: '7cafc2'
+base0E: 'ba8baf'
+base0F: 'a16946'
+```
+
+A `palette` mapping containing the same keys is also supported. Prefixing a color with `#` is optional. Invalid, missing or conflicting themes cause a configuration error. Theme selection changes display only, not saved text or copied code.
 
 ### Status line
 

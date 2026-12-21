@@ -141,6 +141,10 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 		terminal: out, ctx: ctx, cfg: cfg, initial: input, workspace: workspace,
 		composer: composer{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, screenSize: screenSize{width: 80, height: 24},
 	}
+	if cfg.Palette != nil && cfg.UI.CodeBackground && !cfg.NoColor {
+		c.codeBackground = terminal.ThemeBackground(*cfg.Palette)
+	}
+
 	c.commandUsage = readCommandUsage(cfg.Paths.Config)
 	c.editor.ShowLineNumbers = false
 	c.editor.Prompt = inputPrompt

@@ -42,6 +42,10 @@ func codeLanguage(n ast.Node, source []byte) string {
 func ExpandTabs(s string) string { return strings.ReplaceAll(s, "\t", "    ") }
 
 func LayoutReply(raw string, width int) (string, []Button) {
+	return LayoutReplyWithBackground(raw, width, "")
+}
+
+func LayoutReplyWithBackground(raw string, width int, background string) (string, []Button) {
 	d := document{[]byte(raw), width}
 	root := parser.Parse(text.NewReader(d.source))
 
@@ -84,7 +88,13 @@ func LayoutReply(raw string, width int) (string, []Button) {
 				lead += " " + lang + " "
 			}
 
+			before := len(rows)
+
 			button("[ Copy ]", string(n.Lines().Value(d.source)), lead)
+
+			if background != "" && len(rows) > before {
+				rows[len(rows)-1] = shadeCodeRow(rows[len(rows)-1], width, background)
+			}
 
 			codeWidth := width
 			gutter := ""
@@ -95,7 +105,12 @@ func LayoutReply(raw string, width int) (string, []Button) {
 			}
 
 			for _, line := range strings.Split(ansi.Hardwrap(value, codeWidth, true), "\n") {
-				rows = append(rows, gutter+line)
+				line = gutter + line
+				if background != "" {
+					line = shadeCodeRow(line, width, background)
+				}
+
+				rows = append(rows, line)
 			}
 
 			rows = append(rows, Dim.Render(strings.Repeat("─", width)))
@@ -105,4 +120,9 @@ func LayoutReply(raw string, width int) (string, []Button) {
 	}
 
 	return strings.Join(rows, "\n"), buttons
+}
+
+func shadeCodeRow(line string, width int, background string) string {
+	padding := strings.Repeat(" ", max(0, width-ansi.StringWidth(line)))
+	return background + strings.ReplaceAll(line, "\x1b[0m", "\x1b[0m"+background) + padding + "\x1b[49m"
 }

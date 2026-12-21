@@ -30,6 +30,7 @@ import (
 
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/mcp"
+	"github.com/danilrwx/toki/internal/theme"
 )
 
 //go:embed config.example.yaml
@@ -62,9 +63,12 @@ func (cfg File) AgentSettings(alias string) agent.Settings {
 
 type File struct {
 	NoColor bool                `yaml:"-"`
+	Palette *theme.Palette      `yaml:"-"`
 	Paths   Paths               `yaml:"-"`
 	Context agent.ContextPolicy `yaml:"context"`
 	UI      struct {
+		Theme               string     `yaml:"theme"`
+		CodeBackground      bool       `yaml:"code_background"`
 		ResumeLastViewed    bool       `yaml:"resume_last_viewed"`
 		Mouse               *bool      `yaml:"mouse"`
 		ShowBash            bool       `yaml:"show_bash"`
@@ -116,6 +120,18 @@ func (cfg File) decode(config string, data []byte) (File, error) {
 	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return cfg, fmt.Errorf("%s: expected one YAML document", config)
 	}
+
+	themes := cfg.Paths.Themes
+	if themes == "" {
+		themes = filepath.Join(cfg.Paths.Config, "themes")
+	}
+
+	palette, err := theme.Load(themes, cfg.UI.Theme)
+	if err != nil {
+		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
+
+	cfg.Palette = palette
 
 	if err := cfg.Context.Validate(); err != nil {
 		return cfg, fmt.Errorf("%s: %w", config, err)
@@ -258,7 +274,7 @@ func (cfg File) RefreshLimits() bool {
 	return cfg.UI.SubscriptionRefresh == nil || *cfg.UI.SubscriptionRefresh
 }
 
-type Paths struct{ Home, Project, Config, Cache string }
+type Paths struct{ Home, Project, Config, Cache, Themes string }
 
 func LocalPaths() (Paths, error) {
 	home, err := os.UserHomeDir()
@@ -273,5 +289,10 @@ func LocalPaths() (Paths, error) {
 
 	cache, _ := os.UserCacheDir()
 
-	return Paths{Home: home, Project: cwd, Config: filepath.Join(home, ".config", "toki"), Cache: cache}, nil
+	configHome := os.Getenv("XDG_CONFIG_HOME")
+	if !filepath.IsAbs(configHome) {
+		configHome = filepath.Join(home, ".config")
+	}
+
+	return Paths{Home: home, Project: cwd, Config: filepath.Join(home, ".config", "toki"), Cache: cache, Themes: filepath.Join(configHome, "toki", "themes")}, nil
 }
