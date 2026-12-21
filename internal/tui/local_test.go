@@ -345,3 +345,19 @@ func TestStageSubmissionKeepsParkedDraftAndReviewOrder(t *testing.T) {
 		t.Fatal(drafts, err)
 	}
 }
+
+func TestReviewReleasesPreviousDraftAttachments(t *testing.T) {
+	c := testChat(t)
+	drafts := []agent.Input{{Text: "first", Images: []string{"screen"}}, {Text: "second", Images: []string{"other"}}}
+	c.reviewDrafts(drafts)
+
+	if drafts[0].Images != nil || len(c.images) != 1 || c.images[0] != "screen" {
+		t.Fatal("first attachment retained or lost")
+	}
+
+	c.afterDraftSent()
+
+	if drafts[1].Images != nil || c.recovered != nil || len(c.images) != 1 || c.images[0] != "other" {
+		t.Fatal("last attachment retained or lost")
+	}
+}

@@ -189,9 +189,7 @@ func (c *chat) afterDraftSent() {
 		c.setDraft(*c.queueDraft)
 		c.queueDraft = nil
 	} else if len(c.recovered) > 0 {
-		c.setDraft(c.recovered[0])
-		c.recovered = slices.Delete(c.recovered, 0, 1)
-		c.showRemaining()
+		c.reviewDrafts(c.recovered)
 	} else {
 		c.images, c.pastes = nil, nil
 		c.setInput("")
@@ -384,16 +382,6 @@ func (c *chat) recoverPending() {
 	inputs = append(inputs, c.unsentInputs()...)
 	c.queue, c.queuePicker, c.queueDraft, c.draft = nil, nil, nil, nil
 	c.picker = ""
-	drafts := recoveryDrafts(inputs)
-
-	c.recovered = nil
-	if len(drafts) == 0 {
-		c.setDraft(agent.Input{})
-	} else {
-		c.setDraft(drafts[0])
-		c.recovered = drafts[1:]
-		c.showRemaining()
-	}
-
+	c.reviewDrafts(recoveryDrafts(inputs))
 	c.draftDirty = true
 }

@@ -70,9 +70,7 @@ func (c *chat) recoverDraft() {
 	}
 
 	if len(drafts) > 0 {
-		c.setDraft(drafts[0])
-		c.recovered = drafts[1:]
-		c.showRemaining()
+		c.reviewDrafts(drafts)
 		c.add("Draft restored · not sent")
 	}
 }
@@ -117,8 +115,20 @@ func recoveryDrafts(inputs []agent.Input) []agent.Input {
 	return drafts
 }
 
-func (c *chat) showRemaining() {
-	if len(c.recovered) > 0 {
+// Take ownership of the list. A subslice alone keeps the first draft's
+// attachments alive even after the user clears the editor.
+func (c *chat) reviewDrafts(drafts []agent.Input) {
+	c.recovered = nil
+	if len(drafts) == 0 {
+		c.setDraft(agent.Input{})
+		return
+	}
+
+	c.setDraft(drafts[0])
+
+	drafts[0] = agent.Input{}
+	if len(drafts) > 1 {
+		c.recovered = drafts[1:]
 		c.add("More drafts to review · not queued")
 	}
 }
