@@ -221,9 +221,23 @@ func quoteMention(path string) bool {
 func (c *chat) completeFile() {
 	path := c.menu[c.selected].value
 	if strings.HasPrefix(c.mention, "@@") {
-		ref, err := c.agent.Session().Reference(path)
+		i := slices.IndexFunc(c.sessions, func(s agent.Summary) bool { return s.ID == path })
+		if i < 0 {
+			return
+		}
+
+		selected := c.sessions[i]
+		if selected.DifferentEndpoint() && (c.visible() == 0 || c.width < len(shareWarning)+4) {
+			c.add("! Widen the terminal to share text across endpoints")
+			return
+		}
+
+		ref, err := c.agent.Session().ReferenceSelected(selected)
 		if err != nil {
+			c.sessions = nil
+			c.suggest()
 			c.add("! " + err.Error())
+
 			return
 		}
 

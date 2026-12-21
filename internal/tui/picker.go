@@ -213,6 +213,8 @@ func (c *chat) sessionMenu(query string, reference bool) {
 	c.browser.filter(query)
 }
 
+const shareWarning = "Share text across endpoints · "
+
 func sessionChoices(list []agent.Summary, query string, tree, reference bool) []choice {
 	if tree && !reference {
 		return sessionTree(list, strings.ToLower(strings.TrimSpace(query)))
@@ -281,6 +283,10 @@ func sessionChoices(list []agent.Summary, query string, tree, reference bool) []
 		}
 
 		if rank(label, strings.ToLower(strings.TrimSpace(query))) >= 0 {
+			if reference && s.DifferentEndpoint() {
+				label = shareWarning + label
+			}
+
 			menu = append(menu, choice{s.ID, strings.Map(terminal.Clean, label)})
 		}
 	}

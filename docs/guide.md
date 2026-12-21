@@ -386,7 +386,7 @@ Editing a previous request starts a branch just before that message. Neither bra
 
 Handoff sends the current history to the selected provider and can cost as much as another full-context request. The extraction counts toward the source chat. The original remains intact. Preparing the draft alone does not make the new chat the latest saved conversation.
 
-`@@` exports only user and assistant text, not system instructions, tool calls or tool results. The source must have the same endpoint. Snapshots can still contain secrets.
+`@@` exports only user and assistant text, not system instructions, tool calls or tool results. Chats from another endpoint or connection are marked `Share text across endpoints`. Selecting one with Tab or Enter copies the text into the current session immediately, even before you send the draft. The current model can read the snapshot through Bash. It may contain secrets. Canceling the draft does not remove the file.
 
 ## Models
 

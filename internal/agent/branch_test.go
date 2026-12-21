@@ -406,3 +406,51 @@ func TestFailedReferenceKeepsPreviousOutput(t *testing.T) {
 		t.Fatal("published partial export")
 	}
 }
+
+func TestExplicitCrossEndpointReference(t *testing.T) {
+	home := t.TempDir()
+	source := persistedAgent(t, home)
+
+	target := persistedAgent(t, home).session
+	if err := source.IncludeLocal("pwd", "private-local"); err != nil {
+		t.Fatal(err)
+	}
+
+	target.Binding = "different"
+
+	list, err := target.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var selected Summary
+
+	for _, s := range list {
+		if s.ID == source.session.ID() {
+			selected = s
+		}
+	}
+
+	if !selected.DifferentEndpoint() {
+		t.Fatal("missing warning for binding change")
+	}
+
+	target.Endpoint = "new-target"
+	if _, err := target.ReferenceSelected(selected); err == nil {
+		t.Fatal("accepted stale selection")
+	}
+
+	target.Endpoint = source.session.Endpoint
+	if _, err := target.ReferenceSelected(selected); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(target.dir, "output", selected.ID+".log"))
+	if err != nil || !strings.Contains(string(data), "answer") || strings.Contains(string(data), "private-local") {
+		t.Fatal("invalid text snapshot", err)
+	}
+
+	if _, err := target.Reference(selected.ID); err == nil {
+		t.Fatal("selection changed default policy")
+	}
+}

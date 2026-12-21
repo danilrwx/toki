@@ -17,6 +17,8 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -2018,5 +2020,51 @@ func TestQueuePickerClosesAfterLastDelivery(t *testing.T) {
 
 	if c.activeOverlay() != noOverlay || c.editor.Value() != "draft" {
 		t.Fatal("empty queue still owns input")
+	}
+}
+
+func TestMentionCrossEndpoint(t *testing.T) {
+	home := t.TempDir()
+	start := func(url, alias string) *agent.Agent {
+		s, err := agent.OpenSessionAt(home, home, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(s.Close)
+
+		a, err := s.Start(agent.Model{ID: "test", URL: url, NoAuth: true}, alias, nil, "private system text")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return a
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"answer"}}]}`))
+	}))
+	defer srv.Close()
+
+	source := start(srv.URL+"/chat/completions", "source")
+	if _, err := source.Turn(t.Context(), "question"); err != nil {
+		t.Fatal(err)
+	}
+
+	c := testChat(t)
+
+	c.agent = start(srv.URL+"/other/chat/completions", "target")
+	for _, key := range []tea.KeyType{tea.KeyEnter, tea.KeyTab} {
+		c.setInput("see @@")
+
+		if len(c.menu) != 1 || !strings.Contains(ansi.Strip(c.View()), "Share text across endpoints") {
+			t.Fatal("missing warning", c.View())
+		}
+
+		c.Update(tea.KeyMsg{Type: key})
+
+		if !strings.Contains(c.editor.Value(), `$TOKI_OUTPUT/`+source.Session().ID()+`.log`) || strings.Contains(c.editor.Value(), "answer") {
+			t.Fatal("expected snapshot path only", c.editor.Value())
+		}
 	}
 }

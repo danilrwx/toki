@@ -28,6 +28,7 @@ import (
 )
 
 type Summary struct {
+	route                    referenceRoute
 	Pinned, Running, Draft   bool
 	Total                    Usage
 	ID, Alias, Title, Parent string
@@ -147,7 +148,7 @@ func (s *Session) List() ([]Summary, error) {
 		}
 
 		if saved.Title != "" {
-			list = append(list, Summary{Pinned: saved.Pinned, Running: saved.Running, Draft: saved.DraftOnly, Total: saved.Total, ID: dir.Name(), Title: saved.Title, Parent: saved.Parent, Alias: saved.Alias, Updated: updated, Current: dir.Name() == s.ID(), dir: saved.dir})
+			list = append(list, Summary{route: s.routeFrom(&saved), Pinned: saved.Pinned, Running: saved.Running, Draft: saved.DraftOnly, Total: saved.Total, ID: dir.Name(), Title: saved.Title, Parent: saved.Parent, Alias: saved.Alias, Updated: updated, Current: dir.Name() == s.ID(), dir: saved.dir})
 		}
 	}
 

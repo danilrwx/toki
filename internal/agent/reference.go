@@ -22,9 +22,34 @@ import (
 	"path/filepath"
 )
 
+// Bind an explicit picker selection to both chats and their connections.
+type referenceRoute struct {
+	sourceDir, targetDir           string
+	sourceEndpoint, targetEndpoint string
+	sourceBinding, targetBinding   string
+}
+
+func (s *Session) routeFrom(source *Session) referenceRoute {
+	return referenceRoute{source.dir, s.dir, source.Endpoint, s.Endpoint, source.Binding, s.Binding}
+}
+
+func (summary Summary) DifferentEndpoint() bool {
+	r := summary.route
+	return r.sourceEndpoint != r.targetEndpoint || r.sourceBinding != r.targetBinding
+}
+
+// ReferenceSelected permits cross-connection export only for the displayed selection.
+func (s *Session) ReferenceSelected(selected Summary) (string, error) {
+	return s.reference(selected.ID, &selected.route)
+}
+
 // Reference exports only the selected chat's visible text, never system
 // instructions, tool calls or tool results. The model can search it via Bash.
 func (s *Session) Reference(id string) (string, error) {
+	return s.reference(id, nil)
+}
+
+func (s *Session) reference(id string, selected *referenceRoute) (string, error) {
 	if s.dir == "" || s.root == "" || !validID(id) || s.ID() == id {
 		return "", errors.New("invalid thread reference")
 	}
@@ -34,7 +59,11 @@ func (s *Session) Reference(id string) (string, error) {
 		return "", err
 	}
 
-	if source.Endpoint != s.Endpoint || source.Binding != s.Binding {
+	if selected != nil {
+		if *selected != s.routeFrom(&source) {
+			return "", errors.New("chat connection changed; select the chat again")
+		}
+	} else if source.Endpoint != s.Endpoint || source.Binding != s.Binding {
 		return "", errors.New("cannot reference a chat from another endpoint")
 	}
 
