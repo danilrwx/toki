@@ -134,7 +134,7 @@ func (c *chat) reviewDrafts(drafts []agent.Input) {
 }
 
 func messageDraft(input agent.Input) agent.Input {
-	if strings.HasPrefix(strings.TrimSpace(input.Text), "/") || strings.HasPrefix(input.Text, "!") {
+	if IsSlashCommand(strings.TrimSpace(input.Text)) || strings.HasPrefix(input.Text, "!") {
 		return agent.Input{}
 	}
 

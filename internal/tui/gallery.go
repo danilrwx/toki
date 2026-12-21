@@ -205,7 +205,7 @@ func (c *chat) galleryKey(key string) bool {
 	default:
 		// Project text must not become a local command or a slash command.
 		text := p.text
-		if strings.HasPrefix(text, "!") || strings.HasPrefix(text, "/") {
+		if strings.HasPrefix(text, "!") || IsSlashCommand(text) {
 			text = "Prompt: " + text
 		}
 

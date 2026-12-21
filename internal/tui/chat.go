@@ -209,7 +209,7 @@ func (c *chat) Init() tea.Cmd {
 	focus := tea.Batch(c.editor.Focus(), checkIdle(), c.autoUpdate(), c.pollLimits(time.Now(), 5*time.Minute), c.refreshGit())
 	c.warnIdle(time.Now())
 
-	if strings.HasPrefix(c.initial, "/") {
+	if IsSlashCommand(c.initial) {
 		c.recoverDraft()
 
 		if c.editor.Value() != "" || len(c.images) > 0 {
@@ -592,7 +592,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			input := strings.TrimSpace(c.editor.Value())
 
 			command, _, _ := strings.Cut(input, " ")
-			if c.picker != "" || c.agent.Session().Alias == "" || (strings.HasPrefix(command, "/") && command != "/queue" && command != "/steer") {
+			if c.picker != "" || c.agent.Session().Alias == "" || (IsSlashCommand(command) && command != "/queue" && command != "/steer") {
 				c.add("Paste screenshots into a message, not a command")
 			} else if len(c.images) >= maxImages {
 				c.add("Up to 4 images per message")
