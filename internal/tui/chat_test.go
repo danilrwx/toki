@@ -582,6 +582,12 @@ func TestModelPickerKeysAndClick(t *testing.T) {
 	press(tea.KeyCtrlN)
 	press(tea.KeyTab)
 
+	if c.agent.Session().Alias != "main" || c.editor.Value() != "/model other" {
+		t.Fatal(c.View())
+	}
+
+	press(tea.KeyEnter)
+
 	if c.agent.Session().Alias != "other" || c.editor.Value() != "unfinished draft" {
 		t.Fatal(c.View())
 	}
@@ -2165,6 +2171,12 @@ func TestOpenSkillsPanel(t *testing.T) {
 	open()
 
 	if !strings.Contains(c.View(), "❯ review") {
+		t.Fatal(c.View())
+	}
+
+	press(tea.KeyTab)
+
+	if c.editor.Value() != "/skills review" || !c.skillsPanel() || strings.Contains(c.content, "Skill · review") {
 		t.Fatal(c.View())
 	}
 

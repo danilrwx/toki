@@ -32,6 +32,7 @@ import (
 
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/config"
+	"github.com/danilrwx/toki/internal/mcp"
 	"github.com/danilrwx/toki/internal/terminal"
 )
 
@@ -769,5 +770,129 @@ func TestHomeMention(t *testing.T) {
 		if len(c.menu) != 1 || c.menu[0].value != "local.go" {
 			t.Fatal(c.menu)
 		}
+	}
+}
+
+func TestTabCompletesModelWithoutSwitching(t *testing.T) {
+	c := testChat(t)
+	before := c.agent.Session().Alias
+	c.setInput("/model ")
+
+	if len(c.menu) == 0 {
+		t.Fatal("no models")
+	}
+
+	want := c.menu[c.selected].value
+	c.key(tea.KeyMsg{Type: tea.KeyTab})
+
+	if c.editor.Value() != want || c.agent.Session().Alias != before {
+		t.Fatalf("Tab changed model or failed to complete: %q, %q", c.editor.Value(), c.agent.Session().Alias)
+	}
+}
+
+func TestTabCompletesEverySlashCommandWithoutExecuting(t *testing.T) {
+	for _, item := range commands {
+		t.Run(strings.TrimPrefix(item.value, "/"), func(t *testing.T) {
+			c := testChat(t)
+
+			c.setInput("/")
+
+			found := false
+
+			for i, candidate := range c.menu {
+				if candidate.value == item.value {
+					c.selected = i
+					found = true
+
+					break
+				}
+			}
+
+			if !found {
+				t.Fatalf("missing command %q", item.value)
+			}
+
+			cmd := c.key(tea.KeyMsg{Type: tea.KeyTab})
+
+			if got := c.editor.Value(); got != item.value+" " {
+				t.Fatalf("got %q", got)
+			}
+
+			if cmd != nil || len(c.commandUsage) != 0 || c.agent.Session().Alias != "main" || c.cancel != nil || c.quitAfterTurn {
+				t.Fatalf("Tab executed %s", item.value)
+			}
+
+			cmd = c.key(tea.KeyMsg{Type: tea.KeyTab})
+
+			if cmd != nil || len(c.commandUsage) != 0 || c.agent.Session().Alias != "main" || c.cancel != nil || c.quitAfterTurn {
+				t.Fatalf("second Tab executed %s", item.value)
+			}
+		})
+	}
+}
+
+func TestTabCompletesSlashArgumentsWithoutExecuting(t *testing.T) {
+	for _, prefix := range []string{"/model ", "/models ", "/reasoning ", "/effort ", "/status ", "/context ", "/export ", "/settings ", "/settings model ", "/settings effort ", "/login ", "/logout ", "/mcp ", "/skills "} {
+		t.Run(strings.TrimSpace(prefix), func(t *testing.T) {
+			c := testChat(t)
+			c.cfg.Providers = map[string]config.Provider{"test": {Auth: "bearer"}}
+			c.cfg.Servers = mcp.Servers{"test": {URL: "https://example.test"}}
+
+			dir := filepath.Join(c.workspace.Root, "review")
+
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("Review changes"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			c.setInput(prefix)
+
+			if len(c.menu) == 0 {
+				t.Fatal("no choices")
+			}
+
+			want := c.menu[c.selected].value
+
+			cmd := c.key(tea.KeyMsg{Type: tea.KeyTab})
+
+			if got := strings.TrimSpace(c.editor.Value()); got != strings.TrimSpace(want) {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+
+			if cmd != nil || len(c.commandUsage) != 0 || c.agent.Session().Alias != "main" || c.cancel != nil {
+				t.Fatalf("Tab executed %s", prefix)
+			}
+		})
+	}
+}
+
+func TestTabCompletesSkillOnSmallScreen(t *testing.T) {
+	c := testChat(t)
+
+	dir := filepath.Join(c.workspace.Root, "review")
+
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("Review changes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c.Update(tea.WindowSizeMsg{Width: 30, Height: 7})
+
+	c.setInput("/skills rev")
+
+	if len(c.menu) != 1 {
+		t.Fatal(c.menu)
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyTab})
+
+	if c.editor.Value() != "/skills review" || len(c.commandUsage) != 0 {
+		t.Fatal(c.editor.Value())
 	}
 }

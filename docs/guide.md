@@ -126,7 +126,7 @@ Toki stores credentials in private files, **not an encrypted keychain**. Bash ru
 
 Set `TOKI_WELCOME=0` to skip the animated ibis in new chats. Typing dismisses it immediately.
 
-Type `/` to browse commands or `/help` to see shortcuts. Select with ↑/↓, complete with Tab and run with Enter. In lists, Ctrl+P and Ctrl+N also move up and down.
+Type `/` to browse commands or `/help` to see shortcuts. Select with ↑/↓, complete with Tab and run with Enter. In lists, Ctrl+P and Ctrl+N also move up and down. After a panel opens, Tab can have a panel-specific function; see its on-screen shortcuts.
 
 Toki uses your terminal colors by default. It highlights code blocks tagged with a language such as `go`, `python` or `diff`. Copy gives you plain code. Saved replies and `-p` output keep the original Markdown.
 
@@ -476,7 +476,7 @@ Hosts, IDs, limits and prices are examples. Use HTTPS except on `127.0.0.1`. Onl
 
 1. Press **Ctrl+P** or type `/model` or `/models`. Recent choices appear first.
 2. Type to filter. Move with ↑/↓ or Ctrl+P/Ctrl+N. Use ←/→ to preview reasoning effort.
-3. Press Enter to apply or Esc to cancel. Tab or a click also selects a model.
+3. Press Enter to apply or Esc to cancel. Tab completes the selected model without switching; a click switches it.
 
 Within one connection, Toki saves the selection with the chat. During a turn, the switch takes effect before the next queued prompt.
 

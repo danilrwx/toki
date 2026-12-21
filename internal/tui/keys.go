@@ -156,7 +156,7 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 		c.confirmation = [32]byte{}
 	}
 
-	if c.skillsPanel() && (key == "enter" || key == "tab") && (len(c.menu) == 0 || c.cancel != nil) {
+	if c.skillsPanel() && key == "enter" && (len(c.menu) == 0 || c.cancel != nil) {
 		return nil
 	}
 
@@ -428,8 +428,9 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 
 		return nil
 	case "tab":
-		if (c.modelMenu() || c.skillsPanel()) && len(c.menu) > 0 {
-			return c.key(tea.KeyMsg{Type: tea.KeyEnter})
+		if (c.modelMenu() || c.kind == "skills") && len(c.menu) > 0 {
+			c.setInput(c.menu[c.selected].value)
+			return nil
 		}
 
 		if value == "" && c.cancel == nil && c.editIndex == 0 && len(c.images) == 0 {
