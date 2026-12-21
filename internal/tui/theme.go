@@ -6,7 +6,6 @@ package tui
 import (
 	"strings"
 
-	"github.com/danilrwx/toki/internal/terminal"
 	"github.com/danilrwx/toki/internal/theme"
 )
 
@@ -20,6 +19,7 @@ func (c *chat) currentTheme() string {
 
 func (c *chat) themeChoices() []choice {
 	if c.themes == nil {
+		c.themeBackground = c.cfg.UI.CodeBackground
 		c.themes = theme.Available(c.cfg.Paths.ThemeDir())
 	}
 
@@ -47,9 +47,14 @@ func (c *chat) displayPalette() *theme.Palette {
 }
 
 func (c *chat) syncCodeBackground() {
-	bg := ""
-	if p := c.displayPalette(); p != nil && c.cfg.UI.CodeBackground && !c.cfg.NoColor {
-		bg = terminal.ThemeBackground(*p)
+	enabled := c.cfg.UI.CodeBackground
+	if c.themes != nil {
+		enabled = c.themeBackground
+	}
+
+	var bg *theme.Palette
+	if p := c.displayPalette(); p != nil && enabled && !c.cfg.NoColor {
+		bg = p
 	}
 
 	if bg == c.codeBackground {
@@ -76,12 +81,18 @@ func (c *chat) chooseTheme(name string) {
 		return
 	}
 
-	if err := c.cfg.SaveSetting("ui", "theme", name); err != nil {
+	bg := c.cfg.UI.CodeBackground
+	if c.themes != nil {
+		bg = c.themeBackground
+	}
+
+	if err := c.cfg.SaveTheme(name, bg); err != nil {
 		c.add("! Could not save theme · check the active config")
 		return
 	}
 
 	c.cfg.UI.Theme, c.cfg.Palette = name, p
+	c.cfg.UI.CodeBackground = bg
 	c.restoreDraft()
 	c.add("Theme · " + name)
 }

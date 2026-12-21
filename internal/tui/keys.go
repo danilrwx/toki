@@ -203,7 +203,12 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 		return cmd
 	}
 
-	if key == "esc" && c.modelMenu() {
+	if key == " " && !k.Paste && c.themes != nil && len(c.menu) > 0 {
+		c.themeBackground = !c.themeBackground
+		return nil
+	}
+
+	if key == "esc" && (c.modelMenu() || c.themes != nil) {
 		c.restoreDraft()
 		return nil
 	}
@@ -226,7 +231,7 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 
 	if key == " " && c.settingsPanel() && value == settingsPrefix && len(c.menu) > 0 {
 		switch strings.TrimPrefix(c.menu[c.selected].value, settingsPrefix) {
-		case "resume", "welcome", "updates", "quota", "mouse", "bash":
+		case "resume", "welcome", "updates", "quota", "mouse", "bash", "code_background":
 			return c.execute(value)
 		}
 	}

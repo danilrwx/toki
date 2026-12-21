@@ -89,7 +89,7 @@ func TestReloadThemeAndNoColor(t *testing.T) {
 	write("theme: github-dark, code_background: true")
 	c.execute("/reload")
 
-	if c.cfg.Palette == nil || c.codeBackground == "" {
+	if c.cfg.Palette == nil || c.codeBackground == nil {
 		t.Fatal("theme not applied")
 	}
 
@@ -105,7 +105,7 @@ func TestReloadThemeAndNoColor(t *testing.T) {
 	write("theme: does-not-exist")
 	c.execute("/reload")
 
-	if c.cfg.Palette == nil || c.codeBackground == "" {
+	if c.cfg.Palette == nil || c.codeBackground == nil {
 		t.Fatal("failed reload changed active theme")
 	}
 
@@ -114,7 +114,7 @@ func TestReloadThemeAndNoColor(t *testing.T) {
 	write("theme: ansi, code_background: true")
 	c.execute("/reload")
 
-	if c.cfg.Palette != nil || c.codeBackground != "" {
+	if c.cfg.Palette != nil || c.codeBackground != nil {
 		t.Fatal("ansi retained theme background")
 	}
 }

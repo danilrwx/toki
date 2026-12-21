@@ -30,7 +30,7 @@ const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
 	"resume": "Resume last viewed", "statusline": "Status line", "model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
-	"welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "action": "When context fills", "extended": "Extended context",
+	"code_background": "Code background", "welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "action": "When context fills", "extended": "Extended context",
 }
 
 func settingDuration(d time.Duration) string {
@@ -97,6 +97,7 @@ func (c *chat) settingsMenu(query string) {
 		{"after", delayLabel},
 		{"environment", inherit},
 		{"welcome", onOff(c.cfg.WelcomeEnabled())},
+		{"code_background", onOff(c.cfg.UI.CodeBackground)},
 		{"updates", onOff(c.cfg.UpdatesEnabled())},
 		{"quota", onOff(c.cfg.RefreshLimits())},
 		{"budget", budget},
@@ -214,6 +215,13 @@ func (c *chat) settings(arg string) tea.Cmd {
 		case "statusline":
 			c.restoreDraft()
 			return c.openStatuslineEditor()
+		case "code_background":
+			if !save("ui", "code_background", !c.cfg.UI.CodeBackground) {
+				return nil
+			}
+
+			c.cfg.UI.CodeBackground = !c.cfg.UI.CodeBackground
+			c.syncCodeBackground()
 		case "welcome":
 			if !save("ui", "welcome", !c.cfg.WelcomeEnabled()) {
 				return nil

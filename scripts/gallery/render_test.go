@@ -151,6 +151,8 @@ func paintFrame(t *testing.T, pane frame) *image.RGBA {
 					fg = violet
 				case "36":
 					fg = green
+				case "90":
+					fg = muted
 				case "39":
 					fg = cream
 				case "7":

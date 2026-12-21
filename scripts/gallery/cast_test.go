@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-const demoHeight = 27
+const demoHeight = 29
 
 func normalizeTimes(raw string) string {
 	raw = elapsed.ReplaceAllString(raw, "1s (↑")

@@ -94,8 +94,9 @@ type chat struct {
 	nextTitle     *string
 	quitAfterTurn bool
 
-	statuslineEdit *statuslineEditor
-	themes         map[string]*theme.Palette
+	statuslineEdit  *statuslineEditor
+	themes          map[string]*theme.Palette
+	themeBackground bool
 	terminalActions
 	runState
 	git            gitStatus
@@ -144,7 +145,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 		composer: composer{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, screenSize: screenSize{width: 80, height: 24},
 	}
 	if cfg.Palette != nil && cfg.UI.CodeBackground && !cfg.NoColor {
-		c.codeBackground = terminal.ThemeBackground(*cfg.Palette)
+		c.codeBackground = cfg.Palette
 	}
 
 	c.commandUsage = readCommandUsage(cfg.Paths.Config)
@@ -331,7 +332,7 @@ func (c *chat) send(text string) tea.Cmd {
 }
 
 func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if c.cfg.UI.CodeBackground {
+	if c.themes != nil || c.cfg.UI.CodeBackground {
 		defer c.syncCodeBackground()
 	}
 

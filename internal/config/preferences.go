@@ -28,6 +28,19 @@ import (
 // Edit the source document, never the expanded config with built-in providers,
 // discovered models and runtime state. Lock the directory across atomic renames.
 func (cfg File) SaveSetting(section, key string, value any) error {
+	return cfg.saveSettings(section, setting{key, value})
+}
+
+type setting struct {
+	key   string
+	value any
+}
+
+func (cfg File) SaveTheme(name string, background bool) error {
+	return cfg.saveSettings("ui", setting{"theme", name}, setting{"code_background", background})
+}
+
+func (cfg File) saveSettings(section string, settings ...setting) error {
 	path, err := filepath.EvalSymlinks(cfg.Path)
 	if err != nil {
 		return err
@@ -53,9 +66,12 @@ func (cfg File) SaveSetting(section, key string, value any) error {
 		return errors.New("invalid configuration; run tk config validate")
 	}
 
-	data, err := editSetting(raw, section, key, value)
-	if err != nil {
-		return err
+	data := raw
+	for _, s := range settings {
+		data, err = editSetting(data, section, s.key, s.value)
+		if err != nil {
+			return err
+		}
 	}
 
 	if _, err := (File{Paths: cfg.Paths}).decode(path, data); err != nil {

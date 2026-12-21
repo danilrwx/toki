@@ -22,10 +22,11 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/terminal"
+	"github.com/danilrwx/toki/internal/theme"
 )
 
 type transcript struct {
-	codeBackground string
+	codeBackground *theme.Palette
 	preview        string
 	lineClick      lineClick
 	flash          *lineFlash

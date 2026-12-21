@@ -19,6 +19,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/danilrwx/toki/internal/theme"
 )
 
 func TestCodeFenceDisplayAndCopy(t *testing.T) {
@@ -43,8 +45,8 @@ func TestCodeFenceDisplayAndCopy(t *testing.T) {
 			}
 
 			var code strings.Builder
-			for _, row := range rows[1 : len(rows)-1] {
-				code.WriteString(strings.TrimPrefix(row, "  "))
+			for _, row := range rows[:len(rows)-2] {
+				code.WriteString(strings.TrimPrefix(row, "▎  "))
 			}
 
 			if want := strings.TrimSuffix(ExpandTabs(payload), "\n"); code.String() != want {
@@ -64,26 +66,59 @@ func TestHighlightCodeStripsControls(t *testing.T) {
 	}
 }
 
-func TestCodeBackgroundIncludesHeaderAndPreservesCopy(t *testing.T) {
-	const (
-		bg      = "\x1b[48;2;1;2;3m"
-		payload = "hello\n\nworld\n"
-	)
+func TestOnlyShadedCodeHasVerticalPadding(t *testing.T) {
+	const payload = "hello\n\nworld\n"
 
-	view, buttons := LayoutReplyWithBackground("```go\n"+payload+"```", 20, bg)
-	rows := strings.Split(view, "\n")
+	palette := theme.Palette{1: "#0a141e"}
+	raw := "```go\n" + payload + "```"
+	view, buttons := LayoutReplyWithBackground(raw, 20, &palette)
+	plain, plainButtons := LayoutReply(raw, 20)
 
-	if len(buttons) != 1 || buttons[0].Text != payload || buttons[0].Row != 0 {
-		t.Fatalf("buttons: %+v", buttons)
+	want := Button{Row: 5, Start: 10, End: 16, Text: payload}
+	plainWant := want
+
+	plainWant.Row--
+	if len(buttons) != 1 || buttons[0] != want || len(plainButtons) != 1 || plainButtons[0] != plainWant {
+		t.Fatal(buttons, plainButtons)
 	}
 
-	for i := 0; i < len(rows)-1; i++ {
-		if !strings.HasPrefix(rows[i], bg) || !strings.HasSuffix(rows[i], "\x1b[49m") || ansi.StringWidth(rows[i]) != 20 {
-			t.Errorf("row %d: %q", i, rows[i])
+	rows := strings.Split(view, "\n")
+
+	unshaded := strings.Split(plain, "\n")
+	if len(rows) != 7 || len(unshaded) != 5 || ansi.Strip(rows[5]) != "▎  go  ·  ⧉ Copy    " || ansi.Strip(rows[1]) != "▎  hello            " {
+		t.Fatal(ansi.Strip(view))
+	}
+
+	for _, i := range []int{0, 6} {
+		if strings.TrimSpace(ansi.Strip(rows[i])) != "▎" {
+			t.Fatal("missing code padding")
 		}
 	}
 
-	if strings.Contains(rows[len(rows)-1], bg) {
-		t.Fatal("background leaked to border")
+	for i, line := range unshaded {
+		if strings.TrimRight(ansi.Strip(rows[i+1]), " ") != strings.TrimRight(ansi.Strip(line), " ") {
+			t.Fatal("unexpected layout change", i)
+		}
+	}
+
+	for i, row := range rows {
+		if !strings.HasPrefix(row, "\x1b[48;2;10;20;30m") || !strings.HasSuffix(row, "\x1b[49m") || ansi.StringWidth(row) != 20 || !strings.HasPrefix(ansi.Strip(row), "▎") {
+			t.Errorf("row %d: %q", i, row)
+		}
+	}
+}
+
+func TestShadedCodeNarrowWidths(t *testing.T) {
+	for width := 8; width <= 24; width++ {
+		rows, button := codeBlock("long-language-name", "界界界界界界界界界界", width, &theme.Palette{})
+		if button.Row != len(rows)-2 || !strings.HasSuffix(ansi.Cut(ansi.Strip(rows[button.Row]), button.Start, button.End), "Copy") {
+			t.Fatal(width, "missing Copy")
+		}
+
+		for _, row := range rows {
+			if ansi.StringWidth(row) != width {
+				t.Fatal(width, ansi.Strip(row))
+			}
+		}
 	}
 }

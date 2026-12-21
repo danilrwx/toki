@@ -198,7 +198,7 @@ Use `/model`, `/effort` (or `/reasoning`), `/mouse` and `/bash` for temporary ch
 
 ### Themes
 
-Use `/theme` to preview built-in and valid custom themes in the chat. Type to filter, move with ↑/↓, press Enter to save `ui.theme` in the active config, or Esc to cancel. Choose `ansi` to restore terminal colors. `--no-color` and `NO_COLOR` disable the color preview.
+Use `/theme` to preview built-in and valid custom themes in the chat. Type to filter, move with ↑/↓, and press Space to toggle the code background. Enter saves both settings in the active config. Esc cancels both changes. You can also toggle **Code background** directly in `/settings`. Choose `ansi` to restore terminal colors. `--no-color` and `NO_COLOR` disable the color preview.
 
 The default `ui.theme: ansi` keeps the terminal palette and does not query the terminal background. Select a built-in Base16 palette in the config:
 
@@ -208,7 +208,7 @@ ui:
   code_background: true
 ```
 
-Built-in themes are `ansi`, `github-dark`, `github-light`, `gruvbox-dark`, `gruvbox-light`, `solarized-dark`, `solarized-light`, `dracula`, `nord`, `catppuccin-mocha` and `catppuccin-latte`. Named themes set foreground and background colors in the chat. They require a terminal that supports RGB colors. `ui.code_background` defaults to `false`. It shades code rows and the Copy header when a named theme is active. It has no effect with `ansi`. `--no-color` and `NO_COLOR` disable all colors. Run `/reload` after editing the config or a theme file.
+Built-in themes are `ansi`, `github-dark`, `github-light`, `gruvbox-dark`, `gruvbox-light`, `solarized-dark`, `solarized-light`, `dracula`, `nord`, `catppuccin-mocha` and `catppuccin-latte`. Named themes set foreground and background colors in the chat. They require a terminal that supports RGB colors. `ui.code_background` defaults to `false`. With a named theme, it fills the entire block, including the footer, with `base01`. Only shaded blocks have a blank row above the code and below the footer. It has no effect with `ansi`. `--no-color` and `NO_COLOR` disable all colors. Run `/reload` after editing the config or a theme file.
 
 To add a theme named `new`, create `$XDG_CONFIG_HOME/toki/themes/new.yaml`. If `XDG_CONFIG_HOME` is unset or not absolute, use `~/.config/toki/themes/new.yaml`. The filename must contain only lowercase letters, digits, underscores and hyphens, and must start with a letter or digit. It must not match a built-in theme. Use six-digit hexadecimal strings for all 16 colors:
 
@@ -281,7 +281,7 @@ Toki skips widgets with no data. It shortens or hides widgets when the terminal 
 
 After 15 seconds of work Toki notifies the terminal once per completed queue. Failures notify immediately; cancellation stays silent. Set `ui.notifications.enabled: false` to disable, `ui.notifications.after: 30s` to change the delay or `ui.notifications.only_unfocused: false` to include focused terminals. Without focus reports Toki cannot suppress focused notifications. Unsupported terminals get a bell. OSC notifications through tmux require passthrough.
 
-**Code copy and quotes.** Click `[ Copy ]` in a code block header to copy the original code. Left drag copies the selection. Right drag appends it to the draft as a Markdown quote without sending it. A double-click copies (left) or quotes (right) the whole line and briefly highlights it. You can scroll with the wheel while holding either button; the selection stays anchored to the transcript.
+**Code copy and quotes.** Click `⧉ Copy` at the bottom left of a code block to copy the original code. Left drag copies the selection. Right drag appends it to the draft as a Markdown quote without sending it. A double-click copies (left) or quotes (right) the whole line and briefly highlights it. You can scroll with the wheel while holding either button; the selection stays anchored to the transcript.
 
 **Mouse copy.** Release the left button to copy the selection. Toki tries a local clipboard writer first, using `xclip` or `xsel` first on Xorg and `wl-copy` first on Wayland or headless Box, then sends OSC 52 to the terminal. The terminal or SSH bridge must allow clipboard writes. In Box, enable `clipboard_write: true` only for trusted targets; inside tmux, `set-clipboard` must allow applications to copy. If the terminal takes over mouse selection (for example with Shift held), its own copy behavior applies instead.
 

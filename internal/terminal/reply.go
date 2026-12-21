@@ -20,6 +20,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
+
+	"github.com/danilrwx/toki/internal/theme"
 )
 
 // Coordinates are in the wrapped transcript, before the two-column indent.
@@ -42,10 +44,10 @@ func codeLanguage(n ast.Node, source []byte) string {
 func ExpandTabs(s string) string { return strings.ReplaceAll(s, "\t", "    ") }
 
 func LayoutReply(raw string, width int) (string, []Button) {
-	return LayoutReplyWithBackground(raw, width, "")
+	return LayoutReplyWithBackground(raw, width, nil)
 }
 
-func LayoutReplyWithBackground(raw string, width int, background string) (string, []Button) {
+func LayoutReplyWithBackground(raw string, width int, background *theme.Palette) (string, []Button) {
 	d := document{[]byte(raw), width}
 	root := parser.Parse(text.NewReader(d.source))
 
@@ -53,23 +55,6 @@ func LayoutReplyWithBackground(raw string, width int, background string) (string
 		rows    []string
 		buttons []Button
 	)
-
-	button := func(title, payload string, lead string) {
-		if width < ansi.StringWidth(title) {
-			return
-		}
-
-		start := width - ansi.StringWidth(title)
-		line := ansi.Truncate(lead, max(0, start-1), "")
-
-		line += strings.Repeat("─", max(0, start-ansi.StringWidth(line)-1))
-		if start > 0 {
-			line += " "
-		}
-
-		buttons = append(buttons, Button{Row: len(rows), Start: start, End: width, Text: payload})
-		rows = append(rows, Dim.Render(line)+Accent.Render(title))
-	}
 
 	for n := root.FirstChild(); n != nil; n = n.NextSibling() {
 		value := ExpandTabs(d.render(n))
@@ -83,37 +68,18 @@ func LayoutReplyWithBackground(raw string, width int, background string) (string
 
 		switch n.(type) {
 		case *ast.FencedCodeBlock, *ast.CodeBlock:
-			lead := "─"
-			if lang := codeLanguage(n, d.source); lang != "" {
-				lead += " " + lang + " "
+			lang := codeLanguage(n, d.source)
+			payload := string(n.Lines().Value(d.source))
+
+			block, button := codeBlock(lang, value, width, background)
+			if button.End > 0 {
+				button.Row += len(rows)
+				button.Text = payload
+				buttons = append(buttons, button)
 			}
 
-			before := len(rows)
+			rows = append(rows, block...)
 
-			button("[ Copy ]", string(n.Lines().Value(d.source)), lead)
-
-			if background != "" && len(rows) > before {
-				rows[len(rows)-1] = shadeCodeRow(rows[len(rows)-1], width, background)
-			}
-
-			codeWidth := width
-			gutter := ""
-
-			if width >= 12 {
-				codeWidth -= 2
-				gutter = "  "
-			}
-
-			for _, line := range strings.Split(ansi.Hardwrap(value, codeWidth, true), "\n") {
-				line = gutter + line
-				if background != "" {
-					line = shadeCodeRow(line, width, background)
-				}
-
-				rows = append(rows, line)
-			}
-
-			rows = append(rows, Dim.Render(strings.Repeat("─", width)))
 		default:
 			rows = append(rows, strings.Split(ansi.Hardwrap(value, width, true), "\n")...)
 		}
@@ -122,7 +88,74 @@ func LayoutReplyWithBackground(raw string, width int, background string) (string
 	return strings.Join(rows, "\n"), buttons
 }
 
-func shadeCodeRow(line string, width int, background string) string {
-	padding := strings.Repeat(" ", max(0, width-ansi.StringWidth(line)))
-	return background + strings.ReplaceAll(line, "\x1b[0m", "\x1b[0m"+background) + padding + "\x1b[49m"
+// codeBlock adds vertical padding only to shaded blocks.
+func codeBlock(lang, code string, width int, background *theme.Palette) ([]string, Button) {
+	bg := ""
+	if background != nil {
+		bg = ThemeBackground(*background)
+	}
+
+	inset := min(3, max(0, width-2))
+	right := min(2, max(0, width-inset-4))
+	inner := max(1, width-inset-right)
+
+	prefix := ""
+	if inset > 0 {
+		prefix = "\x1b[90m▎\x1b[39m" + strings.Repeat(" ", inset-1)
+	}
+
+	var rows []string
+
+	appendRow := func(line string) {
+		row := prefix + line
+		if bg != "" {
+			row = bg + strings.ReplaceAll(row, "\x1b[0m", "\x1b[0m"+bg) + strings.Repeat(" ", max(0, width-ansi.StringWidth(row))) + "\x1b[49m"
+		}
+
+		rows = append(rows, row)
+	}
+
+	if bg != "" {
+		appendRow("")
+	}
+
+	for _, line := range strings.Split(ansi.Hardwrap(code, inner, true), "\n") {
+		appendRow(line)
+	}
+
+	if inner < 4 {
+		if bg != "" {
+			appendRow("")
+		}
+
+		return rows, Button{}
+	}
+
+	action := "⧉ Copy"
+	if ansi.StringWidth(action) > inner {
+		action = "Copy"
+	}
+
+	label := ""
+
+	if lang != "" {
+		const sep = "  ·  "
+
+		room := inner - ansi.StringWidth(action+sep)
+		if room >= ansi.StringWidth(lang) {
+			label = lang + sep
+		}
+	}
+
+	appendRow("")
+
+	start := inset + ansi.StringWidth(label)
+	button := Button{Row: len(rows), Start: start, End: start + ansi.StringWidth(action)}
+	appendRow("\x1b[90m" + label + action + "\x1b[39m")
+
+	if bg != "" {
+		appendRow("")
+	}
+
+	return rows, button
 }

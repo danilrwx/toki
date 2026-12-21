@@ -378,7 +378,7 @@ func (c *chat) editorHint() string {
 			return c.activityLabel()
 		}
 	} else if c.themes != nil && len(c.menu) > 0 {
-		hint := "↑↓ preview · Enter save · Esc cancel"
+		hint := "↑↓ preview · Space code background: " + onOff(c.themeBackground) + " · Enter save · Esc cancel"
 		if c.cfg.NoColor {
 			hint = "Colors disabled · Enter save · Esc cancel"
 		}

@@ -70,9 +70,9 @@ func (c *chat) reload() tea.Cmd {
 	c.agent.AddSkill(instructions)
 	c.expanded = cfg.UI.ShowBash
 
-	c.codeBackground = ""
+	c.codeBackground = nil
 	if cfg.Palette != nil && cfg.UI.CodeBackground && !cfg.NoColor {
-		c.codeBackground = terminal.ThemeBackground(*cfg.Palette)
+		c.codeBackground = cfg.Palette
 	}
 
 	for i := range c.thread {

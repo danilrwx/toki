@@ -29,7 +29,7 @@ func colorSequence(color string, background bool) string {
 	return fmt.Sprintf("\x1b[%d;2;%d;%d;%dm", code, value>>16, value>>8&255, value&255)
 }
 
-// Background returns an SGR sequence for the code-block surface.
+// ThemeBackground returns the Base16 code surface.
 func ThemeBackground(p theme.Palette) string { return colorSequence(p[1], true) }
 
 // Render maps terminal palette colors to Base16 and applies the theme's

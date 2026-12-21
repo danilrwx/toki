@@ -463,7 +463,7 @@ func TestReplyButtonsAfterScrollAndResize(t *testing.T) {
 	row := second.Row - c.view.YOffset
 
 	rows := strings.Split(ansi.Strip(c.View()), "\n")
-	if row < 0 || row >= c.visibleRows() || !strings.Contains(rows[row], "[ Copy ]") {
+	if row < 0 || row >= c.visibleRows() || !strings.Contains(rows[row], "Copy") {
 		t.Fatal(c.View())
 	}
 

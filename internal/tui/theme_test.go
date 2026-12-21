@@ -28,13 +28,13 @@ func TestThemePreview(t *testing.T) {
 
 	key(tea.KeyDown)
 
-	if c.displayPalette() == nil || c.cfg.Palette != nil || c.codeBackground == "" || !strings.Contains(c.View(), "48;2;") {
+	if c.displayPalette() == nil || c.cfg.Palette != nil || c.codeBackground == nil || !strings.Contains(c.View(), "48;2;") {
 		t.Fatal("missing live preview")
 	}
 
 	key(tea.KeyEsc)
 
-	if c.displayPalette() != nil || c.codeBackground != "" || c.editor.Value() != "" {
+	if c.displayPalette() != nil || c.codeBackground != nil || c.editor.Value() != "" {
 		t.Fatal("preview not canceled")
 	}
 
@@ -68,7 +68,43 @@ func TestThemePreview(t *testing.T) {
 	c.setInput("/theme ansi")
 	key(tea.KeyEnter)
 
-	if c.cfg.Palette != nil || c.codeBackground != "" || c.cfg.UI.Theme != "ansi" {
+	if c.cfg.Palette != nil || c.codeBackground != nil || c.cfg.UI.Theme != "ansi" {
 		t.Fatal("cannot restore terminal colors")
+	}
+}
+
+func TestThemeBackgroundToggle(t *testing.T) {
+	c := testChat(t)
+	c.cfg.Paths.Themes = t.TempDir()
+	key := func(k tea.KeyType) { c.Update(tea.KeyMsg{Type: k}) }
+
+	c.setInput("/theme nord")
+	key(tea.KeySpace)
+
+	if c.codeBackground == nil || c.cfg.UI.CodeBackground {
+		t.Fatal("expected temporary background")
+	}
+
+	key(tea.KeyEsc)
+
+	if c.codeBackground != nil || c.cfg.UI.CodeBackground {
+		t.Fatal("cancel kept background")
+	}
+
+	c.setInput("/theme nord")
+	key(tea.KeySpace)
+	key(tea.KeyEnter)
+
+	saved, err := c.cfg.Paths.Inspect(c.cfg.Path)
+	if err != nil || !saved.UI.CodeBackground || saved.UI.Theme != "nord" || c.codeBackground == nil {
+		t.Fatal("theme and background not saved", err)
+	}
+
+	c.setInput("/settings code_background")
+	key(tea.KeyEnter)
+
+	saved, err = c.cfg.Paths.Inspect(c.cfg.Path)
+	if err != nil || saved.UI.CodeBackground || saved.UI.Theme != "nord" || c.codeBackground != nil {
+		t.Fatal("settings toggle failed", err)
 	}
 }

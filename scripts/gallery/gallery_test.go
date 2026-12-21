@@ -282,11 +282,11 @@ providers:
 
 	const draft = "Add a test for limit = 0. Keep the public API unchanged."
 	keys("C-o")
-	frames["inspect"] = wait("sed -i", "now passes", "[ Copy ]")
+	frames["inspect"] = wait("sed -i", "now passes", "Copy")
 	keys(draft)
-	frames["chat"] = wait("sed -i", "Fix the off-by-one", "┃ "+draft, "~$0.008503", "[ Copy ]")
+	frames["chat"] = wait("sed -i", "Fix the off-by-one", "┃ "+draft, "~$0.008503", "Copy")
 	plain := ansi.ReplaceAllString(frames["chat"].raw, "")
-	if !strings.Contains(plain, "\n    -    return attempt > limit\n    +    return attempt >= limit\n") {
+	if !strings.Contains(plain, "\n  ▎  -    return attempt > limit\n  ▎  +    return attempt >= limit\n") {
 		t.Error("the removed and added lines are not aligned")
 	}
 
