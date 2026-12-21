@@ -43,7 +43,7 @@ func TestStreamPreviewIsTransient(t *testing.T) {
 	c.stream.append("**\n\n" + strings.Repeat("row\n\n", 50))
 	c.Update(tick{})
 	c.view.SetYOffset(1)
-	c.stream.append("tail")
+	c.stream.append("tail\n\n```go\nvar x = 1")
 	c.Update(tick{})
 
 	if c.view.YOffset != 1 || !strings.Contains(c.content, "tail") {
@@ -52,7 +52,7 @@ func TestStreamPreviewIsTransient(t *testing.T) {
 
 	c.Update(result{err: context.Canceled})
 
-	if strings.Contains(c.content, "preview") || c.lastAnswer != "" || c.stream != nil {
+	if strings.Contains(c.content, "preview") || c.lastAnswer != "" || c.stream != nil || len(c.buttons) != 0 {
 		t.Fatal(c.content)
 	}
 }
@@ -147,5 +147,48 @@ data: [DONE]
 
 	if !strings.Contains(c.content, "Recap · ") || !strings.Contains(c.content, "2 tool calls") || requests.Load() != 2 {
 		t.Fatal(c.content)
+	}
+}
+
+func TestStreamingCodeAndDiagram(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.send("show examples")
+	defer c.cancel()
+
+	n := len(c.thread)
+	push := func(delta string) { c.stream.append(delta); c.Update(tick{}) }
+	push("Example\n\n```go\nvar x = 1")
+
+	if !strings.Contains(ansi.Strip(c.content), "▎  var x = 1") || len(c.buttons) != 1 {
+		t.Fatal(c.content)
+	}
+
+	push("\n```\n\n```mermaid\nflowchart LR\nA[Start] -->")
+
+	if !strings.Contains(ansi.Strip(c.content), "flowchart LR") {
+		t.Fatal(c.content)
+	}
+
+	push(" B[End]\n")
+
+	if !strings.Contains(c.content, "▶") || len(c.thread) != n || len(c.buttons) != 2 {
+		t.Fatal(c.content)
+	}
+
+	push("```\n\nMore text")
+
+	rows := strings.Split(ansi.Strip(c.content), "\n")
+	for row, b := range c.buttons {
+		if !strings.Contains(rows[row], "Copy") || (b.Text != "var x = 1\n" && b.Text != "flowchart LR\nA[Start] --> B[End]\n") {
+			t.Fatalf("button %+v at %d: %s", b, row, c.content)
+		}
+	}
+
+	preview := c.content
+	c.Update(result{answer: c.preview})
+
+	if !strings.HasPrefix(c.content, preview+"\n\n") || len(c.buttons) != 2 || len(c.thread) != n+2 {
+		t.Fatalf("preview changed on completion: %s", c.content)
 	}
 }

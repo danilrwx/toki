@@ -396,7 +396,7 @@ Handoff sends the current history to the selected provider and can cost as much 
 
 ## Models
 
-Interactive chats show text as it arrives from **OpenAI-compatible Chat Completions**, **OpenAI Responses**, and **Anthropic Messages**. Only completed replies enter the conversation. Toki waits for the complete tool batch before running commands. Providers that return a single JSON response show the answer all at once.
+Interactive chats show text as it arrives from **OpenAI-compatible Chat Completions**, **OpenAI Responses**, and **Anthropic Messages**. Code blocks and supported Mermaid diagrams render as the reply streams. `Copy` copies the source received so far. Only completed replies enter the conversation. Toki waits for the complete tool batch before running commands. Providers that return a single JSON response show the answer all at once.
 
 Toki supports all three protocols. Configure each connection once, then use an alias or the provider name and a full model ID. Only the first slash separates them: `team/vendor/coder` sends `vendor/coder` upstream.
 

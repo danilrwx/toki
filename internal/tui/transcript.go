@@ -76,6 +76,20 @@ func (c *transcript) toggleBash() {
 	c.reflow()
 }
 
+func (c *transcript) layoutReply(item *entry, row int) string {
+	if item.columns != c.view.Width {
+		item.rendered, item.buttons = terminal.LayoutReplyWithBackground(item.text, max(1, c.view.Width-2), c.codeBackground)
+		item.columns = c.view.Width
+	}
+
+	for _, button := range item.buttons {
+		button.Row += row
+		c.buttons[button.Row] = button
+	}
+
+	return item.rendered
+}
+
 func (c *transcript) reflow() {
 	thread := c.thread
 
@@ -114,16 +128,7 @@ func (c *transcript) reflow() {
 
 		switch prefix {
 		case "":
-			if item.columns != c.view.Width {
-				item.rendered, item.buttons = terminal.LayoutReplyWithBackground(text, max(1, c.view.Width-2), c.codeBackground)
-				item.columns = c.view.Width
-			}
-
-			text = item.rendered
-			for _, button := range item.buttons {
-				button.Row += row
-				c.buttons[button.Row] = button
-			}
+			text = c.layoutReply(item, row)
 		case "stats":
 			if item.rendered != "" {
 				text = item.rendered
@@ -161,8 +166,8 @@ func (c *transcript) reflow() {
 	}
 
 	if c.preview != "" {
-		width := max(1, c.view.Width-2)
-		text := ansi.Hardwrap(terminal.ExpandTabs(terminal.Markdown(c.preview, width)), width, true)
+		// Render the current snapshot without committing it to the transcript.
+		text := c.layoutReply(&entry{text: strings.Map(terminal.Clean, c.preview)}, row)
 		blocks = append(blocks, "  "+strings.ReplaceAll(text, "\n", "\n  "))
 	}
 
