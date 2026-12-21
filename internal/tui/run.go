@@ -37,6 +37,12 @@ const (
 	runningShell
 )
 
+// These operations have no steering or queue consumer. Keep editing local
+// until the writer finishes and the session is safe to inspect again.
+func (op operation) draftOnly() bool {
+	return op == runningShell || op == generatingBrief || op == compacting || op == askingAside
+}
+
 // The worker never waits for the UI. Sample its text at the UI tick rate.
 type replyPreview struct {
 	mu   sync.Mutex
@@ -62,6 +68,7 @@ func (p *replyPreview) snapshot() string {
 }
 
 type runState struct {
+	pendingHandoff    *handoffResult
 	submitted         *agent.Input
 	committed         func() int
 	retryWait         agent.RetryWait

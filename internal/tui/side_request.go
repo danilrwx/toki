@@ -39,6 +39,9 @@ func (c *chat) startHandoff(goal string) tea.Cmd {
 
 	a := c.agent
 
+	c.pastes = nil
+	c.restoreDraft()
+
 	return c.begin(generatingBrief, func(ctx context.Context) tea.Msg {
 		brief, usage, err := a.Handoff(ctx, goal)
 		return handoffResult{goal, brief, usage, err}
@@ -47,6 +50,11 @@ func (c *chat) startHandoff(goal string) tea.Cmd {
 
 func (c *chat) finishHandoff(m handoffResult) {
 	c.finish()
+	// Keep the command available for retry only if the user has not started a draft.
+	input := c.currentInput()
+	if (c.stopping || m.err != nil) && input.Text == "" && len(input.Images) == 0 {
+		c.setInput("/handoff " + c.foldPaste(m.goal))
+	}
 
 	if c.stopping || errors.Is(m.err, context.Canceled) {
 		c.add("Handoff cancelled")
@@ -76,7 +84,21 @@ func (c *chat) finishHandoff(m handoffResult) {
 		return
 	}
 
+	rest := c.recovered
+	if c.queueDraft != nil {
+		rest = append([]agent.Input{*c.queueDraft}, rest...)
+	}
+
+	if input.Text != "" || len(input.Images) > 0 {
+		rest = append([]agent.Input{input}, rest...)
+	}
+
 	c.open(child)
+
+	if len(rest) > 0 {
+		c.recovered = rest
+		c.add("More drafts to review · not queued")
+	}
 
 	c.add("Handoff · review and edit before sending" + tokenStats(m.usage))
 	c.setInput(draft)

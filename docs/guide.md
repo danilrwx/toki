@@ -310,7 +310,9 @@ Esc removes the last attachment before it cancels a turn. Ctrl+C cancels directl
 
 ### Steer or queue a message
 
-**While Toki works**, choose when your next message should take effect:
+During local Bash (`!` or `!!`), `/btw`, `/compact` and `/handoff`, you can edit and paste into the draft. Enter and Ctrl+Q do not submit it. Esc or Ctrl+C cancels the operation without clearing the draft. After a successful handoff, review the generated brief first. Text and images entered while waiting return as a separate draft after you send or skip the brief.
+
+**While Toki answers**, choose when your next message should take effect:
 
 - **Enter or `/steer TEXT` steers the current task.** Up to 16 corrections can wait independently of the follow-up queue. The running command finishes. Toki skips unstarted commands in the batch and sends your correction at the next step. If a final answer was already in flight, it follows up automatically.
 - **Ctrl+Q or `/queue TEXT` schedules a separate task.** Up to 16 tasks wait in order. Each starts after the previous answer is saved. Ctrl+Enter also works when the terminal distinguishes it from Enter.

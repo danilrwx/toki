@@ -68,7 +68,7 @@ func (c *chat) contextLabel() string {
 }
 
 func (c *chat) modelMenu() bool {
-	return c.picker == "" && c.editIndex == 0 && (strings.HasPrefix(c.editor.Value(), "/model ") || strings.HasPrefix(c.editor.Value(), "/models "))
+	return !c.operation.draftOnly() && c.picker == "" && c.editIndex == 0 && (strings.HasPrefix(c.editor.Value(), "/model ") || strings.HasPrefix(c.editor.Value(), "/models "))
 }
 
 func (c *choiceList) menuStart(n int) int { return min(max(0, c.selected-n/2), len(c.menu)-n) }
@@ -531,6 +531,10 @@ func (c *chat) editorHint() string {
 	} else if len(c.images) > 0 {
 		label := strings.TrimSpace(imageLabel(len(c.images)))
 		if c.width >= 48 && c.height >= 10 {
+			if c.operation.draftOnly() {
+				return terminal.Dim.Render(ansi.Truncate(label+" · Draft only · Esc Cancel operation", c.width, "…"))
+			}
+
 			if c.operation == answering {
 				label += " · Enter Redirect · Ctrl+Q Queue"
 			} else {

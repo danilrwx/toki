@@ -28,6 +28,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/terminal"
 )
 
 func TestHandoffDraft(t *testing.T) {
@@ -97,7 +98,20 @@ func TestHandoffDraft(t *testing.T) {
 			t.Fatal("no handoff")
 		}
 
+		if i == 1 {
+			c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("follow up")})
+			c.Update(tea.KeyMsg{Type: tea.KeyCtrlV})
+		}
+
 		c.Update(cmd())
+
+		if i == 1 {
+			if c.agent.Session() != s || !c.pasting {
+				t.Fatal("switched with pending clipboard")
+			}
+
+			c.Update(terminal.ClipboardResult{Image: "fixture"})
+		}
 
 		if i == 0 && (c.agent.Session() != s || c.editor.Value() != "/handoff next task") {
 			t.Fatal("lost original on error")
@@ -110,6 +124,16 @@ func TestHandoffDraft(t *testing.T) {
 
 	if c.agent.Session().Parent != s.ID() || c.agent.Session().HasTurns() || len(s.Messages) != 3 || calls.Load() != 3 || c.agent.Session().Total.Input != 0 || s.Total.Input != 210 || !strings.Contains(c.editor.Value(), "Inspect main.go") {
 		t.Fatal(c.View())
+	}
+
+	if len(c.images) != 0 || strings.Contains(c.editor.Value(), "follow up") || len(c.recovered) != 1 {
+		t.Fatal("mixed draft and brief")
+	}
+
+	c.afterDraftSent()
+
+	if c.editor.Value() != "follow up" || len(c.images) != 1 || c.images[0] != "fixture" {
+		t.Fatal("lost draft or attachment")
 	}
 
 	latest, err := agent.OpenSessionAt(home, ".", true)

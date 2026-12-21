@@ -371,6 +371,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	var cmd tea.Cmd
 
+	wasDraftOnly := c.operation.draftOnly()
 	c.showDelivered()
 
 	// Let the editor grow before it scrolls the cursor past the first line.
@@ -472,7 +473,12 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.add(fmt.Sprintf("Context summarized · %d → ~%d tokens · /context restore to undo", m.before, after) + tokenStats(m.usage))
 		}
 	case handoffResult:
-		c.finishHandoff(m)
+		// Finish a pending paste in its original draft before switching chats.
+		if c.pasting {
+			c.pendingHandoff = &m
+		} else {
+			c.finishHandoff(m)
+		}
 	case idleCheck:
 		if c.cancel == nil && c.draftDirty && c.agent.Session().HasTranscript() {
 			if err := c.saveDraft(); err != nil {
@@ -638,6 +644,11 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			cmd = c.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(m.Text), Paste: true})
 		}
+
+		if result := c.pendingHandoff; result != nil {
+			c.pendingHandoff = nil
+			c.finishHandoff(*result)
+		}
 	case lineFlashDone:
 		if c.flash == m.flash {
 			c.flash = nil
@@ -681,6 +692,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if before != c.editor.Value() {
 			c.suggest()
 		}
+	}
+
+	if wasDraftOnly && c.operation == idle {
+		c.suggest()
 	}
 
 	switch msg.(type) {

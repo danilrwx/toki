@@ -101,13 +101,16 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 
-	if c.operation == runningShell || c.operation == generatingBrief || c.operation == compacting || c.operation == askingAside {
-		if k.Type == tea.KeyEsc || k.Type == tea.KeyCtrlC {
+	if c.operation.draftOnly() && !k.Paste {
+		switch k.String() {
+		case "esc", "ctrl+c":
 			c.stopping = true
 			c.cancel()
-		}
 
-		return nil
+			return nil
+		case "enter", "ctrl+q", "ctrl+enter":
+			return c.showNotice("Draft kept · send after the operation finishes")
+		}
 	}
 
 	switch screen {

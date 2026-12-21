@@ -102,6 +102,11 @@ func (c *chat) suggest() {
 	c.selected = 0
 
 	text := c.editor.Value()
+	if c.operation.draftOnly() {
+		c.mention = ""
+		return
+	}
+
 	if !c.modelMenu() {
 		c.importChatID = ""
 	}

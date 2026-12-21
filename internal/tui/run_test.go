@@ -289,3 +289,58 @@ func TestDroppedTurnIsNotOwnedByPreviousRetry(t *testing.T) {
 		t.Fatal("previous retry swallowed next message")
 	}
 }
+
+func TestDraftDuringSideOperations(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		kind   operation
+		result tea.Msg
+	}{
+		{"bash", runningShell, shellResult{private: true}},
+		{"aside", askingAside, asideResult{answer: "answer"}},
+		{"summary", compacting, summaryResult{}},
+		{"handoff", generatingBrief, handoffResult{goal: "next", err: context.Canceled}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, cancel := range []bool{false, true} {
+				c := testChat(t)
+				cmd := c.begin(tc.kind, func(ctx context.Context) tea.Msg {
+					if cancel != (ctx.Err() != nil) {
+						t.Error("unexpected cancellation")
+					}
+
+					return tc.result
+				})
+				key := func(k tea.KeyType) { c.Update(tea.KeyMsg{Type: k}) }
+
+				c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("тест!")})
+				key(tea.KeyBackspace)
+				key(tea.KeyCtrlJ)
+
+				paste := strings.Repeat("long", 400)
+				c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(paste), Paste: true})
+				key(tea.KeyCtrlV)
+				c.Update(terminal.ClipboardResult{Image: "fixture"})
+
+				for _, k := range []tea.KeyType{tea.KeyEnter, tea.KeyCtrlQ} {
+					key(k)
+				}
+
+				if c.operation != tc.kind || len(c.queue) != 0 || c.steer.Len() != 0 || len(c.history) != 0 {
+					t.Fatal("submitted during operation")
+				}
+
+				if cancel {
+					key(tea.KeyEsc)
+				}
+
+				c.Update(cmd())
+
+				got := c.currentInput()
+				if c.cancel != nil || got.Text != "тест\n"+paste || len(got.Images) != 1 || got.Images[0] != "fixture" {
+					t.Fatal("draft lost", c.View())
+				}
+			}
+		})
+	}
+}
