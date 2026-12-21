@@ -119,14 +119,14 @@ func toolLine(label string, success bool, elapsed time.Duration, width int, a th
 }
 
 func toolLabel(call agent.ToolRecord, width int) string {
-	label := toolName("MCP") + "   " + singleLine(call.Name)
+	label := toolName("MCP") + "   " + terminal.Dim.Render(singleLine(call.Name))
 	if call.Name == "bash" {
 		label = toolName("Bash")
 		if call.Command != "" && !agent.PossibleSecret(call.Command) {
-			label += "  " + singleLine(call.Command)
+			label += "  " + terminal.Dim.Render(singleLine(call.Command))
 		}
 	} else if rest, ok := strings.CutPrefix(singleLine(call.Name), "mcp__"); ok {
-		label = toolName("MCP") + "   " + strings.Replace(rest, "__", " · ", 1)
+		label = toolName("MCP") + "   " + terminal.Dim.Render(strings.Replace(rest, "__", " · ", 1))
 	}
 
 	if call.Finished == nil {

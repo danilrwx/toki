@@ -16,6 +16,7 @@ import (
 	"github.com/muesli/termenv"
 
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/terminal"
 )
 
 func TestMCPDisplay(t *testing.T) {
@@ -204,15 +205,22 @@ func TestToolLabelsShareColor(t *testing.T) {
 			}
 		}
 
+		for i, action := range []string{"tool_search", "create_comment"} {
+			if !strings.Contains(lines[i+1], terminal.Dim.Render(action)) {
+				t.Fatalf("tool call is not dim: %q", lines[i+1])
+			}
+		}
+
 		for _, name := range []string{"bash", "tool_search", "mcp__kaiten__create_comment"} {
-			line := toolLabel(agent.ToolRecord{Name: name, Finished: &agent.ToolFinished{Success: true}}, 80)
+			line := toolLabel(agent.ToolRecord{Name: name, Command: "pwd", Finished: &agent.ToolFinished{Success: true}}, 80)
 
 			label := "MCP"
 			if name == "bash" {
 				label = "Bash"
 			}
 
-			if !strings.Contains(line, ink(blue, label)) || !strings.Contains(line, ink(green, "✓")) {
+			detail := map[string]string{"bash": "pwd", "tool_search": "tool_search", "mcp__kaiten__create_comment": "kaiten · create_comment"}[name]
+			if !strings.Contains(line, terminal.Dim.Render(detail)) || !strings.Contains(line, ink(blue, label)) || !strings.Contains(line, ink(green, "✓")) {
 				t.Fatalf("unexpected panel styling: %q", line)
 			}
 		}

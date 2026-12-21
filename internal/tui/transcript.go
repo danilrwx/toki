@@ -326,7 +326,7 @@ func toolBlock(entries []entry, width int, expanded bool, a theme.Appearance) st
 		if !item.mcp {
 			text := toolName("Bash") + terminal.Dim.Render(fmt.Sprintf("  ×%d", len(item.calls)))
 			if !expanded {
-				text += terminal.BashSummary(item.calls)
+				text += terminal.Dim.Render(terminal.BashSummary(item.calls))
 			}
 
 			lines = append(lines, item.tools.line(terminal.ExpandTabs(text), len(item.calls), width, a))
@@ -344,7 +344,7 @@ func toolBlock(entries []entry, width int, expanded bool, a theme.Appearance) st
 		name := item.calls[0]
 		if expanded {
 			if item.tools.done == 1 && ansi.StringWidth(name)+12 <= width {
-				lines = append(lines, item.tools.line(name, 1, width, a))
+				lines = append(lines, item.tools.line(terminal.Dim.Render(name), 1, width, a))
 				row++
 
 				continue
@@ -383,7 +383,7 @@ func toolBlock(entries []entry, width int, expanded bool, a theme.Appearance) st
 			suffix = fmt.Sprintf(" ×%d", count)
 		}
 
-		label := toolName(fmt.Sprintf("%-4s", server)) + "  " + tool
+		label := toolName(fmt.Sprintf("%-4s", server)) + "  " + terminal.Dim.Render(tool)
 		label = ansi.Truncate(label, max(0, width-2-ansi.StringWidth(suffix)), "…")
 		lines = append(lines, summary.line(label+terminal.Dim.Render(suffix), count, width, a))
 	}
