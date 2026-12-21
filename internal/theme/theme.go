@@ -22,7 +22,7 @@ type Palette [16]string
 
 var builtins = map[string]string{
 	"github-dark":      "0d1117 161b22 30363d 484f58 8b949e c9d1d9 b1bac4 f0f6fc ff7b72 ffa657 d29922 3fb950 39c5cf 58a6ff bc8cff f78166",
-	"github-light":     "ffffff f6f8fa d0d7de afb8c1 57606a 24292f 32383f 1f2328 cf222e bc4c00 9a6700 1a7f37 1b7c83 0969da 8250df a40e26",
+	"github-light":     "ffffff dfe7ef d0d7de afb8c1 57606a 24292f 32383f 1f2328 cf222e bc4c00 9a6700 1a7f37 1b7c83 0969da 8250df a40e26",
 	"gruvbox-dark":     "282828 3c3836 504945 665c54 bdae93 d5c4a1 ebdbb2 fbf1c7 fb4934 fe8019 fabd2f b8bb26 8ec07c 83a598 d3869b d65d0e",
 	"gruvbox-light":    "fbf1c7 ebdbb2 d5c4a1 bdae93 665c54 504945 3c3836 282828 9d0006 af3a03 b57614 79740e 427b58 076678 8f3f71 d65d0e",
 	"solarized-dark":   "002b36 073642 586e75 657b83 839496 93a1a1 eee8d5 fdf6e3 dc322f cb4b16 b58900 859900 2aa198 268bd2 6c71c4 d33682",

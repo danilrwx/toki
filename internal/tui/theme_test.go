@@ -234,3 +234,48 @@ func TestInputAndTransparentBackground(t *testing.T) {
 		t.Fatal(c.cfg.UI)
 	}
 }
+
+func TestTransparencyPreservesShadedSurfaces(t *testing.T) {
+	c := testChat(t)
+	c.cfg.Paths.Themes = t.TempDir()
+	key := func(k tea.KeyType) { c.Update(tea.KeyMsg{Type: k}) }
+
+	c.setInput("/theme github-light")
+	key(tea.KeySpace)
+	key(tea.KeyTab)
+	key(tea.KeyShiftTab)
+	key(tea.KeyEnter)
+	c.Update(tea.WindowSizeMsg{Width: 80, Height: 32})
+	c.thread = append(c.thread, promptEntry("question", 0))
+	c.message("", "answer\n\n```go\nreturn 42\n```")
+	c.setInput("draft")
+	opaque := c.View()
+	c.setInput("/settings transparent_background")
+	key(tea.KeyEnter)
+	c.setInput("draft")
+	transparent := c.View()
+
+	const (
+		base    = "\x1b[48;2;255;255;255m"
+		surface = "\x1b[48;2;223;231;239m"
+	)
+
+	if !strings.Contains(opaque, base) || transparent != strings.ReplaceAll(opaque, base, "\x1b[49m") {
+		t.Fatal("transparency should only replace the default background")
+	}
+
+	for _, label := range []string{"question", "return 42", "Copy", "draft"} {
+		found := false
+
+		for _, line := range strings.Split(transparent, "\n") {
+			if strings.Contains(ansi.Strip(line), label) && strings.Contains(line, surface) {
+				found = true
+				break
+			}
+		}
+
+		if !found {
+			t.Errorf("missing shaded %s", label)
+		}
+	}
+}
