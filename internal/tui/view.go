@@ -360,7 +360,7 @@ func (c *chat) editorHint() string {
 			spacer = "Local Bash · Output stays out of chat history and model context"
 		case c.cancel == nil && strings.HasPrefix(value, "!"):
 			spacer = "Local Bash · Command and output shared with the model"
-		case c.operation == answering && !c.stopping && strings.TrimSpace(value) != "" && !strings.HasPrefix(strings.TrimSpace(value), "/") && !strings.HasPrefix(value, "!"):
+		case c.operation == answering && !c.stopping && strings.TrimSpace(value) != "" && !IsSlashCommand(strings.TrimSpace(value)) && !strings.HasPrefix(value, "!"):
 			spacer = "Enter Redirect this task · Ctrl+Q Queue next task"
 		}
 
@@ -398,7 +398,7 @@ func (c *chat) editorHint() string {
 		spacer = terminal.Dim.Render(ansi.Truncate("Queue · send after active turn", c.width, "…"))
 	} else if strings.HasPrefix(c.editor.Value(), "/handoff ") {
 		spacer = terminal.Dim.Render(ansi.Truncate("Goal · Enter generates a draft (1 request)", c.width, "…"))
-	} else if (strings.HasPrefix(c.editor.Value(), "/") || c.mention != "") && len(c.menu) == 0 {
+	} else if (IsSlashCommand(c.editor.Value()) || c.mention != "") && len(c.menu) == 0 {
 		spacer = terminal.Dim.Render("No matches")
 	}
 

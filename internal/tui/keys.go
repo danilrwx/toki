@@ -71,7 +71,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	if !k.Paste && !k.Alt && (k.Type == tea.KeyCtrlP || k.Type == tea.KeyCtrlN) {
 		if screen == noOverlay && len(c.menu) == 0 {
 			value := c.editor.Value()
-			if c.picker != "" || c.mention != "" || c.modelMenu() || c.settingsPanel() || c.editIndex == 0 && strings.HasPrefix(value, "/") && !strings.Contains(value, " ") {
+			if c.picker != "" || c.mention != "" || c.modelMenu() || c.settingsPanel() || c.editIndex == 0 && IsSlashCommand(value) && !strings.Contains(value, " ") {
 				return nil
 			}
 		} else if k.Type == tea.KeyCtrlP {
@@ -263,7 +263,7 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 			return nil
 		}
 
-		if !strings.HasPrefix(strings.TrimSpace(value), "/") {
+		if !IsSlashCommand(strings.TrimSpace(value)) {
 			c.enqueue(value)
 		} else if strings.HasPrefix(value, "/queue ") {
 			c.enqueue(strings.TrimPrefix(value, "/queue "))
@@ -332,9 +332,9 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 			return nil
 		}
 
-		if c.cancel == nil && c.editIndex == 0 && !strings.HasPrefix(value, "/") {
+		if c.cancel == nil && c.editIndex == 0 && !IsSlashCommand(value) {
 			expanded := c.expand(value)
-			if agent.PossibleSecret(expanded) || strings.HasPrefix(expanded, "!") || strings.HasPrefix(expanded, "/") || c.agent.Session().Alias == "" && (value != "" || len(c.images) > 0) {
+			if agent.PossibleSecret(expanded) || strings.HasPrefix(expanded, "!") || IsSlashCommand(expanded) || c.agent.Session().Alias == "" && (value != "" || len(c.images) > 0) {
 				c.add("! This draft cannot be saved · clear it first")
 				return nil
 			}
@@ -347,7 +347,7 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 		}
 
 		if c.editIndex == 0 {
-			if !strings.HasPrefix(value, "/") {
+			if !IsSlashCommand(value) {
 				c.stashDraft()
 			}
 

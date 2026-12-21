@@ -31,7 +31,7 @@ func (c *chat) submit(value string) tea.Cmd {
 		return nil
 	}
 
-	if c.editIndex == 0 && strings.HasPrefix(strings.TrimSpace(value), "/") {
+	if c.editIndex == 0 && IsSlashCommand(strings.TrimSpace(value)) {
 		return c.submitCommand(value)
 	}
 

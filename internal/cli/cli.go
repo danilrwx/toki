@@ -312,7 +312,7 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 			return nil
 		}
 
-		if strings.HasPrefix(strings.TrimSpace(input), "/") {
+		if tui.IsSlashCommand(strings.TrimSpace(input)) {
 			fmt.Fprintln(log, "Slash commands require an interactive terminal. /exit quits.")
 
 			input = ""

@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -68,6 +69,21 @@ var commands = []choice{
 	{"/q", "Quit · same as /exit"},
 }
 
+// IsSlashCommand checks only the first word. A second slash marks a path,
+// but slashes in command arguments (such as model IDs) do not.
+func IsSlashCommand(text string) bool {
+	word, ok := strings.CutPrefix(text, "/")
+	if !ok {
+		return false
+	}
+
+	if i := strings.IndexFunc(word, unicode.IsSpace); i >= 0 {
+		word = word[:i]
+	}
+
+	return !strings.Contains(word, "/")
+}
+
 func (c *chat) visible() int {
 	if c.queuePicker != nil {
 		return 0
@@ -97,7 +113,7 @@ func (c *chat) suggest() {
 		return
 	}
 
-	if !strings.HasPrefix(text, "/") {
+	if !IsSlashCommand(text) {
 		c.filesMenu(text)
 
 		if !strings.HasPrefix(c.mention, "@@") {
