@@ -25,6 +25,7 @@ import (
 
 	command "github.com/urfave/cli/v3"
 
+	"github.com/danilrwx/toki/internal/config"
 	"github.com/danilrwx/toki/internal/mcp"
 	"github.com/danilrwx/toki/internal/skills"
 	"github.com/danilrwx/toki/internal/terminal"
@@ -96,8 +97,8 @@ func pluginSummary(dir, name string, out io.Writer) error {
 	return nil
 }
 
-func mcpCommand(ctx context.Context, root, action, name string, out io.Writer) error {
-	servers, err := mcp.Load(root)
+func mcpCommand(ctx context.Context, cfg config.File, root, action, name string, out io.Writer) error {
+	servers, err := cfg.LoadServers(root)
 	if err != nil {
 		return err
 	}

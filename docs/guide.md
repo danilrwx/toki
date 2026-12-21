@@ -498,6 +498,21 @@ tk skills remove docs
 
 Use a trusted SSH, HTTPS or local Git repository with `skills/<name>/SKILL.md`. Omit names to install all skills. Repeat `--skill` or use `/skills` in chat. Toki copies committed files without running package scripts. `skills update` refreshes installed skills only; local changes block updates and removal. Local sources follow local HEAD. No background sync.
 
+## HTTP proxy
+
+Set these top-level fields in `~/.config/toki/config.yaml`:
+
+```yaml
+http_proxy: "http://127.0.0.1:2080"
+http_proxy_pass_to_bash: true
+```
+
+`http_proxy` overrides the environment for model requests, catalogs, authentication, HTTP MCP servers and updates. Use an `http`, `https`, `socks5` or `socks5h` URL. Go's `NO_PROXY` exclusions and loopback bypass still apply. Without this setting Toki uses the standard Go proxy environment.
+
+By default, Toki sets `HTTP_PROXY`, `HTTPS_PROXY` and their lowercase forms to this URL for agent Bash commands, stdio MCP servers and the Codex subscription helper. It removes both forms of `ALL_PROXY` and keeps `NO_PROXY` and `no_proxy`. A stdio server's `env` can override individual variables. External tools decide whether to use these variables.
+
+Set `http_proxy_pass_to_bash: false` to keep the parent shell's proxy variables for Bash only. This is also the default behavior for all child processes above when `http_proxy` is unset. Proxy URLs can contain credentials. To withhold proxy variables from Bash regardless of their source, use `bash.deny: ['*_PROXY', '*_proxy']`.
+
 ## Bash environment
 
 Configure inheritance from the process that launched `tk` in `~/.config/toki/config.yaml`. This applies only to agent Bash commands, not MCP, Git plugin management or provider authentication. Restart `tk` after editing.
@@ -512,8 +527,6 @@ bash:
 - `minimal` (default): `PATH`, `HOME`, nonempty `SSH_AUTH_SOCK` and `LANG=C.UTF-8`. Allow `LANG` to inherit the parent locale instead. Deny `SSH_AUTH_SOCK` to omit the agent socket.
 - `none`: inherit proxy variables and variables matched by `allow`. For example, `bash: {inherit: none, allow: [PATH, HOME]}`.
 - `all`: inherit the entire parent environment except `deny`. This can expose credentials and enable startup code such as `BASH_ENV`. Prefer explicit allowlists.
-
-Toki's HTTP clients use Go's standard `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` handling. Bash, the Codex subscription helper and stdio MCP servers inherit these names and `ALL_PROXY` in both cases, including proxy URLs with credentials. Do not print these values in command output. Use `bash.deny: ['*_PROXY', '*_proxy']` to withhold them from Bash without disabling them for Toki itself. A stdio server's `env` can override inherited values.
 
 Rules are case-sensitive names, prefixes (`'GO*'`) or suffixes (`'*_TOKEN'`); quote wildcards in YAML. `deny` wins over `allow`. No values are configured here. Toki always supplies its own session `TOKI_OUTPUT`, never the parent value. Bash itself may initialize variables such as `PWD` and `PATH`. This is not a sandbox: commands can still read files, access the network and use inherited agent sockets.
 

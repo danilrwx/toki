@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync"
 	"time"
 
@@ -65,13 +66,19 @@ func (a *Agent) OnRetry(fn func(RetryWait)) { a.onRetry = fn }
 
 // Settings contains the policies that may be reapplied between turns.
 type Settings struct {
-	Servers mcp.Servers
-	Bash    BashEnv
-	Cache   CachePolicy
-	Context ContextPolicy
+	Transport http.RoundTripper
+	Servers   mcp.Servers
+	Bash      BashEnv
+	Cache     CachePolicy
+	Context   ContextPolicy
 }
 
 func (a *Agent) Configure(settings Settings) {
+	a.transport = settings.Transport
+	if h, ok := a.backend.(*httpModel); ok {
+		h.setTransport(a.transport)
+	}
+
 	a.SetServers(settings.Servers)
 	a.SetBashEnv(settings.Bash)
 	a.SetCachePolicy(settings.Cache)
@@ -79,6 +86,7 @@ func (a *Agent) Configure(settings Settings) {
 }
 
 type Agent struct {
+	transport     http.RoundTripper
 	onRetry       func(RetryWait)
 	toolFinished  func(ToolFinished)
 	retry         *retryPlan

@@ -65,6 +65,14 @@ func newHTTPModel(m provider, home string) *httpModel {
 	}
 }
 
+func (h *httpModel) setTransport(tr http.RoundTripper) {
+	h.client.Transport = tr
+	if p, ok := h.auth.(auth.Profile); ok {
+		p.Transport = tr
+		h.auth = p
+	}
+}
+
 func (h *httpModel) token(ctx context.Context) (string, error) {
 	m := h.provider
 

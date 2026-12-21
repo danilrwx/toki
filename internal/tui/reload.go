@@ -21,7 +21,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/danilrwx/toki/internal/mcp"
 	"github.com/danilrwx/toki/internal/skills"
 	"github.com/danilrwx/toki/internal/terminal"
 )
@@ -38,7 +37,7 @@ func (c *chat) reload() tea.Cmd {
 	cfg.Version, cfg.NoColor = c.cfg.Version, c.cfg.NoColor
 	cfg.LoadCatalogs()
 
-	cfg.Servers, err = mcp.Load(paths.Config)
+	cfg.Servers, err = cfg.LoadServers(paths.Config)
 	if err != nil {
 		c.add("! Cannot load MCP configuration")
 		return nil

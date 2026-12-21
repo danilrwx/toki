@@ -53,7 +53,7 @@ func (c *chat) autoUpdate() tea.Cmd {
 		c.stopUpdate = nil
 	}
 
-	version := c.cfg.Version
+	version, tr := c.cfg.Version, c.cfg.Transport
 	if !c.cfg.UpdatesEnabled() || !update.Stable(version) {
 		return nil
 	}
@@ -64,7 +64,7 @@ func (c *chat) autoUpdate() tea.Cmd {
 	return func() tea.Msg {
 		defer cancel()
 
-		tag, err := update.Run(ctx, version, true)
+		tag, err := update.Run(ctx, version, true, tr)
 		if err != nil {
 			if update.Quiet(err) {
 				return nil

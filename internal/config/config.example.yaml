@@ -1,6 +1,9 @@
 # Copyright 2026 Daniil Antoshin
 # SPDX-License-Identifier: Apache-2.0
 
+# http_proxy: "http://127.0.0.1:2080"
+# http_proxy_pass_to_bash: true
+
 default: work
 
 providers:

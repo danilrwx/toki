@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,14 +58,17 @@ func (cfg File) OpenPolicy() agent.OpenPolicy {
 }
 
 func (cfg File) AgentSettings(alias string) agent.Settings {
-	return agent.Settings{Servers: cfg.Servers, Bash: cfg.Bash, Cache: cfg.Cache, Context: cfg.ContextPolicy(cfg.Models[alias])}
+	return agent.Settings{Transport: cfg.Transport, Servers: cfg.Servers, Bash: cfg.Bash, Cache: cfg.Cache, Context: cfg.ContextPolicy(cfg.Models[alias])}
 }
 
 type File struct {
-	NoColor bool                `yaml:"-"`
-	Paths   Paths               `yaml:"-"`
-	Context agent.ContextPolicy `yaml:"context"`
-	UI      struct {
+	HTTPProxy           string              `yaml:"http_proxy"`
+	HTTPProxyPassToBash *bool               `yaml:"http_proxy_pass_to_bash"`
+	Transport           http.RoundTripper   `yaml:"-"`
+	NoColor             bool                `yaml:"-"`
+	Paths               Paths               `yaml:"-"`
+	Context             agent.ContextPolicy `yaml:"context"`
+	UI                  struct {
 		ResumeLastViewed    bool       `yaml:"resume_last_viewed"`
 		Mouse               *bool      `yaml:"mouse"`
 		ShowBash            bool       `yaml:"show_bash"`

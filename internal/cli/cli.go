@@ -33,7 +33,7 @@ import (
 
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/config"
-	"github.com/danilrwx/toki/internal/mcp"
+
 	"github.com/danilrwx/toki/internal/skills"
 	"github.com/danilrwx/toki/internal/terminal"
 	"github.com/danilrwx/toki/internal/tui"
@@ -194,7 +194,7 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 		alias = session.Alias
 	}
 
-	cfg.Servers, err = mcp.Load(root)
+	cfg.Servers, err = cfg.LoadServers(root)
 	if err != nil {
 		return err
 	}

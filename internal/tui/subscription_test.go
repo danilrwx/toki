@@ -34,7 +34,7 @@ func TestCodexSubscription(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", home)
 	t.Setenv("OPENAI_API_KEY", "not-for-codex")
-	t.Setenv("http_proxy", "http://proxy.invalid:3128")
+	t.Setenv("http_proxy", "http://parent.invalid:3128")
 	t.Setenv("no_proxy", "localhost,127.0.0.1")
 
 	script := `#!/bin/sh
@@ -54,6 +54,7 @@ echo '{"id":2,"result":{"accountId":"private-fixture","rateLimitsByLimitId":{"co
 	}
 
 	c := testChat(t)
+	c.cfg.HTTPProxy = "http://proxy.invalid:3128"
 	c.cfg.Models["main"] = agent.Model{ID: "gpt-6.3-astra", Provider: "openai", ChatGPT: true}
 	c.setInput("/status")
 

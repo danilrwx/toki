@@ -30,7 +30,7 @@ import (
 	"github.com/danilrwx/toki/internal/proxyenv"
 )
 
-func Limits(parent context.Context, home string) (agent.Limits, error) {
+func Limits(parent context.Context, home, proxy string) (agent.Limits, error) {
 	var limits agent.Limits
 
 	if home == "" {
@@ -50,7 +50,7 @@ func Limits(parent context.Context, home string) (agent.Limits, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.Dir = home
-	cmd.Env = proxyenv.Append([]string{"HOME=" + home, "PATH=" + os.Getenv("PATH")})
+	cmd.Env = proxyenv.Override(proxyenv.Append([]string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}), proxy)
 
 	for _, name := range []string{
 		"CODEX_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "SSL_CERT_FILE",

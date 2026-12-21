@@ -98,3 +98,20 @@ func TestBashProxyEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestConfiguredBashProxy(t *testing.T) {
+	parent := []string{"ALL_PROXY=old", "http_proxy=old", "HTTPS_PROXY=old", "no_proxy=localhost"}
+
+	for _, mode := range []string{"all", "minimal", "none"} {
+		e := BashEnv{HTTPProxy: "http://new", Inherit: mode, Deny: []string{"https_proxy"}}
+
+		want := []string{"no_proxy=localhost", "HTTP_PROXY=http://new", "HTTPS_PROXY=http://new", "http_proxy=http://new"}
+		if mode == "minimal" {
+			want = append([]string{"LANG=C.UTF-8"}, want...)
+		}
+
+		if !slices.Equal(e.build(parent, ""), want) {
+			t.Fatal(mode)
+		}
+	}
+}

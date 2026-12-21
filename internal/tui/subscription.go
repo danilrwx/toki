@@ -68,8 +68,8 @@ func (c *chat) startLimits(now time.Time, card *statusCard) tea.Cmd {
 
 	read := c.readLimits
 	if read == nil {
-		home := c.cfg.Paths.Home
-		read = func(ctx context.Context) (agent.Limits, error) { return codex.Limits(ctx, home) }
+		home, proxy := c.cfg.Paths.Home, c.cfg.HTTPProxy
+		read = func(ctx context.Context) (agent.Limits, error) { return codex.Limits(ctx, home, proxy) }
 	}
 
 	c.lastLimits = now

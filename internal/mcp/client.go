@@ -71,6 +71,8 @@ func (s Server) connect(ctx context.Context, name string, login sdkauth.OAuthHan
 		cmd := exec.Command(s.Command, s.Args...)
 
 		cmd.Env = proxyenv.Append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LANG=C.UTF-8"})
+
+		cmd.Env = proxyenv.Override(cmd.Env, s.proxy)
 		for k, v := range s.Env {
 			value, err := expand(v)
 			if err != nil {

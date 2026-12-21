@@ -55,7 +55,7 @@ func Quiet(err error) bool {
 }
 
 // Run returns the newer tag, if any. Without a pinned key this is check-only.
-func Run(ctx context.Context, version string, auto bool) (tag string, err error) {
+func Run(ctx context.Context, version string, auto bool, tr http.RoundTripper) (tag string, err error) {
 	if !Stable(version) {
 		return "", errors.New("only stable builds can self-update; use go install github.com/danilrwx/toki/cmd/tk@latest")
 	}
@@ -85,7 +85,7 @@ func Run(ctx context.Context, version string, auto bool) (tag string, err error)
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 
-	return updater{}.install(ctx, version, path, releaseKey)
+	return updater{transport: tr}.install(ctx, version, path, releaseKey)
 }
 
 // A failed or interrupted check reserves one hour. Only a successful check

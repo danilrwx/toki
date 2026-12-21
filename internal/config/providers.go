@@ -162,6 +162,18 @@ func (p Provider) model(name, id string) agent.Model {
 }
 
 func (cfg *File) Prepare() error {
+	tr, err := proxyTransport(cfg.HTTPProxy)
+	if err != nil {
+		return err
+	}
+
+	cfg.Transport = tr
+
+	cfg.Bash.HTTPProxy = ""
+	if cfg.HTTPProxyPassToBash == nil || *cfg.HTTPProxyPassToBash {
+		cfg.Bash.HTTPProxy = cfg.HTTPProxy
+	}
+
 	if cfg.Models == nil {
 		cfg.Models = make(map[string]agent.Model)
 	}
@@ -202,6 +214,7 @@ func (cfg *File) Prepare() error {
 			return fmt.Errorf("provider %s: %w", name, err)
 		}
 
+		p.transport = tr
 		if cfg.Paths.Config != "" {
 			p.authDir = filepath.Join(cfg.Paths.Config, "auth")
 			p.cacheDir = cfg.Paths.Cache

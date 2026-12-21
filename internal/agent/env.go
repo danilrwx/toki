@@ -24,9 +24,10 @@ import (
 
 // BashEnv controls inheritance, not access to files or other processes.
 type BashEnv struct {
-	Inherit string   `yaml:"inherit"`
-	Allow   []string `yaml:"allow"`
-	Deny    []string `yaml:"deny"`
+	HTTPProxy string   `yaml:"-"`
+	Inherit   string   `yaml:"inherit"`
+	Allow     []string `yaml:"allow"`
+	Deny      []string `yaml:"deny"`
 }
 
 var envPattern = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*\*?|\*[A-Za-z0-9_]+)$`)
@@ -68,7 +69,7 @@ func (e BashEnv) build(parent []string, output string) []string {
 		env = append(env, "LANG=C.UTF-8")
 	}
 
-	for _, pair := range parent {
+	for _, pair := range proxyenv.Override(parent, e.HTTPProxy) {
 		name, value, ok := strings.Cut(pair, "=")
 		if !ok || name == "TOKI_OUTPUT" || matchesEnv(name, e.Deny) {
 			continue

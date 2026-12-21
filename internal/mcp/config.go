@@ -31,6 +31,7 @@ import (
 )
 
 type Server struct {
+	proxy       string
 	transport   http.RoundTripper
 	authDir     string
 	Type        string            `yaml:"type"`
@@ -44,6 +45,11 @@ type Server struct {
 	Source      string            `yaml:"-"`
 }
 type Servers map[string]Server
+
+func (s Server) WithProxy(proxy string, tr http.RoundTripper) Server {
+	s.proxy, s.transport = proxy, tr
+	return s
+}
 
 var validName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$`)
 

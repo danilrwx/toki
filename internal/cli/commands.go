@@ -170,6 +170,17 @@ func group(name, usage string, children ...*command.Command) *command.Command {
 	}
 }
 
+func (paths appPaths) optionalConfig(c *command.Command) (config.File, error) {
+	explicit := c.String("config")
+
+	cfg, err := paths.Inspect(paths.ConfigPath(explicit))
+	if explicit == "" && errors.Is(err, os.ErrNotExist) {
+		return config.File{}, nil
+	}
+
+	return cfg, err
+}
+
 func (paths appPaths) services(version string, in *os.File, out, log io.Writer) []*command.Command {
 	account := func(ctx context.Context, c *command.Command) error {
 		explicit := c.String("config")
@@ -274,8 +285,13 @@ func (paths appPaths) services(version string, in *os.File, out, log io.Writer) 
 		leaf("providers", "List provider connections", "", 0, 0, account), listModels,
 		leaf("doctor", "Check the local setup without network calls", "", 0, 0, func(_ context.Context, _ *command.Command) error { return paths.doctor(version, out) }),
 		leaf("whoami", "Show local authorization status", "", 0, 0, func(_ context.Context, _ *command.Command) error { return paths.whoami(out) }),
-		leaf("update", "Check for a newer binary", "", 0, 0, func(ctx context.Context, _ *command.Command) error {
-			tag, err := update.Run(ctx, version, false)
+		leaf("update", "Check for a newer binary", "", 0, 0, func(ctx context.Context, c *command.Command) error {
+			cfg, err := paths.optionalConfig(c)
+			if err != nil {
+				return err
+			}
+
+			tag, err := update.Run(ctx, version, false, cfg.Transport)
 			if err != nil {
 				return err
 			}
@@ -294,7 +310,12 @@ func (paths appPaths) services(version string, in *os.File, out, log io.Writer) 
 
 func (paths appPaths) extensionCommands(out io.Writer) *command.Command {
 	action := func(ctx context.Context, c *command.Command) error {
-		return mcpCommand(ctx, paths.Config, c.Name, c.Args().First(), out)
+		cfg, err := paths.optionalConfig(c)
+		if err != nil {
+			return err
+		}
+
+		return mcpCommand(ctx, cfg, paths.Config, c.Name, c.Args().First(), out)
 	}
 
 	m := group("mcp", "Manage MCP server connections", leaf("list", "List MCP servers", "", 0, 0, action))
@@ -309,7 +330,7 @@ func (paths appPaths) extensionCommands(out io.Writer) *command.Command {
 			return errors.New("unknown MCP command")
 		}
 
-		return mcpCommand(ctx, paths.Config, "list", "", out)
+		return mcpCommand(ctx, config.File{}, paths.Config, "list", "", out)
 	}
 
 	return m
