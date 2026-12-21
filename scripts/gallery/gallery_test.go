@@ -87,13 +87,14 @@ func mock(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, `data: {"type":"response.completed","response":{"status":"completed","output":[%s],"usage":{"input_tokens":%d,"output_tokens":52,"input_tokens_details":{"cached_tokens":%d}}}}`+"\n\n", data, 4120+step*230, cached)
 }
 
-// Freeze only wall-clock fields and the blinking cursor, not the TUI layout.
+// Freeze wall-clock fields, the rotating activity phrase and the blinking cursor, not the TUI layout.
 var (
-	ansi    = regexp.MustCompile("\x1b\\[([0-9;]*)m")
-	elapsed = regexp.MustCompile(`\b\d+s \(↑`)
-	age     = regexp.MustCompile(`\d+s ago`)
-	next    = regexp.MustCompile(`next in \d+m\d+s +`)
-	working = regexp.MustCompile(`Working \(\d+s\)`)
+	ansi         = regexp.MustCompile("\x1b\\[([0-9;]*)m")
+	elapsed      = regexp.MustCompile(`\b\d+s \(↑`)
+	age          = regexp.MustCompile(`\d+s ago`)
+	next         = regexp.MustCompile(`next in \d+m\d+s +`)
+	working      = regexp.MustCompile(`[·✧✦✶] [A-Za-z ']+…`)
+	activityTime = regexp.MustCompile(`\(\d+s\)`)
 )
 
 func TestGallery(t *testing.T) {
@@ -153,7 +154,7 @@ func checkArtifact(t *testing.T, file string, data []byte) {
 func capture(t *testing.T, url string, queue bool, frames map[string]frame) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "retry-demo")
-	if err := os.Mkdir(dir, 0700); err != nil {
+	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	write := func(name, text string) {
@@ -268,7 +269,7 @@ providers:
 
 	if queue {
 		keys("Check the timeout path too. Start with the retry policy.", "Enter")
-		wait("Working")
+		wait("… (")
 		keys("Add a regression test for zero retries.", "C-q", "Run the full test suite.", "C-q", "Keep the public API unchanged.", "Enter")
 
 		wait("Queued: Run the full test suite.", "Keep the public API unchanged.")

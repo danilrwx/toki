@@ -65,8 +65,6 @@ type runState struct {
 	submitted         *agent.Input
 	committed         func() int
 	retryWait         agent.RetryWait
-	action            string
-	actionSince       time.Time
 	stream            *replyPreview
 	operation         operation
 	cancel            context.CancelFunc
@@ -134,7 +132,7 @@ func (c *chat) runTurn(input agent.Input) tea.Cmd {
 }
 
 func (c *chat) startAnswer(work func(context.Context, func() []agent.Input, func(string)) (string, error)) tea.Cmd {
-	a, finished, retry := c.agent, c.toolFinished, c.onRetry
+	a, retry := c.agent, c.onRetry
 	stream := new(replyPreview)
 	cmd := c.begin(answering, func(ctx context.Context) tea.Msg {
 		start := time.Now()
@@ -142,17 +140,12 @@ func (c *chat) startAnswer(work func(context.Context, func() []agent.Input, func
 		a.OnRetry(retry)
 		defer a.OnRetry(nil)
 
-		a.OnToolFinished(finished)
-		defer a.OnToolFinished(nil)
-
 		// A late cancellation cannot undo an answer the agent committed.
 		answer, err := work(ctx, c.steer.Take, stream.append)
 
 		return result{answer: answer, err: err, elapsed: time.Since(start)}
 	})
 	c.committed = a.Session().TrackInputs()
-	c.action = "Waiting for model"
-	c.actionSince = c.started
 	c.stream = stream
 
 	return cmd

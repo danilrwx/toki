@@ -17,7 +17,8 @@ func normalizeTimes(raw string) string {
 	raw = elapsed.ReplaceAllString(raw, "1s (↑")
 	raw = age.ReplaceAllString(raw, "3s ago")
 	raw = next.ReplaceAllStringFunc(raw, func(s string) string { return fmt.Sprintf("%-*s", len(s), "next in 3m57s") })
-	return working.ReplaceAllString(raw, "Working (1s)")
+	raw = working.ReplaceAllString(raw, "✦ Brewing matcha…")
+	return activityTime.ReplaceAllString(raw, "(1s)")
 }
 
 // Replay real tmux frames at fixed times. This makes the demo reproducible

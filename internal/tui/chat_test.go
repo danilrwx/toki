@@ -813,7 +813,7 @@ func TestWorkingUsagePerRequest(t *testing.T) {
 	c.agent.Session().Total = agent.Usage{Requests: 58, Input: 26100000, Cached: 25900000, Output: 18800, Complete: true, CacheKnown: true}
 
 	screen := ansi.Strip(c.View())
-	if !strings.Contains(screen, "(↑812/451K ↓320)") || !strings.Contains(screen, "Σ ↑200K/25.9M ↓18.8K") || strings.Contains(screen, "reasoning") {
+	if !strings.Contains(screen, " · ↑812/451K ↓320)") || !strings.Contains(screen, "Σ ↑200K/25.9M ↓18.8K") || strings.Contains(screen, "reasoning") {
 		t.Fatal(screen)
 	}
 
@@ -904,7 +904,9 @@ func TestWorkingHasNoBlankRowBeforeInput(t *testing.T) {
 
 		rows := strings.Split(ansi.Strip(c.View()), "\n")
 
-		n := slices.IndexFunc(rows, func(row string) bool { return strings.HasPrefix(row, "• Working") })
+		n := slices.IndexFunc(rows, func(row string) bool {
+			return strings.IndexAny(row, "·✧✦✶") == 0 && strings.Contains(row, "… (")
+		})
 		if len(rows) != c.height || n < 0 || !strings.Contains(rows[n-1], "Ctrl+End") {
 			t.Fatal(c.View())
 		}

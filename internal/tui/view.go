@@ -322,8 +322,38 @@ func usageFooter(u agent.Usage) string {
 	return fmt.Sprintf("Σ ↑%s/%s ↓%s", terminal.TokenCount(u.Input-u.Cached), terminal.TokenCount(u.Cached), terminal.TokenCount(u.Output))
 }
 
+var activityWords = [...]string{
+	"Fluffing feathers", "Brewing matcha", "Pecking at bugs", "Doing bird things",
+	"Sharpening beak", "Folding origami", "Nesting functions", "Consulting the flock",
+	"Stretching wings", "Raking sand", "Hatching a patch", "Asking the ducks",
+	"Preening", "Watching sakura", "Sorting feathers", "Thinking in feathers",
+	"Pecking around", "Seeking zen", "Hunting edge cases", "Negotiating with bugs",
+	"Building a nest", "Cooking ramen", "Untangling branches", "Trusting the process",
+	"Hatching ideas", "Polishing katana", "Feathering the cache", "Summoning wisdom",
+	"Ruffling feathers", "Rolling sushi", "Migrating bits", "Connecting neurons",
+	"Wading through", "Pouring tea", "Warming the nest", "Counting to infinity",
+	"Gathering twigs", "Finding balance", "Scouting commits", "Having a moment",
+	"Counting feathers", "Chasing fireflies", "Gathering tokens", "Vibing",
+	"Catching bugs", "Admiring Fuji", "Chasing loose threads", "Toking",
+	"Taking flight", "Digesting context", "Gliding", "Incubating a fix",
+	"Feeding the chicks", "Wingin' it",
+}
+
+func activityStar(elapsed time.Duration) string {
+	frames := [...]string{"·", "✧", "✦", "✶", "✦", "✧"}
+	frame := int(max(0, elapsed) / (250 * time.Millisecond))
+
+	return frames[frame%len(frames)]
+}
+
+func activityWord(start time.Time, elapsed time.Duration) string {
+	// Choose a starting word per turn and keep redraws stable between rotations.
+	index := start.Nanosecond()/1000 + int(max(0, elapsed)/(8*time.Second))
+	return activityWords[index%len(activityWords)]
+}
+
 func (c *chat) activityLabel() string {
-	working := "Working (" + time.Since(c.started).Truncate(time.Second).String() + ")" + tokenStats(c.live.Request)
+	var working string
 
 	switch c.operation {
 	case answering:
@@ -331,13 +361,17 @@ func (c *chat) activityLabel() string {
 			working = "Stopping…"
 		} else if left := time.Until(c.retryWait.Until); left > 0 {
 			working = fmt.Sprintf("HTTP %d · Retry in %ds · Attempt %d/3 · Esc Cancel", c.retryWait.Status, int(math.Ceil(left.Seconds())), c.retryWait.Attempt)
-		} else if c.action != "" {
-			phase := c.action
-			if !c.actionSince.Equal(c.started) {
-				phase += " (" + time.Since(c.actionSince).Truncate(time.Second).String() + ")"
+		} else {
+			elapsed := time.Since(c.started)
+
+			stats := elapsed.Truncate(time.Second).String()
+			if u := c.live.Request; u.Complete {
+				stats += " · " + tokenSummary(u)
 			}
 
-			working = "Working (" + time.Since(c.started).Truncate(time.Second).String() + ") · " + phase + tokenStats(c.live.Request)
+			label := terminal.Marker.Render(activityStar(elapsed)+" "+activityWord(c.started, elapsed)+"…") + terminal.Dim.Render(" ("+stats+")")
+
+			return ansi.Truncate(label, c.width, "…")
 		}
 	case runningShell:
 		working = "Local Bash · Esc cancel"

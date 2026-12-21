@@ -117,12 +117,11 @@ type chat struct {
 	sessions      []agent.Summary
 	browser       *sessionBrowser
 	screenSize
-	toolFinished func(agent.ToolFinished)
-	emit         func(agent.ToolEvent)
-	ctx          context.Context
-	cfg          config.File
-	agent        *agent.Agent
-	terminal     io.Writer
+	emit     func(agent.ToolEvent)
+	ctx      context.Context
+	cfg      config.File
+	agent    *agent.Agent
+	terminal io.Writer
 	choiceList
 	initial   string
 	workspace skills.Workspace
@@ -172,7 +171,6 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 	p := tea.NewProgram(c, opts...)
 
 	c.onRetry = func(wait agent.RetryWait) { p.Send(wait) }
-	c.toolFinished = func(event agent.ToolFinished) { p.Send(event) }
 	c.emit = func(event agent.ToolEvent) { p.Send(event) }
 
 	a, err := c.startAgent(s, model, alias, names)
@@ -261,7 +259,6 @@ func (c *chat) activityRows() int {
 }
 
 func (c *chat) clearScreen() tea.Cmd {
-	c.action = ""
 	c.frame = 0
 	c.cleared = len(c.thread)
 	c.expanded = false
@@ -520,9 +517,6 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case agent.RetryWait:
 		c.retryWait = m
-	case agent.ToolFinished:
-		c.action = "Waiting for model"
-		c.actionSince = time.Now()
 	case agent.ToolEvent:
 		c.preview = ""
 		if m.Commentary != "" {
@@ -536,11 +530,8 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		c.ranTool = true
-		c.actionSince = time.Now()
 
-		c.action = "Calling " + singleLine(m.Name)
 		if m.Name == "bash" {
-			c.action = "Running Bash" + terminal.BashSummary([]string{"$ " + strconv.Quote(m.Command)})
 			c.recordCommand("$ " + strconv.Quote(m.Command))
 		} else {
 			c.recordTool(m.Name, true)
@@ -553,11 +544,6 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				c.live = c.agent.Stats()
 				if c.stream != nil {
 					if text := c.stream.snapshot(); text != c.preview {
-						if text != "" && c.preview == "" {
-							c.action = "Generating response"
-							c.actionSince = time.Now()
-						}
-
 						c.preview = text
 						c.reflow()
 					}

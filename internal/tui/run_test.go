@@ -26,6 +26,7 @@ import (
 	"github.com/danilrwx/toki/internal/terminal"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/agent"
 )
@@ -186,29 +187,38 @@ func TestReturnRecapIsLocalAndOncePerReply(t *testing.T) {
 	}
 }
 
-func TestActionProgress(t *testing.T) {
+func TestActivityStar(t *testing.T) {
+	for i, want := range []string{"·", "✧", "✦", "✶", "✦", "✧", "·"} {
+		if got := activityStar(time.Duration(i) * 250 * time.Millisecond); got != want || ansi.StringWidth(got) != 1 {
+			t.Fatalf("frame %d: %s", i, got)
+		}
+	}
+}
+
+func TestActivityWords(t *testing.T) {
+	start := time.Unix(1, 0)
+
+	first := activityWord(start, 0)
+	if first != activityWord(start, 8*time.Second-time.Nanosecond) || first == activityWord(start, 8*time.Second) {
+		t.Fatal("wrong activity rotation")
+	}
+
 	c := testChat(t)
 
 	_ = c.send("work")
 	defer c.finish()
 
 	c.Update(agent.ToolEvent{Name: "bash", Command: "cat main.go"})
-
-	if !strings.Contains(c.activityLabel(), "Running Bash") {
-		t.Fatal(c.activityLabel())
-	}
-
-	c.Update(agent.ToolFinished{})
-
-	if !strings.Contains(c.activityLabel(), "Waiting for model") {
-		t.Fatal(c.activityLabel())
-	}
-
 	c.stream.append("hello")
 	c.Update(tick{})
 
-	if !strings.Contains(c.activityLabel(), "Generating response") {
-		t.Fatal(c.activityLabel())
+	if label := c.activityLabel(); !strings.Contains(label, activityWord(c.started, time.Since(c.started))+"…") || strings.Contains(label, "Bash") {
+		t.Fatal(label)
+	}
+
+	c.stopping = true
+	if !strings.Contains(c.activityLabel(), "Stopping") {
+		t.Fatal("missing stop state")
 	}
 }
 
