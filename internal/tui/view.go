@@ -79,6 +79,10 @@ func (c *chat) View() string {
 		return ansi.Strip(screen)
 	}
 
+	if c.cfg.Palette != nil {
+		return terminal.RenderTheme(*c.cfg.Palette, screen, c.width)
+	}
+
 	return screen
 }
 

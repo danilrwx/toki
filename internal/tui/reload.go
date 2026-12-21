@@ -69,6 +69,17 @@ func (c *chat) reload() tea.Cmd {
 	c.agent.Configure(cfg.AgentSettings(c.agent.Session().Alias))
 	c.agent.AddSkill(instructions)
 	c.expanded = cfg.UI.ShowBash
+
+	c.codeBackground = ""
+	if cfg.Palette != nil && cfg.UI.CodeBackground && !cfg.NoColor {
+		c.codeBackground = terminal.ThemeBackground(*cfg.Palette)
+	}
+
+	for i := range c.thread {
+		c.thread[i].columns = 0
+	}
+
+	c.reflow()
 	c.view.MouseWheelEnabled = cfg.UI.Mouse == nil || *cfg.UI.Mouse
 	c.add(fmt.Sprintf("Reloaded config and skills · %d MCP servers", len(cfg.Servers)))
 

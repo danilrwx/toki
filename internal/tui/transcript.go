@@ -25,17 +25,18 @@ import (
 )
 
 type transcript struct {
-	preview   string
-	lineClick lineClick
-	flash     *lineFlash
-	content   string
-	buttons   map[int]terminal.Button
-	cleared   int
-	padding   int
-	view      viewport.Model
-	drag      *selection
-	thread    []entry
-	expanded  bool
+	codeBackground string
+	preview        string
+	lineClick      lineClick
+	flash          *lineFlash
+	content        string
+	buttons        map[int]terminal.Button
+	cleared        int
+	padding        int
+	view           viewport.Model
+	drag           *selection
+	thread         []entry
+	expanded       bool
 }
 
 func (c *transcript) add(text string) {
@@ -106,7 +107,7 @@ func (c *transcript) reflow() {
 		switch prefix {
 		case "":
 			if item.columns != c.view.Width {
-				item.rendered, item.buttons = terminal.LayoutReply(text, max(1, c.view.Width-2))
+				item.rendered, item.buttons = terminal.LayoutReplyWithBackground(text, max(1, c.view.Width-2), c.codeBackground)
 				item.columns = c.view.Width
 			}
 

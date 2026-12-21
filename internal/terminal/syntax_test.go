@@ -63,3 +63,27 @@ func TestHighlightCodeStripsControls(t *testing.T) {
 		}
 	}
 }
+
+func TestCodeBackgroundIncludesHeaderAndPreservesCopy(t *testing.T) {
+	const (
+		bg      = "\x1b[48;2;1;2;3m"
+		payload = "hello\n\nworld\n"
+	)
+
+	view, buttons := LayoutReplyWithBackground("```go\n"+payload+"```", 20, bg)
+	rows := strings.Split(view, "\n")
+
+	if len(buttons) != 1 || buttons[0].Text != payload || buttons[0].Row != 0 {
+		t.Fatalf("buttons: %+v", buttons)
+	}
+
+	for i := 0; i < len(rows)-1; i++ {
+		if !strings.HasPrefix(rows[i], bg) || !strings.HasSuffix(rows[i], "\x1b[49m") || ansi.StringWidth(rows[i]) != 20 {
+			t.Errorf("row %d: %q", i, rows[i])
+		}
+	}
+
+	if strings.Contains(rows[len(rows)-1], bg) {
+		t.Fatal("background leaked to border")
+	}
+}

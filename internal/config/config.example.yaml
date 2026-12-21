@@ -17,6 +17,8 @@ aliases:
 
 # Default layout. Use [] to clear a side.
 # ui:
+#   theme: ansi             # built-in theme or themes/<name>.yaml
+#   code_background: false # shade code blocks with a named theme
 #   resume_last_viewed: false  # true: -r and -c reopen the last chat viewed
 #   statusline:
 #     left: [model, effort, git]
