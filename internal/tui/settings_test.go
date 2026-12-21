@@ -280,6 +280,33 @@ func TestSettingsEffortPerModel(t *testing.T) {
 	}
 }
 
+func TestSettingsGroups(t *testing.T) {
+	c := testChat(t)
+	c.Update(tea.WindowSizeMsg{Width: 90, Height: 36})
+	c.setInput(settingsPrefix)
+
+	view := c.View()
+	if strings.Count(view, "─ Interface") != 1 || !strings.Contains(view, "─ Cache") {
+		t.Fatal(view)
+	}
+
+	c.view.MouseWheelEnabled = true
+	click := func(y int) {
+		c.mouse(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 5, Y: y})
+	}
+	click(5)
+
+	if c.selected != 0 {
+		t.Fatal("selected heading")
+	}
+
+	click(6)
+
+	if c.menu[c.selected].value != "/settings mouse" {
+		t.Fatal(c.selected)
+	}
+}
+
 func TestSettingsPanel(t *testing.T) {
 	c := testChat(t)
 	c.setInput(settingsPrefix)

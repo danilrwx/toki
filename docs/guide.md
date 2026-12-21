@@ -182,7 +182,7 @@ The input hint distinguishes shared and private Bash output. During a response, 
 
 ### Settings
 
-Open `/settings`. Type to search, use ↑/↓ to select and Enter to save. Space toggles a checkbox in the full list. Esc goes back. Changes go to the active config, including a custom `--config` file.
+Open `/settings` to browse Model, Interface, Cache, Context, and General. Type to search across groups, use ↑/↓ to select and Enter to save. Space toggles a checkbox in the full list. Esc goes back. Changes go to the active config, including a custom `--config` file.
 
 | To change | Use | Effect |
 | --- | --- | --- |

@@ -39,18 +39,26 @@ func (c *chat) panelStatus() string {
 // Keep selection and filtering in the existing command picker. Each choice
 // occupies one line so resizing never changes the selected action.
 func (c *choiceList) choicePanel(size screenSize, title, query, hint string, details []string, label func(choice) string) string {
-	inner, count := panelSize(size.width, size.height-1)
-	rows := make([]string, count)
-	rows[0] = terminal.Dim.Render("Filter  ") + singleLine(query) + terminal.Marker.Render("▏")
+	rows := c.choiceFrame(size, query, details)
 
 	n := c.choiceCount(size, len(details))
-	if n < 1 {
-		rows[1] = terminal.Dim.Render("No matches")
-	} else {
+	if n > 0 {
 		start := c.menuStart(n)
 		for i, item := range c.menu[start : start+n] {
 			rows[i+1] = panelSelection(label(item), start+i == c.selected)
 		}
+	}
+
+	return panelScreen(title, rows, hint, size.width, size.height-1) + "\n"
+}
+
+func (c *choiceList) choiceFrame(size screenSize, query string, details []string) []string {
+	inner, count := panelSize(size.width, size.height-1)
+	rows := make([]string, count)
+	rows[0] = terminal.Dim.Render("Filter  ") + singleLine(query) + terminal.Marker.Render("▏")
+
+	if c.choiceCount(size, len(details)) < 1 {
+		rows[1] = terminal.Dim.Render("No matches")
 	}
 
 	if count > len(details)+2 && len(c.menu) > 0 {
@@ -59,11 +67,11 @@ func (c *choiceList) choicePanel(size screenSize, title, query, hint string, det
 
 	copy(rows[count-len(details):], details)
 
-	return panelScreen(title, rows, hint, size.width, size.height-1) + "\n"
+	return rows
 }
 
 var settingInfo = map[string]struct{ group, help string }{
-	"resume":          {"Sessions", "Off: -r lists chats, -c continues work. On: both reopen the last viewed chat."},
+	"resume":          {"General", "Off: -r lists chats, -c continues work. On: both reopen the last viewed chat."},
 	"model":           {"Model", "Default for new chats. Use /model for this chat only."},
 	"effort":          {"Model", "Default reasoning for the current model. Use /reasoning for this chat."},
 	"mouse":           {"Interface", "Enable mouse scrolling and selection. Hold Shift for native selection."},
@@ -74,12 +82,55 @@ var settingInfo = map[string]struct{ group, help string }{
 	"retention":       {"Cache", "Requested prompt cache lifetime. Auto uses the provider default."},
 	"keepalive":       {"Cache", "Refresh idle prompts. Enabling this may use quota or incur charges."},
 	"after":           {"Cache", "Delay before a refresh. Auto follows the retention policy."},
-	"environment":     {"Privacy", "Choose variables passed to Bash. Inheriting all may expose secrets."},
-	"updates":         {"Updates", "Check for new versions automatically."},
-	"quota":           {"Account", "Refresh subscription limits through the local Codex CLI."},
+	"environment":     {"General", "Choose variables passed to Bash. Inheriting all may expose secrets."},
+	"updates":         {"General", "Check for new versions automatically."},
+	"quota":           {"General", "Refresh subscription limits through the local Codex CLI."},
 	"budget":          {"Context", "Input token budget. Auto follows the context window."},
 	"action":          {"Context", "Choose what happens when the budget fills. Summaries use quota."},
 	"extended":        {"Context", "Allow larger contexts that may cost more per token."},
+}
+
+// Keep headings out of keyboard navigation. Drawing and mouse hit testing
+// use the same visible rows, with index -1 for a heading.
+type settingRow struct {
+	index   int
+	heading string
+}
+
+func (c *chat) settingRows() []settingRow {
+	_, count := panelSize(c.width, c.height-1)
+	limit := count - 3
+	grouped := c.editor.Value() == settingsPrefix && limit > 1
+
+	var rows []settingRow
+
+	previous := ""
+	selected := 0
+
+	for i, item := range c.menu {
+		if grouped {
+			group := settingInfo[strings.TrimPrefix(item.value, settingsPrefix)].group
+			if group != previous {
+				rows = append(rows, settingRow{-1, group})
+				previous = group
+			}
+		}
+
+		if i == c.selected {
+			selected = len(rows)
+		}
+
+		rows = append(rows, settingRow{index: i})
+	}
+
+	start := min(max(0, selected-limit/2), max(0, len(rows)-limit))
+
+	rows = rows[start:min(len(rows), start+limit)]
+	if len(rows) > 0 && rows[len(rows)-1].index < 0 {
+		rows = rows[:len(rows)-1]
+	}
+
+	return rows
 }
 
 func (c *chat) settingsView() string {
@@ -107,20 +158,32 @@ func (c *chat) settingsView() string {
 		help = c.panelNotice
 	}
 
-	return c.choicePanel(title, query, "↑↓ Select · Space Toggle · Enter Choose · Esc Back", []string{help}, func(item choice) string {
-		name, option, ok := strings.Cut(strings.TrimPrefix(item.value, settingsPrefix), " ")
-		if ok {
-			return singleLine(option) + "  " + item.detail
+	rows := c.choiceFrame(c.screenSize, query, []string{help})
+	for i, row := range c.settingRows() {
+		if row.index < 0 {
+			rows[i+1] = terminal.Marker.Render("─ " + row.heading)
+			continue
 		}
 
-		value := item.detail
-		switch value {
-		case "on":
-			value = "[x]"
-		case "off":
-			value = "[ ]"
-		}
+		rows[i+1] = panelSelection(settingLabel(c.menu[row.index]), row.index == c.selected)
+	}
 
-		return fmt.Sprintf("%-21s %-12s %s", settingLabels[name], value, settingInfo[name].group)
-	})
+	return panelScreen(title, rows, "↑↓ Select · Space Toggle · Enter Choose · Esc Back", c.width, c.height-1) + "\n" + c.panelStatus()
+}
+
+func settingLabel(item choice) string {
+	name, option, ok := strings.Cut(strings.TrimPrefix(item.value, settingsPrefix), " ")
+	if ok {
+		return singleLine(option) + "  " + item.detail
+	}
+
+	value := item.detail
+	switch value {
+	case "on":
+		value = "[x]"
+	case "off":
+		value = "[ ]"
+	}
+
+	return fmt.Sprintf("%-21s %s", settingLabels[name], value)
 }

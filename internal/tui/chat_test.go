@@ -1741,14 +1741,16 @@ func TestChoicePanelBounds(t *testing.T) {
 
 			if cmd == settingsPrefix {
 				c.selected = len(c.menu) - 1
-				c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 4, Y: 2})
+				visible := strings.Split(ansi.Strip(c.View()), "\n")
 
-				n := size.Height - 6
-				if size.Width >= 48 {
-					n--
+				y := 2
+				if strings.Contains(visible[y], "─ ") {
+					y++
 				}
 
-				if c.selected != max(0, len(c.menu)-n) {
+				c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 4, Y: y})
+
+				if !strings.Contains(visible[y], settingLabels[strings.TrimPrefix(c.menu[c.selected].value, settingsPrefix)]) {
 					t.Fatal(c.selected, c.View())
 				}
 			}
