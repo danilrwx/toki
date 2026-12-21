@@ -141,6 +141,7 @@ Toki uses your terminal colors by default. It highlights code blocks tagged with
 | Inspect MCP servers, tools and OAuth logins | `/mcp` |
 | Sign in / forget a local login | `/login` / `/logout` |
 | Open quick settings | `/settings` |
+| Customize the chat layout and icons | `/appearance` |
 | Preview and save a theme | `/theme` |
 | Customize the status line | `/statusline` |
 | Choose a model / reasoning level | Ctrl+P or `/model` / `/reasoning` |
@@ -200,6 +201,14 @@ Use `/model`, `/effort` (or `/reasoning`), `/mouse` and `/bash` for temporary ch
 
 ### Themes
 
+Open `/appearance` or `/settings appearance` to preview changes without sending a request. Choose Toki, Compact, Comfort, Developer or Zen as a starting point. Under **General → Icons**, choose Emoji or Symbols.
+
+Use Tab or Shift+Tab to switch sections, ↑/↓ to select a setting and ←/→ to change it. Click a value to cycle it. Press `/` to search, R to reset one setting, P to switch between the demo and recent messages, or V for a full-screen preview. Scroll the preview with PgUp/PgDn. **Ctrl+S** saves the changes together. Esc backs out of a field, search or preview; Esc in the main editor discards changes.
+
+Input, sent messages, replies and code have separate controls for backgrounds, text colors, horizontal rules, left markers, padding and bold text. Press Enter on a color to enter `#RRGGBB`. Code also has switches for syntax highlighting, the language label and Copy. Other sections control command details, turn statistics, activity, notifications and the status line. Enter applies the widget layout to the preview; Ctrl+S saves it. Hiding counters does not change usage or billing.
+
+![Appearance editor and live preview](screenshots/terminal-appearance.png)
+
 Use `/theme` to preview built-in and valid custom themes in the chat. Type to filter, move with ↑/↓, press Space to toggle the code background, Tab to shade sent messages, or Shift+Tab to shade the input field. Enter saves the theme and all three switches. Esc cancels the preview. You can also toggle **Code background**, **Prompt background** and **Input background** independently in `/settings`. Choose `ansi` to restore terminal colors. `--no-color` and `NO_COLOR` disable the color preview.
 
 The default `ui.theme: ansi` keeps the terminal palette and does not query the terminal background. Select a built-in Base16 palette in the config:
@@ -213,7 +222,7 @@ ui:
   transparent_background: false
 ```
 
-Built-in themes are `ansi`, `github-dark`, `github-light`, `gruvbox-dark`, `gruvbox-light`, `solarized-dark`, `solarized-light`, `dracula`, `nord`, `catppuccin-mocha` and `catppuccin-latte`. Named themes set foreground and background colors in the chat. They require a terminal that supports RGB colors. `ui.code_background` defaults to `false`. With a named theme, it fills the entire block, including the footer, with `base01`. Only shaded blocks have a blank row above the code and below the footer. `ui.prompt_background` also defaults to `false`. It uses `base01` for sent messages, with a `›` marker, horizontal padding and one blank row above and below. `ui.input_background` defaults to `false` and shades the input field. None of these backgrounds apply to `ansi`. `--no-color` and `NO_COLOR` disable all colors. Run `/reload` after editing the config or a theme file.
+Built-in themes are `ansi`, `github-dark`, `github-light`, `gruvbox-dark`, `gruvbox-light`, `solarized-dark`, `solarized-light`, `dracula`, `nord`, `catppuccin-mocha` and `catppuccin-latte`. Named themes set foreground and background colors in the chat. They require a terminal that supports RGB colors. `ui.code_background` defaults to `false`. With a named theme, it fills the entire block, including the footer, with `base01`. By default, only shaded blocks have a blank row above the code and below the footer. `ui.prompt_background` also defaults to `false`. It uses `base01` for sent messages, with a `›` marker, horizontal padding and one blank row above and below. `ui.input_background` defaults to `false` and shades the input field. None of these backgrounds apply to `ansi`. `--no-color` and `NO_COLOR` disable all colors. Run `/reload` after editing the config or a theme file.
 
 Enable **Transparent background** in `/settings` (`ui.transparent_background: true`) to keep the terminal background instead of the theme’s `base00`. Set opacity in your terminal. Explicit backgrounds for code, sent messages and input remain independent.
 

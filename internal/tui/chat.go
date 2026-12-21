@@ -29,6 +29,7 @@ import (
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/config"
@@ -38,6 +39,7 @@ import (
 )
 
 type entry struct {
+	reply      *agent.ReplyStats
 	fullPrompt string
 	row        int
 	buttons    []terminal.Button
@@ -83,6 +85,7 @@ type composer struct {
 	historyDraft             agent.Input
 }
 type chat struct {
+	look           *appearanceEditor
 	onRetry        func(agent.RetryWait)
 	onToolFinished func(agent.ToolFinished)
 	recentModels   []string
@@ -151,7 +154,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 		terminal: out, ctx: ctx, cfg: cfg, initial: input, workspace: workspace,
 		composer: composer{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, screenSize: screenSize{width: 80, height: 24},
 	}
-	c.codeBackground, c.promptBackground = c.backgrounds()
+	c.applyAppearance()
 
 	c.commandUsage = readCommandUsage(cfg.Paths.Config)
 	c.editor.ShowLineNumbers = false
@@ -281,36 +284,36 @@ func (c *chat) inputAreaRows() int {
 
 func (c *chat) shadeInput() bool {
 	_, _, enabled := c.backgroundSettings()
-	return enabled && !c.cfg.NoColor && c.width >= 8 && c.displayPalette() != nil
+	return enabled && !c.cfg.NoColor && !c.appearance.Monochrome && c.width >= 8 && c.displayPalette() != nil
 }
 
-func (c *chat) editorPadding() int {
-	if c.height >= 10 && c.shadeInput() {
-		return 2
+func (c *chat) inputSurface() terminal.Surface {
+	box := messageSurface(c.appearance.Input, c.width, c.displayPalette(), c.shadeInput())
+	if c.height < 10 {
+		box.Top, box.Bottom, box.Pad = false, false, 0
+	} else {
+		box.Pad = min(box.Pad, max(0, (c.height-9)/2+1))
 	}
 
-	return 0
+	return box
 }
+func (c *chat) editorPadding() int { return c.inputSurface().ExtraRows() }
+func (c *chat) editorRows() int    { return c.editor.Height() + c.editorPadding() }
+func (c *chat) editorLimit() int {
+	limit := c.appearance.MaxLines
+	if limit == 0 {
+		limit = 6
+	}
 
-func (c *chat) editorRows() int { return c.editor.Height() + c.editorPadding() }
+	return max(1, min(limit, c.height-3-c.editorPadding()-c.statusRows()-c.activityRows()))
+}
 
 func (c *chat) layout() {
-	if c.shadeInput() {
-		c.editor.SetPromptFunc(2, func(row int) string {
-			if row == 0 {
-				return "› "
-			}
-
-			return "  "
-		})
-		c.editor.SetWidth(c.width - 4)
-	} else {
-		c.editor.SetPromptFunc(2, nil)
-		c.editor.SetWidth(max(5, c.width))
-	}
-
+	box := c.inputSurface()
+	c.editor.SetPromptFunc(ansi.StringWidth(box.Marker), box.Prefix)
+	c.editor.SetWidth(max(3, c.width-box.Left-box.Right))
 	lines := c.editor.LineCount() + c.editor.LineInfo().Height - 1
-	c.editor.SetHeight(max(1, min(lines, 6, c.height-3-c.editorPadding()-c.statusRows()-c.activityRows())))
+	c.editor.SetHeight(min(lines, c.editorLimit()))
 
 	h := max(1, c.height-c.inputAreaRows()-1)
 	if c.view.Height != h {
@@ -365,7 +368,7 @@ func (c *chat) send(text string) tea.Cmd {
 }
 
 func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if c.themes != nil || c.cfg.UI.CodeBackground || c.cfg.UI.PromptBackground {
+	if c.themes != nil || c.cfg.UI.CodeBackground || c.cfg.UI.PromptBackground || c.cfg.UI.Appearance.ReplyBackground || c.cfg.Palette != nil {
 		defer c.syncBackgrounds()
 	}
 
@@ -376,7 +379,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	// Let the editor grow before it scrolls the cursor past the first line.
 	if _, mouse := msg.(tea.MouseMsg); !mouse {
-		c.editor.SetHeight(max(1, min(6, c.height-3-c.editorPadding()-c.statusRows()-c.activityRows())))
+		c.editor.SetHeight(c.editorLimit())
 	}
 
 	switch m := msg.(type) {
@@ -496,7 +499,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.finish()
 		c.cacheAlerts()
 
-		c.message("stats", m.label())
+		if m.err != nil || !c.appearance.HideRefresh {
+			c.message("stats", m.label())
+		}
+
 		cmd = c.continueWork(m.err == nil)
 	case result:
 		c.lastActive = time.Now()
@@ -527,9 +533,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.lastAnswer = m.answer
 			c.message("", m.answer)
 
-			label := answerStats(m.elapsed, c.agent.Stats())
-			if stats, ok := c.agent.Session().LastReplyStats(); ok {
-				label = replyStatsLabel(stats)
+			label, ok := c.agent.Session().LastReplyStats()
+			if !ok {
+				stats := c.agent.Stats()
+				label = agent.ReplyStats{Elapsed: m.elapsed, Turn: stats.Turn, Request: stats.Request}
 			}
 
 			c.thread = append(c.thread, replyEntry(label))
@@ -602,6 +609,8 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		c.lastActive = time.Now()
 		switch c.activeOverlay() {
+		case appearanceOverlay:
+			c.appearanceMouse(m)
 		case galleryOverlay, queueOverlay:
 			break
 		case statsOverlay:

@@ -214,6 +214,8 @@ func (c *chat) execute(text string) tea.Cmd {
 		c.openTools()
 	case "/prompts":
 		c.openGallery()
+	case "/appearance":
+		c.openAppearance()
 	case "/statusline":
 		return c.openStatuslineEditor()
 	case "/archive":

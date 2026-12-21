@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/terminal"
+	"github.com/danilrwx/toki/internal/theme"
 )
 
 type toolPanel struct {
@@ -90,10 +91,23 @@ func (c *chat) toolKey(key string) tea.Cmd {
 	return nil
 }
 
-func toolLine(label string, success bool, elapsed time.Duration, width int) string {
-	mark := terminal.Accent.Foreground(green).Render("✓")
+func toolName(name string) string { return ink(blue, name) }
+
+func toolLine(label string, success bool, elapsed time.Duration, width int, a theme.Appearance) string {
+	mark := ink(green, "✓")
 	if !success {
 		mark = terminal.Dim.Render("○")
+	}
+
+	if a.Emoji {
+		mark = "✅"
+		if !success {
+			mark = "⚪"
+		}
+	}
+
+	if a.HideToolTime {
+		return ansi.Truncate(mark+" "+label, width, "…")
 	}
 
 	duration := fmt.Sprintf("%.1fs", elapsed.Seconds())
@@ -105,21 +119,21 @@ func toolLine(label string, success bool, elapsed time.Duration, width int) stri
 }
 
 func toolLabel(call agent.ToolRecord, width int) string {
-	label := ink(violet, "MCP") + "   " + singleLine(call.Name)
+	label := toolName("MCP") + "   " + singleLine(call.Name)
 	if call.Name == "bash" {
-		label = ink(blue, "Bash")
+		label = toolName("Bash")
 		if call.Command != "" && !agent.PossibleSecret(call.Command) {
 			label += "  " + singleLine(call.Command)
 		}
 	} else if rest, ok := strings.CutPrefix(singleLine(call.Name), "mcp__"); ok {
-		label = ink(violet, "MCP") + "   " + strings.Replace(rest, "__", " · ", 1)
+		label = toolName("MCP") + "   " + strings.Replace(rest, "__", " · ", 1)
 	}
 
 	if call.Finished == nil {
 		return "• " + label
 	}
 
-	return toolLine(label, call.Finished.Success, call.Finished.Elapsed, width)
+	return toolLine(label, call.Finished.Success, call.Finished.Elapsed, width, theme.Appearance{})
 }
 
 func (t *toolPanel) outputLines(width int) []string {

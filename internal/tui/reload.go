@@ -70,13 +70,7 @@ func (c *chat) reload() tea.Cmd {
 	c.agent.AddSkill(instructions)
 	c.expanded = cfg.UI.ShowBash
 
-	c.codeBackground, c.promptBackground = c.backgrounds()
-
-	for i := range c.thread {
-		c.thread[i].columns = 0
-	}
-
-	c.reflow()
+	c.applyAppearance()
 	c.view.MouseWheelEnabled = cfg.UI.Mouse == nil || *cfg.UI.Mouse
 	c.add(fmt.Sprintf("Reloaded config and skills · %d MCP servers", len(cfg.Servers)))
 

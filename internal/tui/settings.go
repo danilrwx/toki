@@ -29,7 +29,8 @@ import (
 const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
-	"resume": "Resume last viewed", "statusline": "Status line", "model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
+	"appearance": "Appearance",
+	"resume":     "Resume last viewed", "statusline": "Status line", "model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
 	"code_background": "Code background", "prompt_background": "Prompt background", "input_background": "Input background", "transparent_background": "Transparent background", "welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "action": "When context fills", "extended": "Extended context",
 }
 
@@ -98,6 +99,7 @@ func (c *chat) settingsMenu(query string) {
 		{"input_background", onOff(c.cfg.UI.InputBackground)},
 		{"transparent_background", onOff(c.cfg.UI.TransparentBackground)},
 		{"statusline", "→"},
+		{"appearance", "→"},
 		{"retention", retention},
 		{"keepalive", keepLabel},
 		{"after", delayLabel},
@@ -219,6 +221,11 @@ func (c *chat) settings(arg string) tea.Cmd {
 			}
 
 			c.cfg.UI.ResumeLastViewed = !c.cfg.UI.ResumeLastViewed
+		case "appearance":
+			c.restoreDraft()
+			c.openAppearance()
+
+			return nil
 		case "statusline":
 			c.restoreDraft()
 			return c.openStatuslineEditor()

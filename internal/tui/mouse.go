@@ -109,7 +109,7 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 		}
 
 		if m.Button == tea.MouseButtonLeft && m.Y >= 0 && m.Y < height {
-			if button, ok := c.buttons[c.view.YOffset+m.Y]; ok && m.X >= 2+button.Start && m.X < 2+button.End {
+			if button, ok := c.buttons[c.view.YOffset+m.Y]; ok && m.X >= button.Start && m.X < button.End {
 				drag.button = &button
 			}
 		}

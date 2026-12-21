@@ -71,21 +71,22 @@ type File struct {
 	Paths               Paths               `yaml:"-"`
 	Context             agent.ContextPolicy `yaml:"context"`
 	UI                  struct {
-		Theme                 string     `yaml:"theme"`
-		CodeBackground        bool       `yaml:"code_background"`
-		TransparentBackground bool       `yaml:"transparent_background"`
-		InputBackground       bool       `yaml:"input_background"`
-		PromptBackground      bool       `yaml:"prompt_background"`
-		ResumeLastViewed      bool       `yaml:"resume_last_viewed"`
-		Mouse                 *bool      `yaml:"mouse"`
-		ShowBash              bool       `yaml:"show_bash"`
-		Welcome               *bool      `yaml:"welcome"`
-		SubscriptionRefresh   *bool      `yaml:"subscription_refresh"`
-		Statusline            Statusline `yaml:"statusline"`
+		Appearance            theme.Appearance `yaml:"appearance"`
+		Theme                 string           `yaml:"theme"`
+		CodeBackground        bool             `yaml:"code_background"`
+		TransparentBackground bool             `yaml:"transparent_background"`
+		InputBackground       bool             `yaml:"input_background"`
+		PromptBackground      bool             `yaml:"prompt_background"`
+		ResumeLastViewed      bool             `yaml:"resume_last_viewed"`
+		Mouse                 *bool            `yaml:"mouse"`
+		ShowBash              bool             `yaml:"show_bash"`
+		Welcome               *bool            `yaml:"welcome"`
+		SubscriptionRefresh   *bool            `yaml:"subscription_refresh"`
+		Statusline            Statusline       `yaml:"statusline"`
 		Notifications         struct {
-			Enabled       *bool          `yaml:"enabled"`
-			After         *time.Duration `yaml:"after"`
-			OnlyUnfocused *bool          `yaml:"only_unfocused"`
+			Enabled       *bool          `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+			After         *time.Duration `yaml:"after,omitempty" json:"after,omitempty"`
+			OnlyUnfocused *bool          `yaml:"only_unfocused,omitempty" json:"only_unfocused,omitempty"`
 		} `yaml:"notifications"`
 	} `yaml:"ui"`
 	Update struct {
@@ -153,6 +154,10 @@ func (cfg File) decode(config string, data []byte) (File, error) {
 
 	if err := cfg.Bash.Validate(); err != nil {
 		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
+
+	if err := cfg.UI.Appearance.Validate(); err != nil {
+		return cfg, err
 	}
 
 	if err := cfg.UI.Statusline.normalize(); err != nil {

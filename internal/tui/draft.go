@@ -71,7 +71,10 @@ func (c *chat) recoverDraft() {
 
 	if len(drafts) > 0 {
 		c.reviewDrafts(drafts)
-		c.add("Draft restored · not sent")
+
+		if !c.appearance.HideDraft {
+			c.add("Draft restored · not sent")
+		}
 	}
 }
 

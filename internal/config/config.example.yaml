@@ -20,6 +20,7 @@ aliases:
 #   theme: ansi             # built-in theme or themes/<name>.yaml
 #   code_background: false # shade code blocks with a named theme
 #   transparent_background: false # keep the terminal background
+#   appearance: {} # edit with /appearance
 #   input_background: false # shade the input field with a named theme
 #   prompt_background: false # shade sent prompts with a named theme
 #   resume_last_viewed: false  # true: -r and -c reopen the last chat viewed

@@ -4,12 +4,16 @@
 package tui
 
 import (
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 
 	"github.com/danilrwx/toki/internal/agent"
 )
@@ -175,5 +179,51 @@ func TestToolStatusColumns(t *testing.T) {
 	line = ansi.Strip(toolLabel(call, 32))
 	if !strings.HasPrefix(line, "✓ MCP   loop · search") || !strings.HasSuffix(line, "1.0s") || ansi.StringWidth(line) != 32 {
 		t.Fatal(line)
+	}
+}
+
+func TestToolLabelsShareColor(t *testing.T) {
+	if os.Getenv("TOKI_TOOL_COLOR_TEST") == "1" {
+		lipgloss.SetColorProfile(termenv.ANSI)
+
+		c := testChat(t)
+
+		for _, name := range []string{"bash", "tool_search", "mcp__kaiten__create_comment"} {
+			c.Update(agent.ToolEvent{Name: name, Command: "pwd"})
+			c.Update(agent.ToolFinished{Name: name, Success: true, Elapsed: time.Second})
+		}
+
+		lines := strings.Split(c.content, "\n")
+		if len(lines) != 3 {
+			t.Fatalf("got %d lines: %q", len(lines), c.content)
+		}
+
+		for i, label := range []string{"Bash", "MCP ", "Kaiten"} {
+			if !strings.Contains(lines[i], ink(blue, label)) || !strings.Contains(lines[i], ink(green, "✓")) {
+				t.Fatalf("unexpected styling: %q", lines[i])
+			}
+		}
+
+		for _, name := range []string{"bash", "tool_search", "mcp__kaiten__create_comment"} {
+			line := toolLabel(agent.ToolRecord{Name: name, Finished: &agent.ToolFinished{Success: true}}, 80)
+
+			label := "MCP"
+			if name == "bash" {
+				label = "Bash"
+			}
+
+			if !strings.Contains(line, ink(blue, label)) || !strings.Contains(line, ink(green, "✓")) {
+				t.Fatalf("unexpected panel styling: %q", line)
+			}
+		}
+
+		return
+	}
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestToolLabelsShareColor$")
+
+	cmd.Env = append(os.Environ(), "TOKI_TOOL_COLOR_TEST=1")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("color test: %v\n%s", err, output)
 	}
 }

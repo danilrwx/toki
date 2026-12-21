@@ -62,7 +62,7 @@ func (c *chat) open(a *agent.Agent) {
 	c.stopLimits()
 	c.codexLimits = agent.Limits{}
 	a.Configure(c.cfg.AgentSettings(a.Session().Alias))
-	c.transcript = transcript{view: c.view, expanded: c.cfg.UI.ShowBash, codeBackground: c.codeBackground, promptBackground: c.promptBackground}
+	c.transcript = transcript{view: c.view, expanded: c.cfg.UI.ShowBash, appearance: c.cfg.UI.Appearance, palette: c.palette, codeBackground: c.codeBackground, promptBackground: c.promptBackground}
 	c.view.SetContent("")
 	c.view.GotoTop()
 	c.composer = composer{editor: c.editor}
@@ -86,7 +86,10 @@ func (c *chat) showHistory() {
 		return
 	}
 
-	c.thread = append(c.thread, entry{prefix: "·", text: "Resumed"})
+	if !c.appearance.HideResume {
+		c.thread = append(c.thread, entry{prefix: "·", text: "Resumed"})
+	}
+
 	c.agent.Session().WalkTranscript(true, func(item agent.Entry) bool {
 		switch item.Kind {
 		case agent.UserEntry:
@@ -95,7 +98,7 @@ func (c *chat) showHistory() {
 		case agent.AnswerEntry:
 			c.thread = append(c.thread, entry{text: strings.Map(terminal.Clean, item.Text)})
 			if item.Reply != nil {
-				c.thread = append(c.thread, replyEntry(replyStatsLabel(*item.Reply)))
+				c.thread = append(c.thread, replyEntry(*item.Reply))
 			}
 		case agent.FailureEntry:
 			label := strings.Map(terminal.Clean, item.Text)

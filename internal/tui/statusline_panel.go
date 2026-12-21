@@ -166,6 +166,10 @@ func (c *chat) statuslineView() string {
 		keys, actions = " Space · ←→ · Shift+↑↓ · Tab", " Enter Save · Esc Back · R Reset"
 	}
 
+	if c.look != nil {
+		actions = " Enter Apply · Esc Back · R Reset"
+	}
+
 	preview := c.status()
 	if preview == "" {
 		preview = terminal.Dim.Render(" No visible widgets")

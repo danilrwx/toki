@@ -29,6 +29,8 @@ import (
 )
 
 type transcript struct {
+	appearance       theme.Appearance
+	palette          *theme.Palette
 	codeBackground   *theme.Palette
 	promptBackground *theme.Palette
 	preview          string
@@ -53,8 +55,8 @@ func (c *transcript) add(text string) {
 	c.message("·", text)
 }
 
-func replyEntry(label string) entry {
-	return entry{prefix: "stats", text: ansi.Strip(label), rendered: label}
+func replyEntry(reply agent.ReplyStats) entry {
+	return entry{prefix: "stats", reply: &reply, text: ansi.Strip(replyStatsLabel(reply))}
 }
 
 func (c *transcript) message(prefix, text string) {
@@ -79,7 +81,39 @@ func (c *transcript) toggleBash() {
 
 func (c *transcript) layoutReply(item *entry, row int) string {
 	if item.columns != c.view.Width {
-		item.rendered, item.buttons = terminal.LayoutReplyWithBackground(item.text, max(1, c.view.Width-2), c.codeBackground)
+		a := c.appearance
+
+		box := terminal.NewSurface(a.Reply, c.view.Width, c.palette, a.ReplyBackground, "")
+		if a.Reply.X == nil && !a.ReplyBackground {
+			box.Left = min(2, max(0, box.Inner()-2))
+			if a.Code.Rules != "" {
+				box.Left = 0
+			}
+		}
+
+		text, buttons := terminal.LayoutStyledReply(item.text, box.Inner(), c.palette, c.codeBackground != nil, a)
+
+		lines := strings.Split(text, "\n")
+		for i := range lines {
+			lines[i] = box.Prefix(i) + lines[i]
+		}
+
+		item.rendered = box.Frame(lines)
+
+		item.buttons = buttons
+		for i := range item.buttons {
+			b := &item.buttons[i]
+
+			b.Row += box.Pad
+			if box.Top {
+				b.Row++
+			}
+
+			offset := box.Left + ansi.StringWidth(box.Marker)
+			b.Start += offset
+			b.End += offset
+		}
+
 		item.columns = c.view.Width
 	}
 
@@ -91,32 +125,30 @@ func (c *transcript) layoutReply(item *entry, row int) string {
 	return item.rendered
 }
 
-func shadedPrompt(text string, width int, palette theme.Palette) string {
-	lines := strings.Split(ansi.Hardwrap(terminal.ExpandTabs(text), width-6, true), "\n")
-	for i, line := range lines {
-		prefix := "    "
-		if i == 0 {
-			prefix = "  › "
-		}
-
-		lines[i] = prefix + line
+func messageSurface(b theme.Block, width int, p *theme.Palette, shade bool) terminal.Surface {
+	marker := "┃"
+	if shade {
+		marker = "›"
 	}
 
-	return shadeRows(lines, width, terminal.ThemeBackground(palette), true)
+	return terminal.NewSurface(b, width, p, shade, marker)
 }
 
-func shadeRows(lines []string, width int, bg string, pad bool) string {
-	for i, line := range lines {
-		lines[i] = bg + strings.ReplaceAll(line, "\x1b[0m", "\x1b[0m"+bg) + strings.Repeat(" ", max(0, width-ansi.StringWidth(line))) + "\x1b[49m"
+func (c *transcript) userBlock(text string) string {
+	b := c.appearance.User
+	shade := c.promptBackground != nil && c.view.Width >= 8
+	box := messageSurface(b, c.view.Width, c.palette, shade)
+
+	lines := strings.Split(ansi.Hardwrap(terminal.ExpandTabs(text), box.Inner(), true), "\n")
+	if !shade && b.Bold == "" {
+		lines[0] = terminal.Accent.Render(lines[0])
 	}
 
-	if !pad {
-		return strings.Join(lines, "\n")
+	for i := range lines {
+		lines[i] = box.Prefix(i) + lines[i]
 	}
 
-	blank := bg + strings.Repeat(" ", width) + "\x1b[49m"
-
-	return blank + "\n" + strings.Join(lines, "\n") + "\n" + blank
+	return box.Frame(lines)
 }
 
 func (c *transcript) reflow() {
@@ -142,7 +174,7 @@ func (c *transcript) reflow() {
 				end++
 			}
 
-			block := toolBlock(thread[i:end], c.view.Width, c.expanded)
+			block := toolBlock(thread[i:end], c.view.Width, c.expanded, c.appearance)
 			i = end - 1
 
 			blocks = append(blocks, block)
@@ -156,44 +188,36 @@ func (c *transcript) reflow() {
 		indent := "  "
 
 		switch prefix {
-		case "":
-			text = c.layoutReply(item, row)
+		case "", inputPrompt:
+			var block string
+			if prefix == "" {
+				block = c.layoutReply(item, row)
+			} else {
+				block = c.userBlock(text)
+			}
+
+			blocks = append(blocks, block)
+			row += strings.Count(block, "\n") + 2
+
+			continue
 		case "stats":
-			if item.rendered != "" {
+			if item.reply != nil {
+				item.rendered = styledStats(*item.reply, c.appearance)
+				if item.rendered == "" {
+					continue
+				}
+
 				text = item.rendered
 			}
-		case inputPrompt:
-			if c.promptBackground != nil && c.view.Width >= 8 {
-				block := shadedPrompt(text, c.view.Width, *c.promptBackground)
-				blocks = append(blocks, block)
-				row += strings.Count(block, "\n") + 2
-
-				continue
-			}
-
-			indent = inputPrompt
 		case "!":
 			indent = terminal.Warning.Render("!") + " "
 		case "•", "·":
 			indent = terminal.Dim.Render(prefix) + " "
 		}
 
-		if prefix != "" {
-			text = ansi.Hardwrap(terminal.ExpandTabs(text), max(1, c.view.Width-2), true)
-		}
+		text = ansi.Hardwrap(terminal.ExpandTabs(text), max(1, c.view.Width-2), true)
 
-		continuation := "  "
-		if prefix == inputPrompt {
-			continuation = indent
-			first, rest, more := strings.Cut(text, "\n")
-
-			text = terminal.Accent.Render(first)
-			if more {
-				text += "\n" + rest
-			}
-		}
-
-		text = strings.ReplaceAll(text, "\n", "\n"+continuation)
+		text = strings.ReplaceAll(text, "\n", "\n  ")
 		if prefix == "•" || prefix == "·" || prefix == "stats" && item.rendered == "" {
 			text = terminal.Dim.Render(text)
 		}
@@ -205,7 +229,7 @@ func (c *transcript) reflow() {
 	if c.preview != "" {
 		// Render the current snapshot without committing it to the transcript.
 		text := c.layoutReply(&entry{text: strings.Map(terminal.Clean, c.preview)}, row)
-		blocks = append(blocks, "  "+strings.ReplaceAll(text, "\n", "\n  "))
+		blocks = append(blocks, text)
 	}
 
 	follow := c.view.AtBottom()
@@ -277,16 +301,20 @@ func (c *transcript) finishTool(done agent.ToolFinished) {
 	item.tools.failed = item.tools.failed || !done.Success
 }
 
-func (s toolSummary) line(label string, count, width int) string {
+func (s toolSummary) line(label string, count, width int, a theme.Appearance) string {
 	if s.done != count {
+		if a.Emoji {
+			return ansi.Truncate("⏳ "+label, width, "…")
+		}
+
 		return ansi.Truncate("• "+label, width, "…")
 	}
 
-	return toolLine(label, !s.failed, s.elapsed, width)
+	return toolLine(label, !s.failed, s.elapsed, width, a)
 }
 
 // Keep the full names for search and expansion. Only collapse adjacent calls.
-func toolBlock(entries []entry, width int, expanded bool) string {
+func toolBlock(entries []entry, width int, expanded bool, a theme.Appearance) string {
 	var lines []string
 
 	row := entries[0].row
@@ -296,12 +324,12 @@ func toolBlock(entries []entry, width int, expanded bool) string {
 		entries = entries[1:]
 
 		if !item.mcp {
-			text := ink(blue, "Bash") + terminal.Dim.Render(fmt.Sprintf("  ×%d", len(item.calls)))
+			text := toolName("Bash") + terminal.Dim.Render(fmt.Sprintf("  ×%d", len(item.calls)))
 			if !expanded {
 				text += terminal.BashSummary(item.calls)
 			}
 
-			lines = append(lines, item.tools.line(terminal.ExpandTabs(text), len(item.calls), width))
+			lines = append(lines, item.tools.line(terminal.ExpandTabs(text), len(item.calls), width, a))
 			row++
 
 			if expanded {
@@ -316,7 +344,7 @@ func toolBlock(entries []entry, width int, expanded bool) string {
 		name := item.calls[0]
 		if expanded {
 			if item.tools.done == 1 && ansi.StringWidth(name)+12 <= width {
-				lines = append(lines, item.tools.line(name, 1, width))
+				lines = append(lines, item.tools.line(name, 1, width, a))
 				row++
 
 				continue
@@ -355,9 +383,9 @@ func toolBlock(entries []entry, width int, expanded bool) string {
 			suffix = fmt.Sprintf(" ×%d", count)
 		}
 
-		label := ink(violet, fmt.Sprintf("%-4s", server)) + "  " + tool
+		label := toolName(fmt.Sprintf("%-4s", server)) + "  " + tool
 		label = ansi.Truncate(label, max(0, width-2-ansi.StringWidth(suffix)), "…")
-		lines = append(lines, summary.line(label+terminal.Dim.Render(suffix), count, width))
+		lines = append(lines, summary.line(label+terminal.Dim.Render(suffix), count, width, a))
 	}
 
 	return strings.Join(lines, "\n")

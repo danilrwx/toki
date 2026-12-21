@@ -20,6 +20,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"syscall"
 
 	"go.yaml.in/yaml/v3"
@@ -159,4 +160,32 @@ func editSetting(raw []byte, section, key string, value any) ([]byte, error) {
 	}
 
 	return buf.Bytes(), nil
+}
+
+// SaveAppearance commits the editor's visual settings as one preference change.
+func (cfg File) SaveAppearance(previous File) error {
+	u, old := cfg.UI, previous.UI
+
+	var changes []setting
+
+	change := func(key string, before, after any) {
+		if !reflect.DeepEqual(before, after) {
+			changes = append(changes, setting{key, after})
+		}
+	}
+	change("appearance", old.Appearance, u.Appearance)
+	change("theme", old.Theme, u.Theme)
+	change("transparent_background", old.TransparentBackground, u.TransparentBackground)
+	change("code_background", old.CodeBackground, u.CodeBackground)
+	change("prompt_background", old.PromptBackground, u.PromptBackground)
+	change("input_background", old.InputBackground, u.InputBackground)
+	change("show_bash", old.ShowBash, u.ShowBash)
+	change("statusline", old.Statusline, u.Statusline)
+	change("notifications", old.Notifications, u.Notifications)
+
+	if len(changes) == 0 {
+		return nil
+	}
+
+	return cfg.saveSettings("ui", changes...)
 }

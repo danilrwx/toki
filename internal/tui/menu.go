@@ -35,6 +35,7 @@ var commands = []choice{
 	{"/models", "Choose or mark a default model"},
 	{"/settings", "Model, UI, cache and Bash environment"},
 	{"/theme", "Preview and save a color theme"},
+	{"/appearance", "Customize the chat with a live preview"},
 	{"/statusline", "Choose and reorder status line widgets"},
 	{"/login", "Sign in to a provider"},
 	{"/logout", "Remove a saved credential"},

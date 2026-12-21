@@ -48,6 +48,10 @@ func LayoutReply(raw string, width int) (string, []Button) {
 }
 
 func LayoutReplyWithBackground(raw string, width int, background *theme.Palette) (string, []Button) {
+	return LayoutStyledReply(raw, width, background, background != nil, theme.Appearance{})
+}
+
+func LayoutStyledReply(raw string, width int, palette *theme.Palette, shade bool, a theme.Appearance) (string, []Button) {
 	d := document{[]byte(raw), width}
 	root := parser.Parse(text.NewReader(d.source))
 
@@ -77,7 +81,11 @@ func LayoutReplyWithBackground(raw string, width int, background *theme.Palette)
 				}
 			}
 
-			block, button := codeBlock(lang, value, width, background)
+			if a.PlainCode {
+				value = ansi.Strip(value)
+			}
+
+			block, button := styledCode(lang, value, width, palette, shade, a)
 			if button.End > 0 {
 				button.Row += len(rows)
 				button.Text = payload
@@ -94,73 +102,88 @@ func LayoutReplyWithBackground(raw string, width int, background *theme.Palette)
 	return strings.Join(rows, "\n"), buttons
 }
 
-// codeBlock adds vertical padding only to shaded blocks.
-func codeBlock(lang, code string, width int, background *theme.Palette) ([]string, Button) {
-	bg := ""
-	if background != nil {
-		bg = ThemeBackground(*background)
+func codeBlock(lang, code string, width int, p *theme.Palette) ([]string, Button) {
+	return styledCode(lang, code, width, p, p != nil, theme.Appearance{})
+}
+
+func styledCode(lang, code string, width int, p *theme.Palette, shade bool, a theme.Appearance) ([]string, Button) {
+	s := NewSurface(a.Code, width, p, shade, "▎")
+
+	x := 2
+	if a.Code.X != nil {
+		x = *a.Code.X
 	}
 
-	inset := min(3, max(0, width-2))
-	right := min(2, max(0, width-inset-4))
+	mark := strings.TrimSpace(s.Marker)
+	inset := min(max(0, width-2), ansi.StringWidth(mark)+x)
+	right := min(x, max(0, width-inset-4))
 	inner := max(1, width-inset-right)
 
-	prefix := ""
-	if inset > 0 {
-		prefix = "\x1b[90m▎\x1b[39m" + strings.Repeat(" ", inset-1)
-	}
-
 	var rows []string
+	if s.Top {
+		rows = append(rows, s.Rule())
+	}
 
-	appendRow := func(line string) {
-		row := prefix + line
-		if bg != "" {
-			row = bg + strings.ReplaceAll(row, "\x1b[0m", "\x1b[0m"+bg) + strings.Repeat(" ", max(0, width-ansi.StringWidth(row))) + "\x1b[49m"
+	appendRow := func(line string, i int) {
+		prefix := strings.Repeat(" ", inset)
+		if mark != "" && ansi.StringWidth(mark) <= inset && (i == 0 || mark == "▎" || mark == "┃") {
+			prefix = "\x1b[90m" + mark + "\x1b[39m" + strings.Repeat(" ", inset-ansi.StringWidth(mark))
 		}
 
-		rows = append(rows, row)
+		rows = append(rows, s.Style(prefix+line, i))
+	}
+	for range s.Pad {
+		appendRow("", -1)
 	}
 
-	if bg != "" {
-		appendRow("")
+	for i, line := range strings.Split(ansi.Hardwrap(code, inner, true), "\n") {
+		appendRow(line, i)
 	}
 
-	for _, line := range strings.Split(ansi.Hardwrap(code, inner, true), "\n") {
-		appendRow(line)
-	}
-
-	if inner < 4 {
-		if bg != "" {
-			appendRow("")
+	action := ""
+	if !a.HideCopy && inner >= 4 {
+		action = "⧉ Copy"
+		if a.Emoji {
+			action = "📋 Copy"
 		}
 
-		return rows, Button{}
-	}
-
-	action := "⧉ Copy"
-	if ansi.StringWidth(action) > inner {
-		action = "Copy"
+		if ansi.StringWidth(action) > inner {
+			action = "Copy"
+		}
 	}
 
 	label := ""
 
-	if lang != "" {
-		const sep = "  ·  "
+	if !a.HideLanguage && lang != "" {
+		sep := ""
+		if action != "" {
+			sep = "  ·  "
+		}
 
-		room := inner - ansi.StringWidth(action+sep)
-		if room >= ansi.StringWidth(lang) {
+		if ansi.StringWidth(lang+sep+action) <= inner {
 			label = lang + sep
 		}
 	}
 
-	appendRow("")
+	var button Button
 
-	start := inset + ansi.StringWidth(label)
-	button := Button{Row: len(rows), Start: start, End: start + ansi.StringWidth(action)}
-	appendRow("\x1b[90m" + label + action + "\x1b[39m")
+	if label != "" || action != "" {
+		appendRow("", -1)
 
-	if bg != "" {
-		appendRow("")
+		if action != "" {
+			start := inset + ansi.StringWidth(label)
+			button = Button{Row: len(rows), Start: start, End: start + ansi.StringWidth(action)}
+		}
+
+		appendRow("\x1b[90m"+label+"\x1b[39m"+action, -1)
+	}
+
+	for range s.Pad {
+		appendRow("", -1)
+	}
+
+	if s.Bottom {
+		rows = append(rows, s.Rule())
 	}
 
 	return rows, button

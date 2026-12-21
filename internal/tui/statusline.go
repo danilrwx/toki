@@ -28,6 +28,10 @@ func (c *chat) displayStatusline() config.Statusline {
 }
 
 func (c *chat) statusRows() int {
+	if c.appearance.HideStatus && c.statuslineEdit == nil {
+		return 0
+	}
+
 	left, right := c.displayStatusline().Widgets()
 	if len(left)+len(right) == 0 {
 		return 0

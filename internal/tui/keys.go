@@ -27,6 +27,7 @@ type overlay uint8
 
 const (
 	noOverlay overlay = iota
+	appearanceOverlay
 	galleryOverlay
 	browserOverlay
 	statsOverlay
@@ -37,6 +38,8 @@ const (
 // Rendering and input must agree on which screen owns the next event.
 func (c *chat) activeOverlay() overlay {
 	switch {
+	case c.look != nil && c.statuslineEdit == nil:
+		return appearanceOverlay
 	case c.gallery.preview != "":
 		return galleryOverlay
 	case c.browser != nil:
@@ -63,6 +66,10 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	}
 
 	screen := c.activeOverlay()
+	if screen == appearanceOverlay {
+		return c.appearanceKey(k)
+	}
+
 	if screen == browserOverlay {
 		return c.browserKey(k)
 	}

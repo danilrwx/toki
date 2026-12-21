@@ -140,6 +140,7 @@ var settingInfo = map[string]struct{ group, help string }{
 	"prompt_background":      {"Interface", "Shade sent messages and add padding. Choose a non-ANSI theme with /theme."},
 	"code_background":        {"Interface", "Shade code blocks and the Copy footer. Choose a non-ANSI theme with /theme."},
 	"welcome":                {"Interface", "Show the animated ibis in new chats."},
+	"appearance":             {"Interface", "Preview layout, icons, colors, code, stats and notifications."},
 	"statusline":             {"Interface", "Choose widgets and preview the layout before saving."},
 	"retention":              {"Cache", "Requested prompt cache lifetime. Auto uses the provider default."},
 	"keepalive":              {"Cache", "Refresh idle prompts. Enabling this may use quota or incur charges."},

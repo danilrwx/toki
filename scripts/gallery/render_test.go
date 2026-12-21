@@ -156,7 +156,7 @@ func paintFrame(t *testing.T, pane frame) *image.RGBA {
 					fg = green
 				case "90":
 					fg = muted
-				case "39":
+				case "37", "39":
 					fg = cream
 				case "7":
 					// Ignore the blinking editor cursor.

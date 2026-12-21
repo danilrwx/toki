@@ -57,7 +57,7 @@ func (c *chat) backgroundSettings() (bool, bool, bool) {
 }
 
 func (c *chat) backgrounds() (code, prompt *theme.Palette) {
-	if c.cfg.NoColor {
+	if c.cfg.NoColor || c.cfg.UI.Appearance.Monochrome {
 		return nil, nil
 	}
 
@@ -75,20 +75,23 @@ func (c *chat) backgrounds() (code, prompt *theme.Palette) {
 	return code, prompt
 }
 
+func (c *chat) applyAppearance() {
+	c.appearance = c.cfg.UI.Appearance
+	c.palette = c.displayPalette()
+
+	c.codeBackground, c.promptBackground = c.backgrounds()
+	for i := range c.thread {
+		c.thread[i].columns = 0
+	}
+
+	c.reflow()
+}
+
 func (c *chat) syncBackgrounds() {
 	code, prompt := c.backgrounds()
-	if code == c.codeBackground && prompt == c.promptBackground {
-		return
+	if code != c.codeBackground || prompt != c.promptBackground || c.palette != c.displayPalette() {
+		c.applyAppearance()
 	}
-
-	if code != c.codeBackground {
-		for i := range c.thread {
-			c.thread[i].columns = 0
-		}
-	}
-
-	c.codeBackground, c.promptBackground = code, prompt
-	c.reflow()
 }
 
 func (c *chat) chooseTheme(name string) {

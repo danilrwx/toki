@@ -126,6 +126,10 @@ func (c *chat) openStatuslineEditor() tea.Cmd {
 }
 
 func (c *chat) refreshPreview() tea.Cmd {
+	if c.look != nil {
+		return nil
+	}
+
 	var limits tea.Cmd
 	if c.displayStatusline().Has(config.WidgetLimits) {
 		limits = c.refreshPreviewWidget(config.WidgetLimits)
@@ -142,7 +146,9 @@ func (c *chat) statuslineKey(key string) tea.Cmd {
 	switch key {
 	case "esc", "ctrl+c":
 		c.statuslineEdit = nil
-		c.restoreDraft()
+		if c.look == nil {
+			c.restoreDraft()
+		}
 	case "enter":
 		return c.saveStatusline()
 	case "r", "R":
@@ -202,6 +208,10 @@ func (c *chat) statuslineKey(key string) tea.Cmd {
 }
 
 func (c *chat) refreshPreviewWidget(w config.Widget) tea.Cmd {
+	if c.look != nil {
+		return nil
+	}
+
 	switch w {
 	case config.WidgetLimits:
 		return c.pollLimits(time.Now(), 5*time.Minute)
@@ -214,6 +224,13 @@ func (c *chat) refreshPreviewWidget(w config.Widget) tea.Cmd {
 
 func (c *chat) saveStatusline() tea.Cmd {
 	edit := c.statuslineEdit.layout()
+	if c.look != nil {
+		c.look.cfg.UI.Statusline = edit
+		c.statuslineEdit = nil
+
+		return nil
+	}
+
 	l, r := c.cfg.UI.Statusline.Widgets()
 	changed := !slices.Equal(l, edit.Left) || !slices.Equal(r, edit.Right)
 

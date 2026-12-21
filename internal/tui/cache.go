@@ -34,6 +34,10 @@ func checkIdle() tea.Cmd {
 }
 
 func (c *chat) warnIdle(now time.Time) {
+	if c.appearance.HideCacheAlerts {
+		return
+	}
+
 	if c.cancel != nil {
 		return
 	}
@@ -75,7 +79,9 @@ func (c *chat) warnIdle(now time.Time) {
 
 func (c *chat) cacheAlerts() {
 	for _, event := range c.agent.CacheAlerts() {
-		c.message("!", cacheAlertLabel(event))
+		if !c.appearance.HideCacheAlerts {
+			c.message("!", cacheAlertLabel(event))
+		}
 	}
 }
 
@@ -218,7 +224,7 @@ type refreshResult struct {
 }
 
 func (c *chat) hasDraft() bool {
-	return c.statsPanel != nil || c.editor.Value() != "" || c.picker != "" || c.editIndex != 0 || c.pasting || len(c.images) > 0 || len(c.queue) > 0 || c.steer.Len() > 0 || (c.queueDraft != nil || len(c.recovered) > 0) || c.queuePicker != nil
+	return c.look != nil || c.statsPanel != nil || c.editor.Value() != "" || c.picker != "" || c.editIndex != 0 || c.pasting || len(c.images) > 0 || len(c.queue) > 0 || c.steer.Len() > 0 || (c.queueDraft != nil || len(c.recovered) > 0) || c.queuePicker != nil
 }
 
 func (c *chat) refreshIdle(now time.Time) tea.Cmd {

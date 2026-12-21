@@ -26,6 +26,7 @@ import (
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/config"
 	"github.com/danilrwx/toki/internal/terminal"
+	"github.com/danilrwx/toki/internal/theme"
 )
 
 func (c *chat) contextWindow() (int, string) {
@@ -74,13 +75,21 @@ func (c *chat) modelMenu() bool {
 func (c *choiceList) menuStart(n int) int { return min(max(0, c.selected-n/2), len(c.menu)-n) }
 
 func (c *chat) View() string {
-	screen := c.flashLine(c.viewScreen())
-	if c.cfg.NoColor {
+	screen := c.viewScreen()
+
+	p, transparent, mono := c.displayPalette(), c.cfg.UI.TransparentBackground, c.appearance.Monochrome
+	if e := c.look; e != nil {
+		p, transparent, mono = e.cfg.Palette, e.cfg.UI.TransparentBackground, e.cfg.UI.Appearance.Monochrome
+	} else {
+		screen = c.flashLine(screen)
+	}
+
+	if c.cfg.NoColor || mono {
 		return ansi.Strip(screen)
 	}
 
-	if p := c.displayPalette(); p != nil {
-		return terminal.RenderTheme(*p, screen, c.width, c.cfg.UI.TransparentBackground)
+	if p != nil {
+		return terminal.RenderTheme(*p, screen, c.width, transparent)
 	}
 
 	return screen
@@ -106,6 +115,8 @@ func (c *chat) viewScreen() string {
 	}
 
 	switch c.activeOverlay() {
+	case appearanceOverlay:
+		return c.appearanceView()
 	case galleryOverlay:
 		return c.gallery.view(c.width, c.height)
 	case browserOverlay:
@@ -297,13 +308,52 @@ func replyStatsLabel(reply agent.ReplyStats) string {
 }
 
 func answerStats(elapsed time.Duration, stats agent.Stats) string {
-	text := terminal.Dim.Render(max(time.Second, elapsed.Round(time.Second)).String())
-	if u := stats.Request; u.Complete {
-		text += " (" + coloredTokens(u) + ")"
+	return styledStats(agent.ReplyStats{Elapsed: elapsed, Request: stats.Request, Turn: stats.Turn}, theme.Appearance{})
+}
+
+func styledStats(r agent.ReplyStats, a theme.Appearance) string {
+	if a.HideStats {
+		return ""
 	}
 
-	if estimate := costLabel(stats.Turn); estimate != "" {
-		text += terminal.Dim.Render(" · ") + ink(gold, estimate)
+	var fields []string
+	if !a.HideDuration {
+		fields = append(fields, terminal.Dim.Render(max(time.Second, r.Elapsed.Round(time.Second)).String()))
+	}
+
+	u := r.Request
+	if u.Complete {
+		var tokens []string
+
+		if !a.HideInput {
+			in := ink(blue, "↑"+freshTokens(u)) + ink(cyan, "/"+terminal.TokenCount(u.Input))
+			if a.HideFresh {
+				in = ink(cyan, "↑"+terminal.TokenCount(u.Input))
+			}
+
+			tokens = append(tokens, in)
+		}
+
+		if !a.HideOutput {
+			tokens = append(tokens, ink(violet, "↓"+terminal.TokenCount(u.Output)))
+		}
+
+		if len(tokens) > 0 {
+			fields = append(fields, "("+strings.Join(tokens, " ")+")")
+		}
+
+		if a.CacheHit && u.CacheKnown && u.Input > 0 {
+			fields = append(fields, ink(green, fmt.Sprintf("%.1f%% cache", 100*float64(u.Cached)/float64(u.Input))))
+		}
+	}
+
+	text := strings.Join(fields, " ")
+	if estimate := costLabel(r.Turn); !a.HideCost && estimate != "" {
+		if text != "" {
+			text += terminal.Dim.Render(" · ")
+		}
+
+		text += ink(gold, estimate)
 	}
 
 	return text
@@ -404,14 +454,7 @@ func (c *chat) activityLabel() string {
 		} else {
 			elapsed := time.Since(c.started)
 
-			stats := elapsed.Truncate(time.Second).String()
-			if u := c.live.Request; u.Complete {
-				stats += " · " + tokenSummary(u)
-			}
-
-			label := terminal.Marker.Render(activityStar(elapsed)+" "+activityWord(c.started, elapsed)+"…") + terminal.Dim.Render(" ("+stats+")")
-
-			return ansi.Truncate(label, c.width, "…")
+			return c.answerLabel(elapsed)
 		}
 	case runningShell:
 		working = "Local Bash · Esc cancel"
@@ -429,17 +472,7 @@ func (c *chat) activityLabel() string {
 }
 
 func (c *chat) editorView() string {
-	text := c.editor.View()
-	if !c.shadeInput() {
-		return text
-	}
-
-	lines := strings.Split(text, "\n")
-	for i := range lines {
-		lines[i] = "  " + lines[i]
-	}
-
-	return shadeRows(lines, c.width, terminal.ThemeBackground(*c.displayPalette()), c.editorPadding() > 0)
+	return c.inputSurface().Frame(strings.Split(c.editor.View(), "\n"))
 }
 
 func (c *chat) editorHint() string {
@@ -467,7 +500,7 @@ func (c *chat) editorHint() string {
 		}
 	} else if c.themes != nil && len(c.menu) > 0 {
 		hint := "Space code: " + onOff(c.themeBackground) + " · Tab sent: " + onOff(c.themePromptBackground) + " · Shift+Tab input: " + onOff(c.themeInputBackground) + " · Enter save · Esc cancel"
-		if c.cfg.NoColor {
+		if c.cfg.NoColor || c.appearance.Monochrome {
 			hint = "Colors disabled · Enter save · Esc cancel"
 		}
 
@@ -563,3 +596,27 @@ func (c *chat) hintRows() int {
 }
 
 func modelLabel(item choice) string { return singleLine(strings.TrimPrefix(item.value, "/model ")) }
+
+func (c *chat) answerLabel(elapsed time.Duration) string {
+	stats := elapsed.Truncate(time.Second).String()
+	if u := c.live.Request; u.Complete && !c.appearance.HideLiveTokens {
+		stats += " · " + tokenSummary(u)
+	}
+
+	star, word := activityStar(elapsed), activityWord(c.started, elapsed)
+	if c.appearance.Static {
+		star = "✦"
+	}
+
+	if c.appearance.Emoji {
+		star = "🤔"
+	}
+
+	if c.appearance.HidePhrases {
+		word = "Working"
+	}
+
+	label := terminal.Marker.Render(star+" "+word+"…") + terminal.Dim.Render(" ("+stats+")")
+
+	return ansi.Truncate(label, c.width, "…")
+}
