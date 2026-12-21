@@ -49,7 +49,7 @@ func (cfg File) SaveSetting(section, key string, value any) error {
 		return err
 	}
 
-	if _, err := (File{}).decode(path, raw); err != nil {
+	if _, err := (File{Paths: cfg.Paths}).decode(path, raw); err != nil {
 		return errors.New("invalid configuration; run tk config validate")
 	}
 
@@ -58,7 +58,7 @@ func (cfg File) SaveSetting(section, key string, value any) error {
 		return err
 	}
 
-	if _, err := (File{}).decode(path, data); err != nil {
+	if _, err := (File{Paths: cfg.Paths}).decode(path, data); err != nil {
 		return errors.New("invalid settings change")
 	}
 

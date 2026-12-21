@@ -155,7 +155,7 @@ func (c *chat) submitCommand(value string) tea.Cmd {
 		}
 	}
 
-	if c.cancel != nil && (c.operation != answering || !slices.Contains([]string{"/model", "/effort", "/rename", "/status", "/usage", "/help", "/bash", "/clear", "/mouse", "/search", "/prompts", "/statusline"}, name)) {
+	if c.cancel != nil && (c.operation != answering || !slices.Contains([]string{"/model", "/effort", "/rename", "/status", "/usage", "/help", "/bash", "/clear", "/mouse", "/search", "/prompts", "/statusline", "/theme"}, name)) {
 		c.add("Wait for the current response to finish before using " + name)
 		return nil
 	}

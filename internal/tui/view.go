@@ -79,8 +79,8 @@ func (c *chat) View() string {
 		return ansi.Strip(screen)
 	}
 
-	if c.cfg.Palette != nil {
-		return terminal.RenderTheme(*c.cfg.Palette, screen, c.width)
+	if p := c.displayPalette(); p != nil {
+		return terminal.RenderTheme(*p, screen, c.width)
 	}
 
 	return screen
@@ -377,6 +377,13 @@ func (c *chat) editorHint() string {
 		if c.activityRows() == 0 {
 			return c.activityLabel()
 		}
+	} else if c.themes != nil && len(c.menu) > 0 {
+		hint := "↑↓ preview · Enter save · Esc cancel"
+		if c.cfg.NoColor {
+			hint = "Colors disabled · Enter save · Esc cancel"
+		}
+
+		spacer = terminal.Dim.Render(ansi.Truncate(hint, c.width, "…"))
 	} else if c.modelMenu() && len(c.menu) > 0 {
 		spacer = terminal.Dim.Render(ansi.Truncate("↑↓ select · Enter switch · Ctrl+D default · Esc cancel", c.width, "…"))
 	} else if strings.HasPrefix(c.editor.Value(), settingsPrefix) {

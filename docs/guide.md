@@ -141,6 +141,7 @@ Toki uses your terminal colors by default. It highlights code blocks tagged with
 | Inspect MCP servers, tools and OAuth logins | `/mcp` |
 | Sign in / forget a local login | `/login` / `/logout` |
 | Open quick settings | `/settings` |
+| Preview and save a theme | `/theme` |
 | Customize the status line | `/statusline` |
 | Choose a model / reasoning level | Ctrl+P or `/model` / `/reasoning` |
 | Show full MCP tool names and Bash commands | Ctrl+O or `/bash` |
@@ -196,6 +197,8 @@ Use `/model`, `/effort` (or `/reasoning`), `/mouse` and `/bash` for temporary ch
 **Before you enable these settings:** `keepalive` can cost money. `environment all` can expose credentials. Existing `allow` and `deny` rules still apply.
 
 ### Themes
+
+Use `/theme` to preview built-in and valid custom themes in the chat. Type to filter, move with ↑/↓, press Enter to save `ui.theme` in the active config, or Esc to cancel. Choose `ansi` to restore terminal colors. `--no-color` and `NO_COLOR` disable the color preview.
 
 The default `ui.theme: ansi` keeps the terminal palette and does not query the terminal background. Select a built-in Base16 palette in the config:
 

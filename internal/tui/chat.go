@@ -34,6 +34,7 @@ import (
 	"github.com/danilrwx/toki/internal/config"
 	"github.com/danilrwx/toki/internal/skills"
 	"github.com/danilrwx/toki/internal/terminal"
+	"github.com/danilrwx/toki/internal/theme"
 )
 
 type entry struct {
@@ -94,6 +95,7 @@ type chat struct {
 	quitAfterTurn bool
 
 	statuslineEdit *statuslineEditor
+	themes         map[string]*theme.Palette
 	terminalActions
 	runState
 	git            gitStatus
@@ -329,6 +331,10 @@ func (c *chat) send(text string) tea.Cmd {
 }
 
 func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if c.cfg.UI.CodeBackground {
+		defer c.syncCodeBackground()
+	}
+
 	var cmd tea.Cmd
 
 	c.showDelivered()

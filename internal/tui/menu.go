@@ -34,6 +34,7 @@ var commands = []choice{
 	{"/help", "Commands and shortcuts"},
 	{"/models", "Choose or mark a default model"},
 	{"/settings", "Model, UI, cache and Bash environment"},
+	{"/theme", "Preview and save a color theme"},
 	{"/statusline", "Choose and reorder status line widgets"},
 	{"/login", "Sign in to a provider"},
 	{"/logout", "Remove a saved credential"},
@@ -99,6 +100,10 @@ func (c *chat) suggest() {
 	c.selected = 0
 
 	text := c.editor.Value()
+	if !strings.HasPrefix(text, "/theme ") {
+		c.themes = nil
+	}
+
 	if !strings.HasPrefix(text, "/resume ") || c.picker != "" {
 		c.closeBrowser()
 	}
@@ -184,6 +189,8 @@ func (c *chat) commandChoices(name, q, prefix string) {
 		for _, p := range terminal.Periods {
 			choices = append(choices, choice{p.ID, p.Label})
 		}
+	case "/theme":
+		choices = c.themeChoices()
 	case "/settings":
 		c.settingsMenu(q)
 		return
@@ -309,6 +316,8 @@ func (c *chat) commandChoices(name, q, prefix string) {
 	selected := strings.TrimSpace(prefix + q)
 	if q == "" {
 		switch name {
+		case "/theme":
+			selected = prefix + c.currentTheme()
 		case "/model":
 			selected = prefix + c.agent.Session().Alias
 			if prefix == settingsPrefix+"model " && c.cfg.Default != "" {

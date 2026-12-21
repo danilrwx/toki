@@ -79,6 +79,11 @@ func (c *chat) execute(text string) tea.Cmd {
 		return nil
 	}
 
+	if name == "/theme" {
+		c.chooseTheme(arg)
+		return nil
+	}
+
 	if name == "/settings" {
 		return c.settings(arg)
 	}

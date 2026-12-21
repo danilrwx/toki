@@ -138,3 +138,27 @@ func Load(dir, name string) (*Palette, error) {
 
 	return &p, nil
 }
+
+// Available returns a snapshot of loadable palettes for the theme picker.
+func Available(dir string) map[string]*Palette {
+	palettes := make(map[string]*Palette)
+	add := func(name string) {
+		if p, err := Load(dir, name); err == nil {
+			palettes[name] = p
+		}
+	}
+	add("ansi")
+
+	for name := range builtins {
+		add(name)
+	}
+
+	entries, _ := os.ReadDir(dir)
+	for _, entry := range entries {
+		if name, ok := strings.CutSuffix(entry.Name(), ".yaml"); ok && namePattern.MatchString(name) {
+			add(name)
+		}
+	}
+
+	return palettes
+}

@@ -113,6 +113,14 @@ func (paths Paths) Read(config string) (File, error) {
 	return cfg, err
 }
 
+func (paths Paths) ThemeDir() string {
+	if paths.Themes != "" {
+		return paths.Themes
+	}
+
+	return filepath.Join(paths.Config, "themes")
+}
+
 func (cfg File) decode(config string, data []byte) (File, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
@@ -125,12 +133,7 @@ func (cfg File) decode(config string, data []byte) (File, error) {
 		return cfg, fmt.Errorf("%s: expected one YAML document", config)
 	}
 
-	themes := cfg.Paths.Themes
-	if themes == "" {
-		themes = filepath.Join(cfg.Paths.Config, "themes")
-	}
-
-	palette, err := theme.Load(themes, cfg.UI.Theme)
+	palette, err := theme.Load(cfg.Paths.ThemeDir(), cfg.UI.Theme)
 	if err != nil {
 		return cfg, fmt.Errorf("%s: %w", config, err)
 	}
