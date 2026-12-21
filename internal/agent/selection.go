@@ -68,7 +68,7 @@ func nextOrder(root string) (uint64, error) {
 		return 0, err
 	}
 
-	if n == 0 || selectionPointer(root) == "" {
+	if n == 0 || selectionPointer(root, n) == "" {
 		id, err := recoverSelection(root)
 		if err != nil && !errors.Is(err, ErrNoSession) {
 			return 0, err
@@ -193,15 +193,11 @@ func (fileStore) activate(s *Session, a activity) error {
 	})
 }
 
-// Only a fast-path hint: on filesystems without hard links, readers scan
-// markers. Never modify a shared inode; reservations always replace it.
-// Both the session and project are locked by the caller.
+// The link is a disposable hint, never a selection marker. Restoring
+// activity-seq in place must not change any chat's selected file. Both
+// directories are locked; a missing hint just forces a marker scan.
 func linkSelection(root, dir string) {
-	tmp := filepath.Join(dir, ".activity-link")
-	if err := os.Link(filepath.Join(dir, "selected"), tmp); err != nil {
-		return
-	}
-	defer func() { _ = os.Remove(tmp) }()
-
-	_ = os.Rename(tmp, filepath.Join(root, "activity-seq"))
+	hint := filepath.Join(dir, ".activity-link")
+	_ = os.Remove(hint)
+	_ = os.Link(filepath.Join(root, "activity-seq"), hint)
 }

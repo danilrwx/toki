@@ -370,3 +370,36 @@ func TestLegacyPointerBeatsClockSkew(t *testing.T) {
 		t.Fatal("ignored legacy pointer", id, err)
 	}
 }
+
+func TestInPlaceCounterRestorePreservesSelectedMarker(t *testing.T) {
+	home := t.TempDir()
+	a, b := persistedAgent(t, home).session, persistedAgent(t, home).session
+	marker := filepath.Join(b.dir, "selected")
+
+	before, err := readOrder(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, value := range map[string]string{"latest": a.ID(), "activity-seq": "1"} {
+		if err := os.WriteFile(filepath.Join(a.root, name), []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got, err := readOrder(marker); err != nil || got != before {
+		t.Fatal("counter restore overwrote selection", before, got, err)
+	}
+
+	if id, err := latestID(a.root); err != nil || id != b.ID() {
+		t.Fatal(id, err)
+	}
+
+	if err := a.activateAt(time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := readOrder(filepath.Join(a.dir, "selected")); err != nil || got <= before {
+		t.Fatal(got, err)
+	}
+}

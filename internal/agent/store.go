@@ -365,7 +365,8 @@ func (s *Session) appendJournal() (int64, error) {
 // journals. A locked chat is still the requested chat, never a reason to
 // silently select another one. Legacy directories have no selection marker.
 func latestID(root string) (string, error) {
-	if id := selectionPointer(root); id != "" {
+	n, _ := readOrder(filepath.Join(root, "activity-seq"))
+	if id := selectionPointer(root, n); id != "" {
 		return id, nil
 	}
 
@@ -390,10 +391,13 @@ func pointerID(root string) string {
 	return id
 }
 
-// A matching number alone is not proof: both root files may come from an
-// older backup. Only trust the fast path when the counter and selected
-// marker are the same immutable file. Copies and old layouts use recovery.
-func selectionPointer(root string) string {
+// A restored pair of root files can agree on a stale number. Verify the
+// reservation's identity as well as the independently stored order.
+func selectionPointer(root string, n uint64) string {
+	if n == 0 {
+		return ""
+	}
+
 	id := pointerID(root)
 	if id == "" {
 		return ""
@@ -404,8 +408,12 @@ func selectionPointer(root string) string {
 		return ""
 	}
 
-	mark, err := os.Lstat(filepath.Join(root, id, "selected"))
-	if err != nil || !os.SameFile(seq, mark) {
+	hint, err := os.Lstat(filepath.Join(root, id, ".activity-link"))
+	if err != nil || !os.SameFile(seq, hint) {
+		return ""
+	}
+
+	if order, err := readOrder(filepath.Join(root, id, "selected")); err != nil || order != n {
 		return ""
 	}
 
