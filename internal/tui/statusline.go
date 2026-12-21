@@ -12,6 +12,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/config"
@@ -192,7 +193,7 @@ func (c *chat) widgetValue(w config.Widget) widgetText {
 		case config.WidgetCost:
 			return widgetText{full: costLabel(c.agent.Stats().Total)}
 		case config.WidgetLimits:
-			full := c.limitLabel(time.Now())
+			full := c.limitLabel(time.Now(), limitCompact)
 			compact := strings.ReplaceAll(strings.TrimSuffix(full, " left"), " · ", " ")
 
 			return widgetText{full, compact}
@@ -200,6 +201,49 @@ func (c *chat) widgetValue(w config.Widget) widgetText {
 	}
 
 	return widgetText{}
+}
+
+func widgetColor(w config.Widget) lipgloss.ANSIColor {
+	switch w {
+	case config.WidgetModel, config.WidgetGitSync, config.WidgetSpeed:
+		return cyan
+	case config.WidgetEffort, config.WidgetSession, config.WidgetQueue:
+		return violet
+	case config.WidgetGit, config.WidgetGitDiff, config.WidgetCache:
+		return green
+	case config.WidgetCost, config.WidgetTurnCost, config.WidgetLimits, config.WidgetGitDirty:
+		return gold
+	default:
+		return blue
+	}
+}
+
+func (c *chat) colorWidget(w config.Widget, text widgetText) widgetText {
+	color := widgetColor(w)
+	switch w {
+	case config.WidgetContext:
+		if limit, _ := c.contextWindow(); limit > 0 {
+			used, _ := c.agent.ContextSize()
+			color = pressureColor(100 * float64(used) / float64(limit))
+		}
+	case config.WidgetLimits:
+		if full := c.limitLabel(time.Now(), limitColored); full != "" {
+			return widgetText{full, strings.ReplaceAll(strings.TrimSuffix(full, " left"), " · ", " ")}
+		}
+	case config.WidgetGitDiff, config.WidgetGitSync:
+		if text.full != "" && (w == config.WidgetGitDiff && c.git.diff != "" || w == config.WidgetGitSync && c.git.sync != "") {
+			first, second, _ := strings.Cut(text.full, " ")
+
+			other := red
+			if w == config.WidgetGitSync {
+				other = violet
+			}
+
+			return widgetText{full: ink(color, first) + " " + ink(other, second)}
+		}
+	}
+
+	return widgetText{ink(color, text.full), ink(color, text.compact)}
 }
 
 func (c *chat) status() string { line, _ := c.statusAt(-1); return line }
@@ -210,9 +254,19 @@ func (c *chat) statusAt(x int) (string, config.Widget) {
 	for _, side := range [][]config.Widget{left, right} {
 		for _, w := range side {
 			text := c.statusWidget(w)
+
 			text.full, text.compact = singleLine(text.full), singleLine(text.compact)
+			if x < 0 && !c.cfg.NoColor && text.full != "" {
+				text = c.colorWidget(w, text)
+			}
+
 			labels[w] = text
 		}
+	}
+
+	sep := " · "
+	if x < 0 && !c.cfg.NoColor {
+		sep = terminal.Dim.Render(sep)
 	}
 
 	join := func(side []config.Widget) string {
@@ -224,7 +278,7 @@ func (c *chat) statusAt(x int) (string, config.Widget) {
 			}
 		}
 
-		return strings.Join(parts, " · ")
+		return strings.Join(parts, sep)
 	}
 
 	hit := func(line string) (string, config.Widget) {

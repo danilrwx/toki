@@ -132,10 +132,13 @@ func (c *chat) runTurn(input agent.Input) tea.Cmd {
 }
 
 func (c *chat) startAnswer(work func(context.Context, func() []agent.Input, func(string)) (string, error)) tea.Cmd {
-	a, retry := c.agent, c.onRetry
+	a, retry, finished := c.agent, c.onRetry, c.onToolFinished
 	stream := new(replyPreview)
 	cmd := c.begin(answering, func(ctx context.Context) tea.Msg {
 		start := time.Now()
+
+		a.OnToolFinished(finished)
+		defer a.OnToolFinished(nil)
 
 		a.OnRetry(retry)
 		defer a.OnRetry(nil)

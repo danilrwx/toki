@@ -46,12 +46,16 @@ type entry struct {
 	prefix     string
 	text       string
 	calls      []string
+	tools      toolSummary
 	mcp        bool
 }
 
 const inputPrompt = "┃ "
 
 type composer struct {
+	skillError               string
+	skillInfo                map[string]skills.SkillInfo
+	skillNames               []string
 	recovered                []agent.Input // Review only. Never dispatched by continueWork.
 	queueDraft               *agent.Input
 	toast                    *briefNotice
@@ -79,20 +83,21 @@ type composer struct {
 	historyDraft             agent.Input
 }
 type chat struct {
-	onRetry       func(agent.RetryWait)
-	recentModels  []string
-	commandUsage  map[string]commandUse
-	lastActive    time.Time
-	recapShown    bool
-	gallery       galleryState
-	notices       notificationState
-	lastEscape    time.Time
-	statsPanel    *statsPanel
-	lastAnswer    string
-	nextModel     *modelChoice
-	nextEffort    *string
-	nextTitle     *string
-	quitAfterTurn bool
+	onRetry        func(agent.RetryWait)
+	onToolFinished func(agent.ToolFinished)
+	recentModels   []string
+	commandUsage   map[string]commandUse
+	lastActive     time.Time
+	recapShown     bool
+	gallery        galleryState
+	notices        notificationState
+	lastEscape     time.Time
+	statsPanel     *statsPanel
+	lastAnswer     string
+	nextModel      *modelChoice
+	nextEffort     *string
+	nextTitle      *string
+	quitAfterTurn  bool
 
 	statuslineEdit  *statuslineEditor
 	themes          map[string]*theme.Palette
@@ -170,6 +175,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 
 	p := tea.NewProgram(c, opts...)
 
+	c.onToolFinished = func(done agent.ToolFinished) { p.Send(done) }
 	c.onRetry = func(wait agent.RetryWait) { p.Send(wait) }
 	c.emit = func(event agent.ToolEvent) { p.Send(event) }
 
@@ -491,7 +497,8 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				label = replyStatsLabel(stats)
 			}
 
-			c.message("stats", label)
+			c.thread = append(c.thread, replyEntry(label))
+			c.reflow()
 		}
 
 		quitting := c.quitAfterTurn
@@ -517,6 +524,9 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case agent.RetryWait:
 		c.retryWait = m
+	case agent.ToolFinished:
+		c.finishTool(m)
+		c.reflow()
 	case agent.ToolEvent:
 		c.preview = ""
 		if m.Commentary != "" {

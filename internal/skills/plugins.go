@@ -41,7 +41,39 @@ func Plugins(root string) ([]string, error) {
 	return names, nil
 }
 
-func (w Workspace) available() (map[string]string, error) {
+func (w Workspace) available() (map[string]string, error) { return w.discoverAvailable(nil) }
+
+type SkillInfo struct {
+	Description string
+	Project     bool
+	Plugin      string
+}
+
+func (w Workspace) AvailableInfo() ([]string, map[string]SkillInfo, error) {
+	origins := make(map[string]SkillInfo)
+
+	paths, err := w.discoverAvailable(origins)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	names := visibleNames(paths)
+	for name := range origins {
+		if paths[name] == "" {
+			delete(origins, name)
+		}
+	}
+
+	for _, name := range names {
+		info := origins[name]
+		info.Description = description(paths[name])
+		origins[name] = info
+	}
+
+	return names, origins, nil
+}
+
+func (w Workspace) discoverAvailable(origins map[string]SkillInfo) (map[string]string, error) {
 	root := w.Root
 
 	personal, err := w.discoverSkills(root, true)
@@ -70,15 +102,22 @@ func (w Workspace) available() (map[string]string, error) {
 			path := filepath.Join(base, n, "SKILL.md")
 
 			paths[plugin+":"+n] = path
+			if origins != nil {
+				origins[plugin+":"+n] = SkillInfo{Plugin: plugin}
+			}
+
 			if _, ok := paths[n]; !ok {
 				paths[n] = path
+				if origins != nil {
+					origins[n] = SkillInfo{Plugin: plugin}
+				}
 			} else if personal[n] == "" {
 				paths[n] = ""
 			}
 		}
 	}
 
-	if err := w.localSkills(paths, personal); err != nil {
+	if err := w.localSkills(paths, personal, origins); err != nil {
 		return nil, err
 	}
 

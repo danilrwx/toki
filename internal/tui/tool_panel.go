@@ -4,6 +4,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -89,22 +90,36 @@ func (c *chat) toolKey(key string) tea.Cmd {
 	return nil
 }
 
-func toolLabel(call agent.ToolRecord) string {
-	label := singleLine(call.Name)
-	if call.Finished != nil {
-		mark := "✓ "
-		if !call.Finished.Success {
-			mark = "✗ "
+func toolLine(label string, success bool, elapsed time.Duration, width int) string {
+	mark := terminal.Accent.Foreground(green).Render("✓")
+	if !success {
+		mark = terminal.Dim.Render("○")
+	}
+
+	duration := fmt.Sprintf("%.1fs", elapsed.Seconds())
+	if elapsed < 100*time.Millisecond {
+		duration = "<0.1s"
+	}
+
+	return columns(mark+" "+label, terminal.Dim.Render(duration), width)
+}
+
+func toolLabel(call agent.ToolRecord, width int) string {
+	label := ink(violet, "MCP") + "   " + singleLine(call.Name)
+	if call.Name == "bash" {
+		label = ink(blue, "Bash")
+		if call.Command != "" && !agent.PossibleSecret(call.Command) {
+			label += "  " + singleLine(call.Command)
 		}
-
-		label = mark + label + " · " + call.Finished.Elapsed.Round(time.Millisecond).String()
+	} else if rest, ok := strings.CutPrefix(singleLine(call.Name), "mcp__"); ok {
+		label = ink(violet, "MCP") + "   " + strings.Replace(rest, "__", " · ", 1)
 	}
 
-	if call.Command != "" && !agent.PossibleSecret(call.Command) {
-		label += " · " + singleLine(call.Command)
+	if call.Finished == nil {
+		return "• " + label
 	}
 
-	return label
+	return toolLine(label, call.Finished.Success, call.Finished.Elapsed, width)
 }
 
 func (t *toolPanel) outputLines(width int) []string {
@@ -127,10 +142,15 @@ func (t *toolPanel) view(width, height, offset int) string {
 
 		start := max(0, min(t.selected-n/2, len(t.calls)-n))
 		for i, call := range t.calls[start : start+n] {
-			rows[i] = panelSelection(toolLabel(call), start+i == t.selected)
+			prefix := "   "
+			if start+i == t.selected {
+				prefix = terminal.Marker.Render(" ❯ ")
+			}
+
+			rows[i] = prefix + toolLabel(call, inner-3)
 		}
 	} else {
-		title = toolLabel(t.calls[t.selected])
+		title = toolLabel(t.calls[t.selected], max(1, inner-9))
 		lines := t.outputLines(inner)
 		start := min(offset, max(0, len(lines)-page))
 		copy(rows, lines[start:])

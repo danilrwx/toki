@@ -173,6 +173,10 @@ func (c *chat) settingsMenu(query string) {
 
 		c.menu = append(c.menu, choice{prefix + item.value, strings.Map(terminal.Clean, item.detail)})
 	}
+
+	if !sub {
+		c.groupBy(query != "", func(value string) string { return settingInfo[strings.TrimPrefix(value, settingsPrefix)].group })
+	}
 }
 
 func (c *chat) settingNotice(text string) {

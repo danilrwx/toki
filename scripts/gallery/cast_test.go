@@ -14,7 +14,11 @@ import (
 const demoHeight = 29
 
 func normalizeTimes(raw string) string {
-	raw = elapsed.ReplaceAllString(raw, "1s (↑")
+	raw = toolTime.ReplaceAllStringFunc(raw, func(s string) string {
+		style := toolTime.FindStringSubmatch(s)[1]
+		return strings.Repeat(" ", max(0, len(s)-len(style)-5)) + style + "<0.1s"
+	})
+	raw = elapsed.ReplaceAllString(raw, "1s$1")
 	raw = age.ReplaceAllString(raw, "3s ago")
 	raw = next.ReplaceAllStringFunc(raw, func(s string) string { return fmt.Sprintf("%-*s", len(s), "next in 3m57s") })
 	raw = working.ReplaceAllString(raw, "✦ Brewing matcha…")

@@ -24,6 +24,46 @@ func panelBottom(width int) string {
 	return terminal.Dim.Render("╰" + strings.Repeat("─", width-2) + "╯")
 }
 
+// Keep the right column visible when a title or command is long.
+func columns(left, right string, width int) string {
+	if right == "" {
+		return left
+	}
+
+	space := width - ansi.StringWidth(right)
+	if space < 4 {
+		return ansi.Truncate(left, width, "…")
+	}
+
+	left = ansi.Truncate(left, space-2, "…")
+
+	return left + strings.Repeat(" ", space-ansi.StringWidth(left)) + right
+}
+
+func menuHint(hint string, width int) string {
+	parts := strings.Split(strings.TrimSpace(hint), " · ")
+	for i, part := range parts {
+		key, label, _ := strings.Cut(part, " ")
+		switch key {
+		case "Enter":
+			key = "↵"
+		case "↑↓", "←→", "↓", "Space", "Backspace", "Del", "Tab", "Esc", "F3", "R", "P", "C", "O":
+		default:
+			if !strings.HasPrefix(key, "Ctrl+") && !strings.HasPrefix(key, "Shift+") {
+				parts[i] = terminal.Dim.Render(part)
+				continue
+			}
+		}
+
+		parts[i] = terminal.Marker.Render(key)
+		if label != "" {
+			parts[i] += " " + terminal.Dim.Render(label)
+		}
+	}
+
+	return ansi.Truncate(strings.Join(parts, "   "), width, "…")
+}
+
 func panelSelection(text string, selected bool) string {
 	if selected {
 		return terminal.Marker.Render(" ❯ ") + terminal.Accent.Render(text)
@@ -67,7 +107,7 @@ func panelScreen(title string, body []string, hint string, width, height int) st
 		rows[i+1] = row
 	}
 
-	rows[height-1] = terminal.Dim.Render(ansi.Truncate(hint, width, "…"))
+	rows[height-1] = menuHint(hint, width)
 
 	return strings.Join(rows, "\n")
 }

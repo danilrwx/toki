@@ -90,16 +90,24 @@ func (c *chat) visible() int {
 		return 0
 	}
 
-	return min(len(c.menu), 6, max(0, c.height-c.editor.Height()-4-c.activityRows()-c.queueHeight()-c.searchBorders()))
+	return min(c.rowCount(), 6, max(0, c.height-c.editor.Height()-4-c.activityRows()-c.queueHeight()-c.searchBorders()))
 }
 func (c *chat) setInput(text string) { c.editor.SetValue(text); c.suggest() }
 func (c *chat) suggest() {
 	c.menu = nil
+	c.grouped = nil
+	c.kind = ""
 	c.effortAlias, c.effortValue = "", ""
 
 	c.selected = 0
 
 	text := c.editor.Value()
+	if !strings.HasPrefix(text, "/skills ") {
+		c.skillError = ""
+		c.skillInfo = nil
+		c.skillNames = nil
+	}
+
 	if !strings.HasPrefix(text, "/theme ") {
 		c.themes = nil
 	}
@@ -175,7 +183,10 @@ func canonicalCommand(name string) string {
 func (c *chat) commandChoices(name, q, prefix string) {
 	name = canonicalCommand(name)
 
-	var choices []choice
+	var (
+		group   func(string) string
+		choices []choice
+	)
 
 	switch name {
 	case "/export":
@@ -192,7 +203,9 @@ func (c *chat) commandChoices(name, q, prefix string) {
 	case "/theme":
 		choices = c.themeChoices()
 	case "/settings":
+		c.kind = "settings"
 		c.settingsMenu(q)
+
 		return
 	case "/mcp":
 		for id, s := range c.cfg.Servers {
@@ -226,6 +239,14 @@ func (c *chat) commandChoices(name, q, prefix string) {
 
 		return
 	case "/model":
+		c.kind = "models"
+
+		if prefix == "/model " {
+			group = func(value string) string {
+				return cmp.Or(c.cfg.Models[strings.TrimPrefix(value, prefix)].Provider, "Other")
+			}
+		}
+
 		shortcuts := make(map[string]bool, len(c.cfg.Aliases))
 		for _, ref := range c.cfg.Aliases {
 			shortcuts[ref] = true
@@ -248,29 +269,41 @@ func (c *chat) commandChoices(name, q, prefix string) {
 				}
 			}
 
-			if alias == c.agent.Session().Alias {
-				label = strings.TrimSpace(label + " · current")
-			} else if !c.agent.SameConnection(m) && c.agent.Session().Alias != "" {
-				label = strings.TrimSpace(label + " · different connection")
-			} else {
-				label = strings.TrimSpace(label)
-			}
-
-			if alias == c.cfg.Default {
-				label = strings.TrimSpace(label + " · ★ default")
-			}
-
 			choices = append(choices, choice{alias, label})
 		}
 	case "/skills":
-		names, err := c.workspace.Available()
-		if err != nil {
-			c.add(err.Error())
-			return
+		c.kind = "skills"
+		if c.skillInfo == nil {
+			names, info, err := c.workspace.AvailableInfo()
+
+			c.skillError = ""
+			if err != nil {
+				c.skillError = err.Error()
+				if !c.skillsPanel() {
+					c.add(err.Error())
+				}
+
+				return
+			}
+
+			c.skillNames, c.skillInfo = names, info
 		}
 
-		for _, n := range names {
-			choices = append(choices, choice{n, ""})
+		group = func(value string) string {
+			origin := c.skillInfo[strings.TrimPrefix(value, prefix)]
+			if origin.Project {
+				return "Project"
+			}
+
+			if origin.Plugin != "" {
+				return "Plugin · " + origin.Plugin
+			}
+
+			return "Personal"
+		}
+
+		for _, n := range c.skillNames {
+			choices = append(choices, choice{n, c.skillInfo[n].Description})
 		}
 	default:
 		return
@@ -313,6 +346,10 @@ func (c *chat) commandChoices(name, q, prefix string) {
 		c.menu = append(c.menu, choice{prefix + item.value, strings.Map(terminal.Clean, item.detail)})
 	}
 
+	if group != nil {
+		c.groupBy(q != "", group)
+	}
+
 	selected := strings.TrimSpace(prefix + q)
 	if q == "" {
 		switch name {
@@ -341,7 +378,7 @@ func (c *chat) commandChoices(name, q, prefix string) {
 func (c *chat) executePicker(name string) tea.Cmd {
 	c.setInput(name + " ")
 
-	if len(c.menu) == 0 {
+	if len(c.menu) == 0 && !c.skillsPanel() {
 		c.restoreDraft()
 
 		if name == "/model" {

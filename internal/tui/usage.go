@@ -26,19 +26,20 @@ type limitStyle int
 
 const (
 	limitCompact limitStyle = iota
+	limitColored
 	limitDetail
 )
 
-func (c *chat) limitLabel(now time.Time) string {
+func (c *chat) limitLabel(now time.Time, style limitStyle) string {
 	if !c.cfg.Models[c.agent.Session().Alias].ChatGPT {
 		return ""
 	}
 
-	if native := formatLimits(c.agent.Limits(), now, limitCompact); native != "" {
+	if native := formatLimits(c.agent.Limits(), now, style); native != "" {
 		return native
 	}
 
-	return formatLimits(c.codexLimits, now, limitCompact)
+	return formatLimits(c.codexLimits, now, style)
 }
 
 type quotaWindow struct {
@@ -77,6 +78,10 @@ func formatLimits(limits agent.Limits, now time.Time, style limitStyle) string {
 		pct := remainingPercent(q)
 
 		text := item.name + " " + pct
+		if style == limitColored {
+			text = ink(pressureColor(100-q.Remaining), text)
+		}
+
 		if style == limitDetail {
 			text += " left"
 			if !q.Reset.IsZero() {

@@ -227,8 +227,7 @@ func (c *chat) completeFile() {
 		}
 
 		selected := c.sessions[i]
-		if selected.DifferentEndpoint() && (c.visible() == 0 || c.width < len(shareWarning)+4) {
-			c.add("! Widen the terminal to share text across endpoints")
+		if c.visible() == 0 {
 			return
 		}
 

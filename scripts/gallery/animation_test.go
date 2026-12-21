@@ -33,7 +33,7 @@ func demoPalette(background color.RGBA, colors ...color.RGBA) color.Palette {
 
 func renderAnimation(t *testing.T, frames map[string]frame) ([]byte, []byte) {
 	t.Helper()
-	palette := demoPalette(background, cream, gold, green, red, violet, mint, muted)
+	palette := demoPalette(background, cream, gold, green, red, violet, mint, muted, blue)
 	var animation gif.GIF // LoopCount zero makes the animation repeat.
 	// Use the finished repair as the poster when animation is disabled.
 	for _, shot := range []struct {
@@ -62,7 +62,7 @@ func renderAnimation(t *testing.T, frames map[string]frame) ([]byte, []byte) {
 	// Keep glyphs and timing identical. Only swap the indexed ink and paper colors.
 	light := demoPalette(color.RGBA{251, 246, 237, 255},
 		color.RGBA{40, 36, 37, 255}, color.RGBA{157, 55, 26, 255}, color.RGBA{44, 101, 64, 255},
-		color.RGBA{173, 39, 28, 255}, color.RGBA{103, 68, 124, 255}, color.RGBA{26, 99, 101, 255}, color.RGBA{106, 96, 87, 255})
+		color.RGBA{173, 39, 28, 255}, color.RGBA{103, 68, 124, 255}, color.RGBA{26, 99, 101, 255}, color.RGBA{106, 96, 87, 255}, color.RGBA{37, 87, 154, 255})
 	for _, frame := range animation.Image {
 		frame.Palette = light
 	}

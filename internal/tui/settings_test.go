@@ -286,7 +286,7 @@ func TestSettingsGroups(t *testing.T) {
 	c.setInput(settingsPrefix)
 
 	view := c.View()
-	if strings.Count(view, "─ Interface") != 1 || !strings.Contains(view, "─ Cache") {
+	if strings.Count(view, "Interface (5)") != 1 || !strings.Contains(view, "Cache (3)") {
 		t.Fatal(view)
 	}
 
@@ -311,7 +311,7 @@ func TestSettingsPanel(t *testing.T) {
 	c := testChat(t)
 	c.setInput(settingsPrefix)
 
-	if !strings.Contains(c.View(), "Interface") || !strings.Contains(c.View(), "[ ]") {
+	if !strings.Contains(c.View(), "Interface") || !strings.Contains(c.View(), "○ Off") {
 		t.Fatal(c.View())
 	}
 

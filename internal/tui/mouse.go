@@ -146,9 +146,8 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 			n = c.choiceCount(c.screenSize, 3)
 		}
 
-		if row >= 0 && row < n {
+		if c.selectRow(n, row) {
 			c.drag = nil
-			c.selected = c.menuStart(n) + row
 			cmd := c.key(tea.KeyMsg{Type: tea.KeyEnter})
 
 			return cmd
@@ -348,12 +347,9 @@ func (c *chat) mouse(m tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 
-	if c.settingsPanel() && m.Button != tea.MouseButtonWheelUp && m.Button != tea.MouseButtonWheelDown {
+	if (c.settingsPanel() || c.skillsPanel()) && m.Button != tea.MouseButtonWheelUp && m.Button != tea.MouseButtonWheelDown {
 		if c.view.MouseWheelEnabled && m.Button == tea.MouseButtonLeft && m.Action == tea.MouseActionPress {
-			rows := c.settingRows()
-			if row := m.Y - 2; row >= 0 && row < len(rows) && rows[row].index >= 0 {
-				c.selected = rows[row].index
-			}
+			c.selectRow(c.choiceCount(c.screenSize, 1), m.Y-2)
 		}
 
 		return nil

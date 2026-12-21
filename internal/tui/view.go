@@ -17,10 +17,10 @@ package tui
 import (
 	"fmt"
 	"math"
-	"net/url"
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/agent"
@@ -119,6 +119,10 @@ func (c *chat) viewScreen() string {
 			return c.modelView()
 		}
 
+		if c.skillsPanel() {
+			return c.skillsView()
+		}
+
 		if c.settingsPanel() {
 			return c.settingsView()
 		}
@@ -155,11 +159,20 @@ func (c *chat) viewScreen() string {
 	}
 
 	if n := c.visible(); n > 0 {
-		start := c.menuStart(n)
-		for i, item := range c.menu[start : start+n] {
+		visible := c.visibleChoices(n)
+		for _, row := range visible {
+			if row.index < 0 {
+				rows = append(rows, row.title(c.width))
+				continue
+			}
+
+			item := c.menu[row.index]
+
 			label := strings.Map(terminal.Clean, item.value)
 			if c.modelMenu() {
-				label = c.modelLabel(item)
+				label = modelLabel(item)
+			} else if c.kind == "skills" {
+				label = strings.TrimPrefix(label, "/skills ")
 			}
 
 			if strings.HasPrefix(label, settingsPrefix) {
@@ -181,15 +194,27 @@ func (c *chat) viewScreen() string {
 			}
 
 			name := "   " + label
-			if i+start == c.selected {
+			if row.index == c.selected {
 				name = terminal.Marker.Render(" ❯ ") + terminal.Accent.Render(label)
 			}
 
 			if searchFrame {
 				rows = append(rows, panelRow(name, c.width))
 			} else {
-				rows = append(rows, ansi.Truncate(name+terminal.Dim.Render("  "+item.detail), c.width, "…"))
+				if item.detail != "" {
+					name += terminal.Dim.Render("  " + item.detail)
+				}
+
+				if c.modelMenu() {
+					name = columns(name, c.modelMarks(label), c.width)
+				}
+
+				rows = append(rows, ansi.Truncate(name, c.width, "…"))
 			}
+		}
+
+		if len(visible) < n {
+			rows = append(rows, "")
 		}
 	}
 
@@ -204,12 +229,12 @@ func (c *chat) viewScreen() string {
 		// Reserve space for both lists before spending a row on the hint.
 		both := len(pending) > 0 && len(c.queue) > 0
 
-		count := max(1, h-1)
+		count := min(len(pending)+len(c.queue), 4, max(1, h-1))
 		if both {
 			count = min(h, max(2, count))
 		}
 
-		show := func(label string, items []queuedInput, n int) {
+		show := func(label string, color lipgloss.ANSIColor, items []queuedInput, n int) {
 			hidden := len(items) - n
 			for i, item := range items[hidden:] {
 				prefix := label + ": "
@@ -217,21 +242,25 @@ func (c *chat) viewScreen() string {
 					prefix += fmt.Sprintf("(+%d) ", hidden)
 				}
 
-				line := terminal.Accent.Render(prefix) + queueItemText(item)
+				line := terminal.Accent.Foreground(color).Render("• "+prefix) + queueItemText(item)
 				rows = append(rows, ansi.Truncate(line, c.width, "…"))
 			}
 		}
 
 		if both && h == 1 {
-			rows = append(rows, ansi.Truncate(fmt.Sprintf("Steering: %d · Queued: %d", len(pending), len(c.queue)), c.width, "…"))
+			rows = append(rows, ansi.Truncate(ink(cyan, fmt.Sprintf("• Steering: %d", len(pending)))+" · "+ink(gold, fmt.Sprintf("Queued: %d", len(c.queue))), c.width, "…"))
 		} else {
 			n := min(len(pending), max((count+1)/2, count-len(c.queue)))
-			show("Steering", pending, n)
-			show("Queued", c.queue, count-n)
+			show("Steering", cyan, pending, n)
+			show("Queued", gold, c.queue, count-n)
+		}
+
+		if h > count+1 {
+			rows = append(rows, "")
 		}
 
 		if h > count {
-			rows = append(rows, terminal.Dim.Render(ansi.Truncate("• Alt+↑ manage pending messages", c.width, "…")))
+			rows = append(rows, ansi.Truncate(terminal.Marker.Render("• Alt+↑")+terminal.Dim.Render(" manage pending messages"), c.width, "…"))
 		}
 	}
 
@@ -251,7 +280,7 @@ func (c *chat) viewScreen() string {
 	}
 
 	if c.statusRows() > 0 {
-		rows = append(rows, terminal.Dim.Render(c.status()))
+		rows = append(rows, c.status())
 	}
 
 	screen := strings.Join(rows, "\n")
@@ -268,9 +297,13 @@ func replyStatsLabel(reply agent.ReplyStats) string {
 }
 
 func answerStats(elapsed time.Duration, stats agent.Stats) string {
-	text := turnStats(elapsed, stats.Request)
+	text := terminal.Dim.Render(max(time.Second, elapsed.Round(time.Second)).String())
+	if u := stats.Request; u.Complete {
+		text += " (" + coloredTokens(u) + ")"
+	}
+
 	if estimate := costLabel(stats.Turn); estimate != "" {
-		text += " · " + estimate
+		text += terminal.Dim.Render(" · ") + ink(gold, estimate)
 	}
 
 	return text
@@ -303,13 +336,20 @@ func tokenStats(u agent.Usage) string {
 	return " (" + tokenSummary(u) + ")"
 }
 
-func tokenSummary(u agent.Usage) string {
-	fresh := "—"
-	if u.CacheKnown {
-		fresh = terminal.TokenCount(u.Input - u.Cached)
+func freshTokens(u agent.Usage) string {
+	if !u.CacheKnown {
+		return "—"
 	}
 
-	return fmt.Sprintf("↑%s/%s ↓%s", fresh, terminal.TokenCount(u.Input), terminal.TokenCount(u.Output))
+	return terminal.TokenCount(u.Input - u.Cached)
+}
+
+func coloredTokens(u agent.Usage) string {
+	return ink(blue, "↑"+freshTokens(u)) + ink(cyan, "/"+terminal.TokenCount(u.Input)) + " " + ink(violet, "↓"+terminal.TokenCount(u.Output))
+}
+
+func tokenSummary(u agent.Usage) string {
+	return fmt.Sprintf("↑%s/%s ↓%s", freshTokens(u), terminal.TokenCount(u.Input), terminal.TokenCount(u.Output))
 }
 
 // The footer splits the session input by tariff. Unlike the annotation under
@@ -417,24 +457,28 @@ func (c *chat) editorHint() string {
 			hint = "Colors disabled · Enter save · Esc cancel"
 		}
 
-		spacer = terminal.Dim.Render(ansi.Truncate(hint, c.width, "…"))
+		spacer = menuHint(hint, c.width)
 	} else if c.modelMenu() && len(c.menu) > 0 {
-		spacer = terminal.Dim.Render(ansi.Truncate("↑↓ select · Enter switch · Ctrl+D default · Esc cancel", c.width, "…"))
+		spacer = menuHint("↑↓ select · Enter switch · Ctrl+D default · Esc cancel", c.width)
 	} else if strings.HasPrefix(c.editor.Value(), settingsPrefix) {
-		spacer = terminal.Dim.Render(ansi.Truncate("Settings · ↑↓ select · Enter save · Esc back", c.width, "…"))
+		spacer = menuHint("Settings · ↑↓ select · Enter save · Esc back", c.width)
 	} else if strings.HasPrefix(c.editor.Value(), "/resume ") {
-		spacer = terminal.Dim.Render(ansi.Truncate("Ctrl+R recap · Tab list/tree · ↑↓ select · Enter resume · Esc cancel", c.width, "…"))
+		spacer = menuHint("Ctrl+R recap · Tab list/tree · ↑↓ select · Enter resume · Esc cancel", c.width)
+	} else if c.kind == "skills" && len(c.menu) > 0 {
+		spacer = menuHint("↑↓ Select · Enter Attach · Esc Back", c.width)
+	} else if c.picker != "" && c.picker != "search" && len(c.menu) == 0 {
+		spacer = ansi.Truncate(terminal.Dim.Render(emptyChoices("prompts", value))+"   "+menuHint("Backspace Edit · Esc Back", c.width), c.width, "…")
 	} else if c.picker == "prompts" {
-		spacer = terminal.Dim.Render(ansi.Truncate("Prompts · Space preview · Ctrl+F favorite · Enter insert · Esc cancel", c.width, "…"))
+		spacer = menuHint("Prompts · Space preview · Ctrl+F favorite · Enter insert · Esc cancel", c.width)
 	} else if c.picker == "search" {
 		hint := fmt.Sprintf("%s · %d/%d · Tab filter · Enter jump · F3 next · Esc back", searchKinds[c.searchFilter], c.selected+1, len(c.menu))
 		if len(c.menu) == 0 {
-			hint = searchKinds[c.searchFilter] + " · No matches · Tab filter · Esc back"
+			hint = searchKinds[c.searchFilter] + " · No matching messages · Tab filter · Esc back"
 		}
 
-		spacer = terminal.Dim.Render(ansi.Truncate(hint, c.width, "…"))
+		spacer = menuHint(hint, c.width)
 	} else if c.picker != "" {
-		spacer = terminal.Dim.Render(ansi.Truncate(c.picker+" · ↑↓ select · Enter edit · Ctrl+S save prompt · Esc cancel", c.width, "…"))
+		spacer = menuHint(c.picker+" · ↑↓ select · Enter edit · Ctrl+S save prompt · Esc cancel", c.width)
 	} else if c.editIndex != 0 {
 		spacer = terminal.Dim.Render(ansi.Truncate("Edit · Enter branches here · Esc cancel", c.width, "…"))
 	} else if strings.HasPrefix(c.editor.Value(), "/steer ") {
@@ -444,7 +488,28 @@ func (c *chat) editorHint() string {
 	} else if strings.HasPrefix(c.editor.Value(), "/handoff ") {
 		spacer = terminal.Dim.Render(ansi.Truncate("Goal · Enter generates a draft (1 request)", c.width, "…"))
 	} else if (IsSlashCommand(c.editor.Value()) || c.mention != "") && len(c.menu) == 0 {
-		spacer = terminal.Dim.Render("No matches")
+		kind := c.kind
+
+		query := c.editor.Value()
+		if c.mention != "" {
+			kind = "files"
+
+			query = strings.TrimPrefix(c.mention, "@")
+			if strings.HasPrefix(query, "@") {
+				kind = "chats"
+				query = query[1:]
+			}
+		} else if _, arg, ok := strings.Cut(query, " "); ok {
+			query = arg
+
+			if kind == "" {
+				kind = "options"
+			}
+		} else {
+			kind = "commands"
+		}
+
+		spacer = ansi.Truncate(terminal.Dim.Render(emptyChoices(kind, query))+"   "+menuHint("Backspace Edit · Esc Back", c.width), c.width, "…")
 	}
 
 	if c.pasting {
@@ -479,16 +544,4 @@ func (c *chat) hintRows() int {
 	return 0
 }
 
-func (c *chat) modelLabel(item choice) string {
-	alias := strings.TrimPrefix(item.value, "/model ")
-	label := singleLine(alias)
-
-	if m, ok := c.cfg.Models[alias]; ok && c.sharesChat(m) {
-		label = shareModelAction + label
-		if u, err := url.Parse(m.URL); err == nil && u.Host != "" {
-			label += " (" + strings.Map(terminal.Clean, u.Host) + ")"
-		}
-	}
-
-	return label
-}
+func modelLabel(item choice) string { return singleLine(strings.TrimPrefix(item.value, "/model ")) }

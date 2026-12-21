@@ -90,7 +90,8 @@ func mock(w http.ResponseWriter, r *http.Request) {
 // Freeze wall-clock fields, the rotating activity phrase and the blinking cursor, not the TUI layout.
 var (
 	ansi         = regexp.MustCompile("\x1b\\[([0-9;]*)m")
-	elapsed      = regexp.MustCompile(`\b\d+s \(↑`)
+	toolTime     = regexp.MustCompile(` +(\x1b\[[0-9;]*m)<?[0-9]+\.[0-9]s`)
+	elapsed      = regexp.MustCompile(`\b\d+s((?:\x1b\[[0-9;]*m)* \((?:\x1b\[[0-9;]*m)*↑)`)
 	age          = regexp.MustCompile(`\d+s ago`)
 	next         = regexp.MustCompile(`next in \d+m\d+s +`)
 	working      = regexp.MustCompile(`[·✧✦✶] [A-Za-z ']+…`)

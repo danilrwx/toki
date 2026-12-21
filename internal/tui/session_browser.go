@@ -6,10 +6,12 @@ package tui
 import (
 	"context"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/terminal"
 )
 
 // Both hosts send keys to this browser and consume the selected session ID.
@@ -17,6 +19,7 @@ type sessionBrowser struct {
 	screenSize
 	choiceList
 	sessions             []agent.Summary
+	today                time.Time
 	resumeTree           bool
 	renameID, renameText string
 	source               *agent.Session
@@ -47,7 +50,14 @@ func (c *sessionBrowser) view(status string) string {
 
 func (c *sessionBrowser) filter(query string) {
 	c.query = query
+	c.kind = "chats"
 	c.menu = sessionChoices(c.sessions, query, c.resumeTree, false)
+
+	c.grouped = nil
+	if !c.resumeTree {
+		c.today = c.groupSessions(c.sessions, time.Now(), true, query)
+	}
+
 	c.selected = 0
 }
 
@@ -158,9 +168,7 @@ func (c *sessionBrowser) mouse(m tea.MouseMsg) {
 	switch m.Button {
 	case tea.MouseButtonLeft:
 		n := c.choiceCount(c.screenSize, len(c.resumeDetails()))
-		if row := m.Y - 2; row >= 0 && row < n {
-			c.selected = c.menuStart(n) + row
-		}
+		c.selectRow(n, m.Y-2)
 	case tea.MouseButtonWheelUp:
 		c.selected = max(0, c.selected-1)
 	case tea.MouseButtonWheelDown:
@@ -185,16 +193,50 @@ func treeColumns(s agent.Summary, width int) (int, string) {
 	return min(110, width-2-ansi.StringWidth(meta)), meta
 }
 
+func sessionTitle(s agent.Summary) string {
+	title := singleLine(s.Title)
+	if title == "" {
+		title = "Untitled chat"
+	}
+
+	if s.Running {
+		title = "Unfinished · " + title
+	} else if s.Draft {
+		title = "Draft · " + title
+	}
+
+	if s.Current {
+		title = "● " + title
+	}
+
+	if s.Pinned {
+		title = "★ " + title
+	}
+
+	return title
+}
+
 func (c *sessionBrowser) sessionLabel(item choice, width int) string {
 	text := singleLine(item.detail)
-	if !c.resumeTree {
-		return text
-	}
 
 	id := item.value
 	for _, s := range c.sessions {
 		if s.ID != id {
 			continue
+		}
+
+		if !c.resumeTree {
+			date := ""
+			if !s.Updated.IsZero() {
+				date = s.Updated.Local().Format("15:04")
+				if s.Pinned || s.Updated.Before(c.today.AddDate(0, 0, -1)) {
+					date = s.Updated.Local().Format("02 Jan 15:04")
+				}
+			}
+
+			alias := ansi.Truncate(singleLine(s.Alias), width/3, "…")
+
+			return columns(text, terminal.Dim.Render(strings.TrimSpace(alias+"  "+date)), width)
 		}
 
 		available, meta := treeColumns(s, width)

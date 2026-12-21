@@ -15,17 +15,69 @@ func (c *chat) settingsPanel() bool {
 	return c.height >= 8 && c.width >= 32 && c.cancel == nil && c.editIndex == 0 && c.picker == "" && len(c.images) == 0 && strings.HasPrefix(c.editor.Value(), settingsPrefix)
 }
 
+func (c *chat) skillsPanel() bool {
+	return c.kind == "skills" && c.height >= 8 && c.width >= 32 && c.editIndex == 0 && len(c.images) == 0
+}
+
+func (c *chat) skillsView() string {
+	query := strings.TrimPrefix(c.editor.Value(), "/skills ")
+	inner, _ := panelSize(c.width, c.height-1)
+	width := 0
+
+	for _, item := range c.menu {
+		if w := ansi.StringWidth(strings.TrimPrefix(item.value, "/skills ")); w <= inner/2 {
+			width = max(width, w)
+		}
+	}
+
+	help := "Filter by name or description"
+	hint := "↑↓ Select · Enter Attach · Esc Back"
+
+	switch {
+	case c.skillError != "":
+		help = c.skillError
+		hint = "Esc Back"
+	case len(c.skillNames) == 0:
+		help = "Install skills with tk skills install REPO"
+		hint = "Esc Back"
+	case c.cancel != nil:
+		help = "Wait for the current response to finish before attaching a skill"
+		hint = "↑↓ Select · Esc Back"
+	case len(c.menu) > 0 && c.menu[c.selected].detail != "":
+		help = c.menu[c.selected].detail
+	}
+
+	return c.choicePanel("Skills", query, hint, []string{singleLine(help)}, func(item choice) string {
+		name := strings.TrimPrefix(item.value, "/skills ")
+		return name + strings.Repeat(" ", max(0, width-ansi.StringWidth(name))+2) + terminal.Dim.Render(item.detail)
+	})
+}
+
 type screenSize struct{ width, height int }
 
 type choiceList struct {
+	kind        string
 	menu        []choice
+	grouped     []choiceRow
 	selected    int
 	panelNotice string
 }
 
+func emptyChoices(kind, query string) string {
+	if kind == "" {
+		kind = "matches"
+	}
+
+	if query == "" {
+		return "No " + kind + " available"
+	}
+
+	return "No " + kind + " found for “" + singleLine(query) + "”"
+}
+
 func (c *choiceList) choiceCount(size screenSize, details int) int {
 	_, count := panelSize(size.width, size.height-1)
-	return min(len(c.menu), count-2-details)
+	return min(c.rowCount(), count-2-details)
 }
 
 func (c *chat) choicePanel(title, query, hint string, details []string, label func(choice) string) string {
@@ -33,20 +85,27 @@ func (c *chat) choicePanel(title, query, hint string, details []string, label fu
 }
 
 func (c *chat) panelStatus() string {
-	return terminal.Dim.Render(ansi.Truncate(c.status(), c.width, "…"))
+	return c.status()
 }
 
 // Keep selection and filtering in the existing command picker. Each choice
 // occupies one line so resizing never changes the selected action.
 func (c *choiceList) choicePanel(size screenSize, title, query, hint string, details []string, label func(choice) string) string {
 	rows := c.choiceFrame(size, query, details)
+	if len(c.menu) == 0 && query != "" {
+		hint = "Backspace Edit filter · Esc Back"
+	}
+
+	inner, _ := panelSize(size.width, size.height-1)
 
 	n := c.choiceCount(size, len(details))
-	if n > 0 {
-		start := c.menuStart(n)
-		for i, item := range c.menu[start : start+n] {
-			rows[i+1] = panelSelection(label(item), start+i == c.selected)
+	for i, row := range c.visibleChoices(n) {
+		if row.index < 0 {
+			rows[i+1] = row.title(inner)
+			continue
 		}
+
+		rows[i+1] = panelSelection(label(c.menu[row.index]), row.index == c.selected)
 	}
 
 	return panelScreen(title, rows, hint, size.width, size.height-1) + "\n"
@@ -58,7 +117,7 @@ func (c *choiceList) choiceFrame(size screenSize, query string, details []string
 	rows[0] = terminal.Dim.Render("Filter  ") + singleLine(query) + terminal.Marker.Render("▏")
 
 	if c.choiceCount(size, len(details)) < 1 {
-		rows[1] = terminal.Dim.Render("No matches")
+		rows[1] = terminal.Dim.Render(emptyChoices(c.kind, query))
 	}
 
 	if count > len(details)+2 && len(c.menu) > 0 {
@@ -92,45 +151,97 @@ var settingInfo = map[string]struct{ group, help string }{
 
 // Keep headings out of keyboard navigation. Drawing and mouse hit testing
 // use the same visible rows, with index -1 for a heading.
-type settingRow struct {
+type choiceRow struct {
 	index   int
 	heading string
+	count   int
 }
 
-func (c *chat) settingRows() []settingRow {
-	_, count := panelSize(c.width, c.height-1)
-	limit := count - 3
-	grouped := c.editor.Value() == settingsPrefix && limit > 1
+func (r choiceRow) title(width int) string {
+	name := " " + singleLine(r.heading)
+	tail := fmt.Sprintf(" (%d) ", r.count)
+	rule := strings.Repeat("─", max(0, width-ansi.StringWidth(name+tail)))
 
-	var rows []settingRow
+	return ansi.Truncate(terminal.Marker.Render(name)+terminal.Dim.Render(tail+rule), width, "…")
+}
 
-	previous := ""
-	selected := 0
+// Keep the first occurrence of each group and the ranking within it.
+func (c *choiceList) groupBy(searching bool, group func(string) string) {
+	c.grouped = nil
 
-	for i, item := range c.menu {
-		if grouped {
-			group := settingInfo[strings.TrimPrefix(item.value, settingsPrefix)].group
-			if group != previous {
-				rows = append(rows, settingRow{-1, group})
-				previous = group
-			}
+	var order []string
+
+	buckets := make(map[string][]choice)
+
+	for _, item := range c.menu {
+		g := group(item.value)
+		if len(buckets[g]) == 0 {
+			order = append(order, g)
 		}
 
-		if i == c.selected {
-			selected = len(rows)
-		}
-
-		rows = append(rows, settingRow{index: i})
+		buckets[g] = append(buckets[g], item)
 	}
 
-	start := min(max(0, selected-limit/2), max(0, len(rows)-limit))
+	if len(order) < 2 && !searching {
+		return
+	}
 
-	rows = rows[start:min(len(rows), start+limit)]
-	if len(rows) > 0 && rows[len(rows)-1].index < 0 {
+	c.menu = c.menu[:0]
+	for _, g := range order {
+		c.grouped = append(c.grouped, choiceRow{-1, g, len(buckets[g])})
+		for _, item := range buckets[g] {
+			c.grouped = append(c.grouped, choiceRow{index: len(c.menu)})
+			c.menu = append(c.menu, item)
+		}
+	}
+}
+
+func (c *choiceList) rowCount() int { return max(len(c.menu), len(c.grouped)) }
+
+func (c *choiceList) visibleChoices(limit int) []choiceRow {
+	if limit < 1 {
+		return nil
+	}
+
+	if len(c.grouped) == 0 || limit == 1 {
+		n := min(limit, len(c.menu))
+		start := c.menuStart(n)
+
+		rows := make([]choiceRow, n)
+		for i := range rows {
+			rows[i].index = start + i
+		}
+
+		return rows
+	}
+
+	selected := 0
+	for i, r := range c.grouped {
+		if r.index == c.selected {
+			selected = i
+			break
+		}
+	}
+
+	start := min(max(0, selected-limit/2), max(0, len(c.grouped)-limit))
+
+	rows := c.grouped[start:min(len(c.grouped), start+limit)]
+	if rows[len(rows)-1].index < 0 {
 		rows = rows[:len(rows)-1]
 	}
 
 	return rows
+}
+
+func (c *choiceList) selectRow(limit, row int) bool {
+	rows := c.visibleChoices(limit)
+	if row < 0 || row >= len(rows) || rows[row].index < 0 {
+		return false
+	}
+
+	c.selected = rows[row].index
+
+	return true
 }
 
 func (c *chat) settingsView() string {
@@ -158,17 +269,7 @@ func (c *chat) settingsView() string {
 		help = c.panelNotice
 	}
 
-	rows := c.choiceFrame(c.screenSize, query, []string{help})
-	for i, row := range c.settingRows() {
-		if row.index < 0 {
-			rows[i+1] = terminal.Marker.Render("─ " + row.heading)
-			continue
-		}
-
-		rows[i+1] = panelSelection(settingLabel(c.menu[row.index]), row.index == c.selected)
-	}
-
-	return panelScreen(title, rows, "↑↓ Select · Space Toggle · Enter Choose · Esc Back", c.width, c.height-1) + "\n" + c.panelStatus()
+	return c.choicePanel(title, query, "↑↓ Select · Space Toggle · Enter Choose · Esc Back", []string{help}, settingLabel)
 }
 
 func settingLabel(item choice) string {
@@ -180,9 +281,9 @@ func settingLabel(item choice) string {
 	value := item.detail
 	switch value {
 	case "on":
-		value = "[x]"
+		value = terminal.Marker.Render("● On")
 	case "off":
-		value = "[ ]"
+		value = terminal.Dim.Render("○ Off")
 	}
 
 	return fmt.Sprintf("%-21s %s", settingLabels[name], value)

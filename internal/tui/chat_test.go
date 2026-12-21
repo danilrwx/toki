@@ -929,7 +929,7 @@ func TestPriceDisplayUsesTurnAndSession(t *testing.T) {
 	request := agent.Usage{Requests: 1, Input: 563000, Cached: 562537, Output: 146, Complete: true, CacheKnown: true, CostKnown: true, Cost: 0.0004}
 
 	turn := agent.Usage{Requests: 3, CostKnown: true, Cost: 0.0025}
-	if got := answerStats(time.Second, agent.Stats{Request: request, Turn: turn}); got != "1s (↑463/563K ↓146) · ~$0.002500" {
+	if got := ansi.Strip(answerStats(time.Second, agent.Stats{Request: request, Turn: turn})); got != "1s (↑463/563K ↓146) · ~$0.002500" {
 		t.Fatal(got)
 	}
 
@@ -984,7 +984,7 @@ func TestSwitchProviderBeforeQueuedPrompt(t *testing.T) {
 	c.key(tea.KeyMsg{Type: tea.KeyCtrlP})
 	c.setInput("/model remote")
 
-	if !strings.Contains(c.View(), "Switch & share chat → remote (elsewhere.test)") {
+	if view := c.View(); !strings.Contains(view, "remote") || strings.Contains(view, "Switch & share") || strings.Contains(view, "different connection") {
 		t.Fatal(c.View())
 	}
 
@@ -1030,7 +1030,7 @@ func TestModelPickerPersistsDefaultWithoutSwitching(t *testing.T) {
 
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlD})
 
-	if c.cfg.Default != "other" || c.agent.Session().Alias != "main" || !strings.Contains(c.View(), "★ default") {
+	if c.cfg.Default != "other" || c.agent.Session().Alias != "main" || !strings.Contains(c.View(), "★") {
 		t.Fatal(c.View())
 	}
 
@@ -1531,7 +1531,7 @@ func TestSessionBrowser(t *testing.T) {
 	c.sessions = []agent.Summary{{ID: "first"}, {ID: "second", Pinned: true, Title: "Pinned task", Running: true, Updated: time.Now()}}
 	c.setInput("/resume ")
 
-	if c.browser.menu[0].value != "second" || !strings.Contains(c.View(), "Unfinished") || !strings.Contains(c.View(), "Today") {
+	if c.browser.menu[0].value != "second" || !strings.Contains(c.View(), "Unfinished") || !strings.Contains(c.View(), "Pinned (1)") {
 		t.Fatal(c.View())
 	}
 
@@ -1556,7 +1556,7 @@ func TestToolInspector(t *testing.T) {
 	c := testChat(t)
 
 	c.statsPanel = &statsPanel{tools: &toolPanel{calls: []agent.ToolRecord{{Name: "bash", Command: "false", Output: "exit 1\nfixture\x1b[2J", Finished: &agent.ToolFinished{Elapsed: time.Second}}}}, period: -1}
-	if strings.Contains(c.View(), "fixture") || !strings.Contains(c.View(), "✗ bash") {
+	if strings.Contains(c.View(), "fixture") || !strings.Contains(c.View(), "○ Bash  false") {
 		t.Fatal(c.View())
 	}
 
@@ -1744,7 +1744,7 @@ func TestChoicePanelBounds(t *testing.T) {
 				visible := strings.Split(ansi.Strip(c.View()), "\n")
 
 				y := 2
-				if strings.Contains(visible[y], "─ ") {
+				if strings.Contains(visible[y], "──") {
 					y++
 				}
 
@@ -2061,8 +2061,8 @@ func TestMentionCrossEndpoint(t *testing.T) {
 	for _, key := range []tea.KeyType{tea.KeyEnter, tea.KeyTab} {
 		c.setInput("see @@")
 
-		if len(c.menu) != 1 || !strings.Contains(ansi.Strip(c.View()), "Share text across endpoints") {
-			t.Fatal("missing warning", c.View())
+		if len(c.menu) != 1 || strings.Contains(ansi.Strip(c.View()), "Share text across endpoints") {
+			t.Fatal(c.View())
 		}
 
 		c.Update(tea.KeyMsg{Type: key})
@@ -2070,5 +2070,123 @@ func TestMentionCrossEndpoint(t *testing.T) {
 		if !strings.Contains(c.editor.Value(), `$TOKI_OUTPUT/`+source.Session().ID()+`.log`) || strings.Contains(c.editor.Value(), "answer") {
 			t.Fatal("expected snapshot path only", c.editor.Value())
 		}
+	}
+}
+
+func TestPickerPresentation(t *testing.T) {
+	c := testChat(t)
+	c.cfg.Default = "main"
+	check := func(s string, wants ...string) {
+		t.Helper()
+		c.setInput(s)
+
+		view := ansi.Strip(c.View())
+		for _, want := range wants {
+			if !strings.Contains(view, want) {
+				t.Fatalf("missing %q: %s", want, view)
+			}
+		}
+	}
+	check("/model ", "● ★", "↵ Apply", "↑↓ Select   ←→ Reasoning")
+	check("/model nonexistent", "No models found for “nonexistent”", "Backspace Edit filter")
+	check("/settings ", "● On", "○ Off")
+	check("/settings nonexistent", "No settings found")
+
+	dir := filepath.Join(c.workspace.Root, "review")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\ndescription: Check changes\n---\nPrivate body"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	check("/skills rev", "review  Check changes", "↵ Attach")
+
+	if strings.Contains(c.View(), "Private body") {
+		t.Fatal(c.View())
+	}
+
+	check("/skills nonexistent", "No skills found")
+}
+
+func TestResumeListColumns(t *testing.T) {
+	c := testChat(t)
+	now := time.Now()
+	c.sessions = []agent.Summary{{ID: "saved-chat-12345", Title: "First title", Alias: "alpha", Updated: now}, {ID: "saved-chat-67890", Title: "Second title", Alias: "beta", Updated: now}}
+	c.setInput("/resume ")
+
+	rows := strings.Split(ansi.Strip(c.View()), "\n")
+	for _, row := range rows[2:4] {
+		if strings.Contains(row, "#") || strings.Contains(row, "Today") || !strings.HasSuffix(row, now.Format("15:04")+" │") {
+			t.Fatal(row)
+		}
+	}
+
+	if !strings.Contains(rows[2], "❯ First title") || !strings.Contains(rows[2], "alpha") || !strings.Contains(c.View(), "#saved-chat-12345") {
+		t.Fatal(c.View())
+	}
+
+	c.browser.filter("saved-chat-67890")
+
+	if c.browser.selectedID() != "saved-chat-67890" {
+		t.Fatal(c.View())
+	}
+}
+
+func TestOpenSkillsPanel(t *testing.T) {
+	c := testChat(t)
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+	open := func() {
+		c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/skills")})
+		press(tea.KeyEnter)
+
+		if !strings.Contains(c.View(), "Toki · Skills") {
+			t.Fatal(c.View())
+		}
+	}
+	open()
+
+	if !strings.Contains(c.View(), "tk skills install") {
+		t.Fatal(c.View())
+	}
+
+	press(tea.KeyEsc)
+
+	dir := filepath.Join(c.workspace.Root, "review")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("Review the changes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	open()
+
+	if !strings.Contains(c.View(), "❯ review") {
+		t.Fatal(c.View())
+	}
+
+	press(tea.KeyEnter)
+
+	if c.skillsPanel() || !strings.Contains(c.View(), "Skill · review") {
+		t.Fatal(c.View())
+	}
+
+	_ = c.send("work")
+	defer c.cancel()
+
+	open()
+	press(tea.KeyEnter)
+
+	if !c.skillsPanel() {
+		t.Fatal(c.View())
+	}
+
+	press(tea.KeyEsc)
+
+	if c.stopping || c.skillsPanel() {
+		t.Fatal(c.View())
 	}
 }

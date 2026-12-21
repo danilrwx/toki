@@ -79,7 +79,11 @@ func TestWorkspaceSkills(t *testing.T) {
 
 	w := Discover(root, home, cwd)
 
-	names, err := w.Available()
+	names, origins, err := w.AvailableInfo()
+	if origins["review"].Description != "Inspect changes" || !origins["review"].Project || origins["team:review"].Plugin != "team" || origins["test"].Project || origins["docs"].Project {
+		t.Fatal(origins)
+	}
+
 	if err != nil || !slices.Equal(names, []string{"check", "docs", "review", "team:review", "test"}) {
 		t.Fatal(names, err)
 	}

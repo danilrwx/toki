@@ -176,10 +176,10 @@ func (c *chat) statuslineView() string {
 		grid = panelScreen("Configure status line", rows, keys, c.width, c.height-2)
 	} else {
 		rows[body] = ansi.Truncate(rows[body], width, "…")
-		grid = strings.Join(rows, "\n") + "\n" + terminal.Dim.Render(ansi.Truncate(keys, width, "…"))
+		grid = strings.Join(rows, "\n") + "\n" + menuHint(keys, width)
 	}
 
-	return grid + "\n" + terminal.Dim.Render(ansi.Truncate(actions, c.width, "…")) + "\n" + ansi.Truncate(preview, c.width, "…")
+	return grid + "\n" + menuHint(actions, c.width) + "\n" + ansi.Truncate(preview, c.width, "…")
 }
 
 func (c *chat) statuslineMouse(m tea.MouseMsg) tea.Cmd {

@@ -143,9 +143,9 @@ func (c *chat) cacheReport() string {
 	stats := c.agent.Stats()
 	s, u := stats.Cache, stats.Total
 
-	last := "Last request · cache data unavailable"
+	last := terminal.Dim.Render("Last request · ") + "cache data unavailable"
 	if s.Input > 0 {
-		last = fmt.Sprintf("Last request · %d/%d cached (%.1f%%) · %d uncached input", s.Read, s.Input, 100*s.Hit(), s.Input-s.Read)
+		last = terminal.Dim.Render("Last request · ") + ink(green, fmt.Sprintf("%d/%d cached (%.1f%%)", s.Read, s.Input, 100*s.Hit())) + fmt.Sprintf(" · %d uncached input", s.Input-s.Read)
 	}
 
 	now := time.Now()
@@ -170,13 +170,13 @@ func (c *chat) cacheReport() string {
 	if plan.Total > 0 {
 		info += fmt.Sprintf("\n~%d total · ~%d without cache read · ", plan.Total, plan.Uncached)
 		if plan.USD {
-			info += fmt.Sprintf("~$%.6f next · $%.6f spent / $%.6f budget", plan.Cost, plan.Spent, plan.Budget)
+			info += ink(gold, fmt.Sprintf("~$%.6f next · $%.6f spent / $%.6f budget", plan.Cost, plan.Spent, plan.Budget))
 		} else {
 			info += fmt.Sprintf("%d spent / %d budget", int(plan.Spent), int(plan.Budget))
 		}
 	}
 
-	lines := []string{"Retention · " + retention, "Keepalive · " + info, last, "Age · " + age(s.At) + " · last hit · " + age(stats.LastHit)}
+	lines := []string{terminal.Dim.Render("Retention · ") + retention, terminal.Dim.Render("Keepalive · ") + info, last, terminal.Dim.Render("Age · ") + age(s.At) + terminal.Dim.Render(" · last hit · ") + age(stats.LastHit)}
 	for _, row := range []struct {
 		name  string
 		usage agent.Usage
@@ -186,7 +186,7 @@ func (c *chat) cacheReport() string {
 			continue
 		}
 
-		text := fmt.Sprintf("%s · %d requests", row.name, v.Requests)
+		text := terminal.Dim.Render(row.name+" · ") + fmt.Sprintf("%d requests", v.Requests)
 		if v.Complete {
 			text += fmt.Sprintf(" · %d total", v.Input+v.Output)
 			if v.CacheKnown {
@@ -197,7 +197,7 @@ func (c *chat) cacheReport() string {
 		}
 
 		if v.CostKnown {
-			text += fmt.Sprintf(" · $%.6f", v.Cost)
+			text += " · " + ink(gold, fmt.Sprintf("$%.6f", v.Cost))
 		}
 
 		lines = append(lines, text)

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/agent"
@@ -63,9 +64,9 @@ func (c *chat) statusSnapshot() *statusCard {
 	return &statusCard{model: name, project: project, effort: c.currentEffort(), version: c.cfg.Version, used: used, window: limit, approximate: estimated || m.ContextWindow == 0, turn: stats.Turn, total: stats.Total, at: time.Now()}
 }
 
-func meter(pct float64, width int) string {
+func meter(pct float64, width int, color lipgloss.ANSIColor) string {
 	fill := min(width, max(0, int(math.Round(float64(width)*pct/100))))
-	return terminal.Marker.Render(strings.Repeat("━", fill)) + terminal.Dim.Render(strings.Repeat("─", width-fill))
+	return ink(color, strings.Repeat("━", fill)) + terminal.Dim.Render(strings.Repeat("─", width-fill))
 }
 
 func (s *statusCard) render(w int, column string, comparison agent.Usage) string {
@@ -148,23 +149,24 @@ func (s *statusCard) renderUsage(w int, column string, comparison agent.Usage, l
 		}
 	}
 
-	gauge := func(name, value string, pct float64) {
+	gauge := func(name, value string, pct float64, color lipgloss.ANSIColor) {
 		label := terminal.Dim.Render(fmt.Sprintf("%-10s", name))
 		if size := min(30, w-12-ansi.StringWidth(value)); size >= 6 {
-			label += meter(pct, size) + "  "
+			label += meter(pct, size, color) + "  "
 		}
 
-		line(label + value)
+		line(label + ink(color, value))
 	}
 	if s.window > 0 {
-		gauge("Context", context, 100*float64(s.used)/float64(s.window))
+		pct := 100 * float64(s.used) / float64(s.window)
+		gauge("Context", context, pct, pressureColor(pct))
 	} else {
 		field("Context", context)
 	}
 
 	if s.total.CacheKnown && s.total.Input > 0 && s.total.Complete {
 		pct := 100 * float64(s.total.Cached) / float64(s.total.Input)
-		gauge("Cache", fmt.Sprintf("%.1f%% hit · session", pct), pct)
+		gauge("Cache", fmt.Sprintf("%.1f%% hit · session", pct), pct, green)
 	}
 
 	if s.source != "" {
@@ -196,7 +198,7 @@ func (s *statusCard) renderUsage(w int, column string, comparison agent.Usage, l
 				}
 			}
 
-			gauge(item.name, value, q.Remaining)
+			gauge(item.name, value, q.Remaining, pressureColor(100-q.Remaining))
 		}
 	}
 
@@ -208,9 +210,10 @@ func (s *statusCard) renderUsage(w int, column string, comparison agent.Usage, l
 
 		row := func(label, left, right string) {
 			if w < 38 || len(left)+len(right)+18 > w {
-				line(label)
+				line(terminal.Dim.Render(label))
+				left, right = usageValue(label, left), usageValue(label, right)
 
-				if len(left)+len(right)+5 > w {
+				if ansi.StringWidth(left)+ansi.StringWidth(right)+5 > w {
 					line("  " + left)
 					line("  " + right)
 				} else {
@@ -222,17 +225,13 @@ func (s *statusCard) renderUsage(w int, column string, comparison agent.Usage, l
 
 			col := min(24, (w-16)/2)
 
-			formatted := fmt.Sprintf("%-16s%*s%*s", label, col, left, col, right)
-			switch label {
-			case "Tokens":
-				line(terminal.Accent.Render(formatted))
-			case "Without reads":
-				line(terminal.Marker.Render(formatted))
-			case "  Cache read", "  Cache write":
-				line(terminal.Dim.Render(formatted))
-			default:
-				line(formatted)
+			values := fmt.Sprintf("%*s%*s", col, left, col, right)
+			if label == "Tokens" {
+				line(terminal.Accent.Render(fmt.Sprintf("%-16s", label) + values))
+				return
 			}
+
+			line(terminal.Dim.Render(fmt.Sprintf("%-16s", label)) + usageValue(label, values))
 		}
 
 		if w < 38 {
@@ -286,9 +285,9 @@ func renderSavings(w int, stats agent.ContextStats, total agent.Usage, line func
 
 		pct := 100 * float64(n) / float64(d)
 
-		value := fmt.Sprintf("%.1f%%", pct)
-		if space := w - len(label) - len(value) - 4; space >= 8 && pct >= 0 {
-			value = meter(pct, min(32, space)) + "  " + value
+		value := ink(green, fmt.Sprintf("%.1f%%", pct))
+		if space := w - len(label) - ansi.StringWidth(value) - 4; space >= 8 && pct >= 0 {
+			value = meter(pct, min(32, space), green) + "  " + value
 		}
 
 		row(label, value)
@@ -325,7 +324,7 @@ func renderSavings(w int, stats agent.ContextStats, total agent.Usage, line func
 	line("")
 	line(terminal.Accent.Render("Prompt cache · session"))
 	row("Total input", terminal.UsageCell(total, "Input"))
-	row("Cache read", terminal.UsageCell(total, "  Cache read"))
+	row("Cache read", ink(green, terminal.UsageCell(total, "  Cache read")))
 
 	if total.CacheWrite > 0 {
 		row("Cache write", terminal.UsageCell(total, "  Cache write"))

@@ -6,6 +6,7 @@ package tui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -154,5 +155,25 @@ func TestMixedToolList(t *testing.T) {
 
 	if got := ansi.Strip(c.view.View()); !strings.HasPrefix(got, "• Bash  ×1 · cat main.go") || strings.Contains(got, "Loop") {
 		t.Fatal(got)
+	}
+}
+
+func TestToolStatusColumns(t *testing.T) {
+	c := testChat(t)
+	for i := range 2 {
+		c.Update(agent.ToolEvent{Name: "mcp__loop__search"})
+		c.Update(agent.ToolFinished{Name: "mcp__loop__search", Success: i == 0, Elapsed: time.Second})
+	}
+
+	line := ansi.Strip(c.content)
+	if !strings.HasPrefix(line, "○ Loop  search ×2") || !strings.HasSuffix(line, "2.0s") || ansi.StringWidth(line) != c.view.Width {
+		t.Fatal(line)
+	}
+
+	call := agent.ToolRecord{Name: "mcp__loop__search", Finished: &agent.ToolFinished{Elapsed: time.Second, Success: true}}
+
+	line = ansi.Strip(toolLabel(call, 32))
+	if !strings.HasPrefix(line, "✓ MCP   loop · search") || !strings.HasSuffix(line, "1.0s") || ansi.StringWidth(line) != 32 {
+		t.Fatal(line)
 	}
 }

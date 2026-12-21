@@ -88,11 +88,12 @@ const (
 )
 
 type Entry struct {
-	Reply   *ReplyStats
-	RanTool bool
-	Kind    EntryKind
-	Text    string
-	Images  []string
+	Finished *ToolFinished
+	Reply    *ReplyStats
+	RanTool  bool
+	Kind     EntryKind
+	Text     string
+	Images   []string
 }
 
 // Failure is local display metadata anchored after a journal entry. Neither
@@ -163,8 +164,16 @@ func (s *Session) WalkTranscript(results bool, yield func(Entry) bool) {
 			return
 		}
 
-		if results && m.Role == "tool" && !interrupted && !yield(Entry{Kind: ResultEntry, Text: m.Content}) {
-			return
+		if results && m.Role == "tool" && !interrupted {
+			result := Entry{Kind: ResultEntry, Text: m.Content}
+			if m.Finished != nil {
+				done := *m.Finished
+				result.Finished = &done
+			}
+
+			if !yield(result) {
+				return
+			}
 		}
 
 		for {

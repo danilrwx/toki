@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -184,18 +185,8 @@ func TestModelPickerSwitchAndShare(t *testing.T) {
 
 	id := c.agent.Session().ID()
 
-	const (
-		command = "/model second/same-id"
-		action  = "Switch & share chat → second/same-id ("
-	)
-
+	const command = "/model second/same-id"
 	c.setInput(command)
-	c.key(tea.KeyMsg{Type: tea.KeyEnter}) // Resolve the unlisted model without sharing.
-
-	if !strings.Contains(c.View(), action) || c.agent.Session().Alias != "first" || received != 0 {
-		t.Fatal(c.View())
-	}
-
 	c.key(tea.KeyMsg{Type: tea.KeyEsc})
 
 	if c.modelMenu() || c.agent.Session().Alias != "first" {
@@ -209,24 +200,21 @@ func TestModelPickerSwitchAndShare(t *testing.T) {
 	c.Update(tea.WindowSizeMsg{Width: 20, Height: 20})
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
 
-	if !c.modelMenu() || c.agent.Session().Alias != "first" || received != 0 {
-		t.Fatal("switched while the share action was clipped")
-	}
-
-	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
-
-	if !strings.Contains(c.View(), action) {
-		t.Fatal(c.View())
-	}
-
-	c.key(tea.KeyMsg{Type: tea.KeyEnter})
-
 	if c.modelMenu() || c.agent.Session().Alias != "second/same-id" || c.agent.Session().ID() != id || !c.agent.Session().HasTurns() || received != 0 {
 		t.Fatal(c.View())
 	}
 
 	if c.editor.Value() != "unsent draft" || len(c.images) != 1 || c.images[0] != "image" {
 		t.Fatal("draft with image was not restored")
+	}
+
+	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	c.showHistory()
+
+	for _, entry := range c.thread {
+		if strings.Contains(entry.text, "Model · ") {
+			t.Fatal(entry.text)
+		}
 	}
 
 	if _, err := c.agent.Turn(t.Context(), "second prompt"); err != nil {
@@ -287,5 +275,92 @@ func TestModelPanelEffort(t *testing.T) {
 
 	if c.agent.Effort() != "low" || c.agent.Session().Alias != "other" {
 		t.Fatal(c.View())
+	}
+}
+
+func TestProviderGroups(t *testing.T) {
+	c := testChat(t)
+	c.setInput("/model ")
+
+	if len(c.grouped) != 0 {
+		t.Fatal("single provider")
+	}
+
+	for alias, m := range c.cfg.Models {
+		m.Provider = "alpha"
+		if alias == "other" {
+			m.Provider = "beta"
+		}
+
+		c.cfg.Models[alias] = m
+	}
+
+	c.setInput("/model ")
+
+	if !strings.Contains(c.View(), "alpha (2)") || !strings.Contains(c.View(), "beta (1)") || c.selectRow(5, 0) || !c.selectRow(5, 2) || c.menu[c.selected].value != "/model remote" {
+		t.Fatal(c.View())
+	}
+
+	c.setInput("/model model")
+
+	if !strings.Contains(c.View(), "alpha (1)") || !strings.Contains(c.View(), "beta (1)") {
+		t.Fatal(c.View())
+	}
+
+	c.setInput("/model remote")
+
+	if !strings.Contains(c.View(), "alpha (1)") || strings.Contains(c.View(), "beta (") {
+		t.Fatal(c.View())
+	}
+}
+
+func TestSessionGroups(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 10, 0, 0, time.Local)
+	list := []agent.Summary{{ID: "today", Updated: now}, {ID: "yesterday", Updated: now.Add(-time.Hour)}, {ID: "week", Updated: now.AddDate(0, 0, -7)}, {ID: "old", Updated: now.AddDate(0, 0, -8)}, {ID: "pin", Pinned: true, Updated: now}}
+
+	var c choiceList
+
+	c.menu = sessionChoices(list, "", false, false)
+	c.groupSessions(list, now, true, "")
+
+	for i, want := range []string{"Pinned", "Today", "Yesterday", "2–7 days ago", "Older"} {
+		if c.grouped[i*2].heading != want {
+			t.Fatal(c.grouped)
+		}
+	}
+
+	c.menu = sessionChoices(list, "", false, true)
+	c.groupSessions(list, now, false, "")
+
+	if c.grouped[0].heading != "Today" || len(c.grouped) != 9 {
+		t.Fatal(c.grouped)
+	}
+}
+
+func TestModelColumnAlignment(t *testing.T) {
+	c := testChat(t)
+	c.cfg.Models = map[string]agent.Model{
+		"a": {ID: "first"}, "界界": {ID: "second"}, "longer-alias": {Provider: "other", ID: "third"},
+	}
+	c.setInput("/model ")
+
+	view := c.View()
+	if !strings.Contains(view, "a     first") || !strings.Contains(view, "界界  second") {
+		t.Fatal(view)
+	}
+}
+
+func TestSessionSearchDoesNotCombineTitleAndID(t *testing.T) {
+	list := []agent.Summary{{ID: "chat-12345", Title: "history 2", Alias: "model1"}, {ID: "chat-99777", Title: "history 1"}}
+	for _, mode := range []struct{ tree, reference bool }{{}, {tree: true}, {reference: true}} {
+		got := sessionChoices(list, "History 1", mode.tree, mode.reference)
+		if len(got) != 1 || got[0].value != "chat-99777" {
+			t.Fatal(mode, got)
+		}
+	}
+
+	list[0].Title = "history 10"
+	if got := sessionChoices(list, "history 1", false, false); len(got) != 2 || got[0].value != "chat-99777" {
+		t.Fatal(got)
 	}
 }

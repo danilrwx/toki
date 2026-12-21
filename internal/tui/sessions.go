@@ -87,7 +87,7 @@ func (c *chat) showHistory() {
 	}
 
 	c.thread = append(c.thread, entry{prefix: "·", text: "Resumed"})
-	for item := range c.agent.Session().Transcript {
+	c.agent.Session().WalkTranscript(true, func(item agent.Entry) bool {
 		switch item.Kind {
 		case agent.UserEntry:
 			c.history = append(c.history, agent.Input{Text: item.Text, Images: item.Images})
@@ -95,10 +95,8 @@ func (c *chat) showHistory() {
 		case agent.AnswerEntry:
 			c.thread = append(c.thread, entry{text: strings.Map(terminal.Clean, item.Text)})
 			if item.Reply != nil {
-				c.thread = append(c.thread, entry{prefix: "stats", text: replyStatsLabel(*item.Reply)})
+				c.thread = append(c.thread, replyEntry(replyStatsLabel(*item.Reply)))
 			}
-		case agent.ModelEntry:
-			c.thread = append(c.thread, entry{prefix: "·", text: "Model · " + strings.Map(terminal.Clean, item.Text)})
 		case agent.FailureEntry:
 			label := strings.Map(terminal.Clean, item.Text)
 			if item.RanTool {
@@ -110,8 +108,18 @@ func (c *chat) showHistory() {
 			c.thread = append(c.thread, entry{prefix: "·", text: strings.Map(terminal.Clean, item.Text)})
 		case agent.CommandEntry:
 			c.recordCommand("$ " + strconv.Quote(item.Text))
+		case agent.ResultEntry:
+			if item.Finished != nil {
+				if item.Finished.Name != "bash" {
+					c.recordTool(item.Finished.Name, true)
+				}
+
+				c.finishTool(*item.Finished)
+			}
 		}
-	}
+
+		return true
+	})
 
 	c.pos = len(c.history)
 	c.reflow()

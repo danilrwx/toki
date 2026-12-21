@@ -53,8 +53,6 @@ type modelChoice struct {
 	approved bool
 }
 
-const shareModelAction = "Switch & share chat → "
-
 func (c *chat) sharesChat(m agent.Model) bool {
 	// The running writer owns history; do not inspect it mid-turn.
 	if c.cancel != nil || c.draft != nil && (c.draft.Text != "" || len(c.draft.Images) > 0) {
@@ -65,8 +63,6 @@ func (c *chat) sharesChat(m agent.Model) bool {
 }
 
 func (c *chat) selectModel(arg string) tea.Cmd {
-	_, known := c.cfg.Models[arg]
-
 	model, alias, err := c.cfg.SelectModel(arg)
 	if err != nil {
 		c.restoreDraft()
@@ -76,15 +72,13 @@ func (c *chat) selectModel(arg string) tea.Cmd {
 	}
 
 	p := modelChoice{alias: alias, model: model, approved: c.sharesChat(model)}
+	// Only an explicit /model target or a visible picker selection can move history.
 	if p.approved {
-		if !known || !c.modelMenu() || len(c.menu) == 0 {
-			// A typed model reference can resolve to a model not yet listed.
-			c.setInput("/model " + alias)
-			return nil
-		}
+		_, typed, _ := strings.Cut(c.editor.Value(), " ")
 
-		if c.visible() == 0 || c.width <= 3+ansi.StringWidth(shareModelAction) {
-			c.add("Enlarge the terminal to see the share action")
+		selected := c.visible() > 0 && len(c.menu) > 0 && c.menu[c.selected].value == "/model "+alias
+		if !c.modelMenu() || (typed != alias && !selected) {
+			c.setInput("/model " + alias)
 			return nil
 		}
 	}
@@ -101,8 +95,6 @@ func (c *chat) selectModel(arg string) tea.Cmd {
 		if effort != "" {
 			c.nextEffort = &effort
 		}
-
-		c.add("Next model · " + p.alias)
 
 		return nil
 	}
@@ -148,7 +140,6 @@ func (c *chat) applyModel(p modelChoice) bool {
 	c.recentModels = append([]string{p.alias}, c.recentModels...)
 	c.recentModels = c.recentModels[:min(5, len(c.recentModels))]
 	c.applyContextPolicy()
-	c.add("Model · " + p.alias)
 
 	return true
 }
@@ -199,6 +190,23 @@ func (c *chat) cycleEffort(step int) {
 	c.effortAlias, c.effortValue = alias, levels[(i+step+len(levels))%len(levels)]
 }
 
+func (c *chat) modelMarks(alias string) string {
+	marks := ""
+	if alias == c.agent.Session().Alias {
+		marks = "●"
+	}
+
+	if alias == c.cfg.Default {
+		marks = strings.TrimSpace(marks + " ★")
+	}
+
+	if marks == "" {
+		return ""
+	}
+
+	return terminal.Marker.Render(marks)
+}
+
 func (c *chat) modelView() string {
 	_, q, _ := strings.Cut(c.editor.Value(), " ")
 	details := []string{"", "", ""}
@@ -244,7 +252,34 @@ func (c *chat) modelView() string {
 		details[1] = c.panelNotice
 	}
 
-	return c.choicePanel("Select model · this chat", q, "↑↓ Select · ←→ Reasoning · Enter Apply · Ctrl+D Default · Esc Cancel", details, func(item choice) string { return c.modelLabel(item) + "  " + item.detail })
+	// Size each provider independently so a long alias cannot push other groups off screen.
+	inner, _ := panelSize(c.width, c.height-1)
+	widths := make(map[string]int)
+
+	for _, item := range c.menu {
+		if item.detail == "" {
+			continue
+		}
+
+		alias := modelLabel(item)
+
+		provider := c.cfg.Models[alias].Provider
+		if width := ansi.StringWidth(alias); width <= inner/2 {
+			widths[provider] = max(widths[provider], width)
+		}
+	}
+
+	return c.choicePanel("Select model · this chat", q, "↑↓ Select · ←→ Reasoning · Enter Apply · Ctrl+D Default · Esc Cancel", details, func(item choice) string {
+		alias := modelLabel(item)
+
+		left := alias
+		if item.detail != "" {
+			padding := max(0, widths[c.cfg.Models[alias].Provider]-ansi.StringWidth(alias))
+			left += strings.Repeat(" ", padding+2) + terminal.Dim.Render(item.detail)
+		}
+
+		return columns(left, c.modelMarks(alias), inner-3)
+	})
 }
 
 func (c *chat) applyContextPolicy() {

@@ -17,6 +17,9 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"time"
+
+	"github.com/danilrwx/toki/internal/agent"
 
 	"github.com/charmbracelet/bubbles/viewport"
 	"github.com/charmbracelet/x/ansi"
@@ -47,6 +50,10 @@ func (c *transcript) add(text string) {
 	}
 
 	c.message("·", text)
+}
+
+func replyEntry(label string) entry {
+	return entry{prefix: "stats", text: ansi.Strip(label), rendered: label}
 }
 
 func (c *transcript) message(prefix, text string) {
@@ -117,6 +124,10 @@ func (c *transcript) reflow() {
 				button.Row += row
 				c.buttons[button.Row] = button
 			}
+		case "stats":
+			if item.rendered != "" {
+				text = item.rendered
+			}
 		case inputPrompt:
 			indent = inputPrompt
 		case "!":
@@ -141,7 +152,7 @@ func (c *transcript) reflow() {
 		}
 
 		text = strings.ReplaceAll(text, "\n", "\n"+continuation)
-		if prefix == "•" || prefix == "·" || prefix == "stats" {
+		if prefix == "•" || prefix == "·" || prefix == "stats" && item.rendered == "" {
 			text = terminal.Dim.Render(text)
 		}
 
@@ -198,6 +209,40 @@ func (c *transcript) recordTool(line string, mcp bool) {
 	last.calls = append(last.calls, strings.Map(terminal.Clean, line))
 }
 
+type toolSummary struct {
+	done    int
+	elapsed time.Duration
+	failed  bool
+}
+
+func (c *transcript) finishTool(done agent.ToolFinished) {
+	i := len(c.thread) - 1
+	for i >= 0 && len(c.thread[i].calls) == 0 {
+		i--
+	}
+
+	if i < 0 {
+		return
+	}
+
+	item := &c.thread[i]
+	if item.tools.done >= len(item.calls) {
+		return
+	}
+
+	item.tools.done++
+	item.tools.elapsed += done.Elapsed
+	item.tools.failed = item.tools.failed || !done.Success
+}
+
+func (s toolSummary) line(label string, count, width int) string {
+	if s.done != count {
+		return ansi.Truncate("• "+label, width, "…")
+	}
+
+	return toolLine(label, !s.failed, s.elapsed, width)
+}
+
 // Keep the full names for search and expansion. Only collapse adjacent calls.
 func toolBlock(entries []entry, width int, expanded bool) string {
 	var lines []string
@@ -209,22 +254,32 @@ func toolBlock(entries []entry, width int, expanded bool) string {
 		entries = entries[1:]
 
 		if !item.mcp {
-			text := fmt.Sprintf("Bash  ×%d", len(item.calls))
-			if expanded {
-				text += "\n" + strings.Join(item.calls, "\n")
-				text = ansi.Hardwrap(terminal.ExpandTabs(text), max(1, width-2), true)
-			} else {
-				text = ansi.Truncate(terminal.ExpandTabs(text+terminal.BashSummary(item.calls)), max(1, width-2), "…")
+			text := ink(blue, "Bash") + terminal.Dim.Render(fmt.Sprintf("  ×%d", len(item.calls)))
+			if !expanded {
+				text += terminal.BashSummary(item.calls)
 			}
 
-			row += 1 + strings.Count(text, "\n")
-			lines = append(lines, terminal.Dim.Render("• "+strings.ReplaceAll(text, "\n", "\n  ")))
+			lines = append(lines, item.tools.line(terminal.ExpandTabs(text), len(item.calls), width))
+			row++
+
+			if expanded {
+				commands := ansi.Hardwrap(terminal.ExpandTabs(strings.Join(item.calls, "\n")), max(1, width-2), true)
+				lines = append(lines, terminal.Dim.Render("  "+strings.ReplaceAll(commands, "\n", "\n  ")))
+				row += 1 + strings.Count(commands, "\n")
+			}
 
 			continue
 		}
 
 		name := item.calls[0]
 		if expanded {
+			if item.tools.done == 1 && ansi.StringWidth(name)+12 <= width {
+				lines = append(lines, item.tools.line(name, 1, width))
+				row++
+
+				continue
+			}
+
 			line := ansi.Hardwrap(name, max(1, width-2), true)
 			row += 1 + strings.Count(line, "\n")
 			lines = append(lines, terminal.Dim.Render("• "+strings.ReplaceAll(line, "\n", "\n  ")))
@@ -233,9 +288,13 @@ func toolBlock(entries []entry, width int, expanded bool) string {
 		}
 
 		count := 1
+		summary := item.tools
 
 		for len(entries) > 0 && entries[0].mcp && entries[0].calls[0] == name {
 			entries[0].row = row
+			summary.done += entries[0].tools.done
+			summary.elapsed += entries[0].tools.elapsed
+			summary.failed = summary.failed || entries[0].tools.failed
 			count++
 			entries = entries[1:]
 		}
@@ -254,9 +313,9 @@ func toolBlock(entries []entry, width int, expanded bool) string {
 			suffix = fmt.Sprintf(" ×%d", count)
 		}
 
-		label := terminal.Marker.Render("•") + " " + terminal.Accent.Render(fmt.Sprintf("%-4s", server)) + "  " + tool
-		label = ansi.Truncate(label, max(0, width-ansi.StringWidth(suffix)), "…")
-		lines = append(lines, label+terminal.Dim.Render(suffix))
+		label := ink(violet, fmt.Sprintf("%-4s", server)) + "  " + tool
+		label = ansi.Truncate(label, max(0, width-2-ansi.StringWidth(suffix)), "…")
+		lines = append(lines, summary.line(label+terminal.Dim.Render(suffix), count, width))
 	}
 
 	return strings.Join(lines, "\n")

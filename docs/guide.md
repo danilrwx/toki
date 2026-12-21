@@ -110,7 +110,7 @@ tk logout openai                 # optional: forget the local login
 
 Open the URL on the same machine and sign in within five minutes. Toki listens on `127.0.0.1:1455` and needs ChatGPT direct access. It uses OpenAI Responses, not another CLI's login.
 
-Signing in does not switch models or share chat history. In an empty chat, the model picker opens automatically. Otherwise, press Ctrl+P and search for `openai/`. Choose **Switch & share chat** only if you want to send the conversation to that connection.
+Signing in does not switch models or share chat history. In an empty chat, the model picker opens automatically. Otherwise, press Ctrl+P and search for `openai/`.
 
 **`openai-api/` uses separate, paid API credentials.**
 
@@ -166,7 +166,7 @@ During a reply, the activity line displays a pulsing star, rotates playful phras
 
 **Chat search.** `/search TEXT` labels matches by source. Tab and Shift+Tab cycle through sources. Enter jumps to a result, F3 advances through that result set, and Alt+F3 goes back.
 
-**Tool inspector.** While idle, `/tools` lists completed calls, newest first. Enter opens one recorded result, not a new invocation. Ctrl+D and Ctrl+U move down and up by half a page in both the list and the result. C copies the command and O copies the recorded output. Results may be shortened. Older sessions may lack timing and outcome data. Esc goes back.
+**Tool inspector.** While idle, `/tools` lists completed calls, newest first. Each row shows the outcome and duration when available. In chat, a group shows the total duration. `✓` means all calls succeeded. A neutral `○` means at least one call returned a non-success status, such as a search with no matches. Enter opens one recorded result, not a new invocation. Ctrl+D and Ctrl+U move down and up by half a page in both the list and the result. C copies the command and O copies the recorded output. Results may be shortened. Older sessions may lack timing and outcome data. Esc goes back.
 
 **MCP calls.** In the live chat, Toki groups consecutive calls to the same tool. For example, `Loop  read_post ×6` means six calls to `mcp__loop__read_post`. Press Ctrl+O to see each call with its full name. Press Ctrl+O again to return to the compact view.
 
@@ -181,6 +181,8 @@ The input hint distinguishes shared and private Bash output. During a response, 
 **Temporary provider errors.** During automatic backoff, the activity line shows the HTTP status, countdown and next attempt. Esc cancels the wait. On HTTP 429, 502, 503 or 504, Toki retries the same model request up to twice after 1 and 2 seconds. A longer `Retry-After` takes precedence; over 30 seconds, Toki stops instead. Esc cancels the wait. There is no automatic replay of tools or partial streams. Reported usage, explicit quota exhaustion and cache refreshes disable retries.
 
 ### Settings
+
+The `/model` list groups models by provider. ● marks the active model and ★ marks the default. Type `/skills` and press Enter to browse skills by source. Filter by name or description, then press Enter to attach a skill or Esc to go back. During a response you can browse, but attaching a skill requires an idle chat. `/resume` and `@@` group chats by last activity. Pinned chats appear first in `/resume`. The selected chat’s full ID appears below the list. Search matches titles, model aliases, dates and IDs separately and ranks exact matches first. Filtering keeps the headings and updates the match count for each group, including in `/settings`. The chat tree stays ungrouped.
 
 Open `/settings` to browse Model, Interface, Cache, Context, and General. Type to search across groups, use ↑/↓ to select and Enter to save. Space toggles a checkbox in the full list. Esc goes back. Changes go to the active config, including a custom `--config` file.
 
@@ -237,6 +239,8 @@ A `palette` mapping containing the same keys is also supported. Prefixing a colo
 ### Status line
 
 Click model, effort or queue to open the corresponding picker. While idle, click context, cache, fresh input, usage, cost, limits or speed to inspect the corresponding report.
+
+Widget colors follow the active theme. Separators stay muted. Context use and subscription quotas turn blue at 50% used, gold at 80% and red at 95%. Below 50% they are green. Quota labels show the percentage **remaining**.
 
 Open `/statusline` to [preview and edit the status line](screenshots/terminal-statusline.png). **Left** and **Right** show the two sides in display order. On narrow screens the groups stack vertically. **Disabled** lists hidden widgets.
 
@@ -388,7 +392,7 @@ Editing a previous request starts a branch just before that message. Neither bra
 
 Handoff sends the current history to the selected provider and can cost as much as another full-context request. The extraction counts toward the source chat. The original remains intact. Preparing the draft alone does not make the new chat the latest saved conversation.
 
-`@@` exports only user and assistant text, not system instructions, tool calls or tool results. Chats from another endpoint or connection are marked `Share text across endpoints`. Selecting one with Tab or Enter copies the text into the current session immediately, even before you send the draft. The current model can read the snapshot through Bash. It may contain secrets. Canceling the draft does not remove the file.
+`@@` exports only user and assistant text, not system instructions, tool calls or tool results. Selecting one with Tab or Enter copies the text into the current session immediately, even before you send the draft. The current model can read the snapshot through Bash. It may contain secrets. Canceling the draft does not remove the file.
 
 ## Models
 
@@ -448,7 +452,7 @@ Within one connection, Toki saves the selection with the chat. During a turn, th
 
 ### Switch providers
 
-**Switch & share chat** sends the conversation to the new connection on the next request. Enter accepts without another prompt. Press Esc to cancel, or use `/new` to start without sharing history.
+Choosing a model with `/model` and pressing Enter authorizes the next request to include the conversation, even on a different connection. There is no separate confirmation. Press Esc to cancel, or use `/new` to start without sharing history.
 
 Toki only sends Responses replay items to the original model and connection. Keep legacy `models:` entries with `url`, `key_env` and `id` for older sessions. Toki also reads `config.json` if the default YAML file is missing.
 

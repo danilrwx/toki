@@ -115,13 +115,14 @@ data: [DONE]
 	}
 
 	c.open(a)
+	c.onToolFinished = func(done agent.ToolFinished) { c.Update(done) }
 	cmd := c.runTurn(agent.Input{Text: "check"})
 	c.Update(cmd())
 
 	check := func() {
 		t.Helper()
 
-		before, after, ok := strings.Cut(c.content, "Bash  ×2")
+		before, after, ok := strings.Cut(ansi.Strip(c.content), "✓ Bash  ×2")
 		if !ok || strings.Count(before, "Checking files") != 1 || strings.Contains(after, "Checking files") || strings.Count(after, "All done") != 1 || c.lastAnswer != "All done" {
 			t.Fatal(c.content)
 		}

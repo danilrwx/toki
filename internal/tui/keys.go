@@ -71,7 +71,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	if !k.Paste && !k.Alt && (k.Type == tea.KeyCtrlP || k.Type == tea.KeyCtrlN) {
 		if screen == noOverlay && len(c.menu) == 0 {
 			value := c.editor.Value()
-			if c.picker != "" || c.mention != "" || c.modelMenu() || c.settingsPanel() || c.editIndex == 0 && IsSlashCommand(value) && !strings.Contains(value, " ") {
+			if c.picker != "" || c.mention != "" || c.modelMenu() || c.settingsPanel() || c.skillsPanel() || c.editIndex == 0 && IsSlashCommand(value) && !strings.Contains(value, " ") {
 				return nil
 			}
 		} else if k.Type == tea.KeyCtrlP {
@@ -146,6 +146,10 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 		c.confirmation = [32]byte{}
 	}
 
+	if c.skillsPanel() && (key == "enter" || key == "tab") && (len(c.menu) == 0 || c.cancel != nil) {
+		return nil
+	}
+
 	if c.modelPanel() && len(c.menu) > 0 && (key == "left" || key == "right") {
 		step := 1
 		if key == "left" {
@@ -208,7 +212,7 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 		return nil
 	}
 
-	if key == "esc" && (c.modelMenu() || c.themes != nil) {
+	if key == "esc" && (c.modelMenu() || c.skillsPanel() || c.themes != nil) {
 		c.restoreDraft()
 		return nil
 	}
@@ -395,7 +399,7 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 			return nil
 		}
 	case "alt+up":
-		if !c.pasting && !c.stopping && c.picker == "" && c.editIndex == 0 && !c.modelMenu() && !c.settingsPanel() {
+		if !c.pasting && !c.stopping && c.picker == "" && c.editIndex == 0 && !c.modelMenu() && !c.settingsPanel() && !c.skillsPanel() {
 			c.queuePicker = &queuePicker{}
 			c.refreshQueuePicker()
 
@@ -406,7 +410,7 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 
 		return nil
 	case "tab":
-		if c.modelMenu() && len(c.menu) > 0 {
+		if (c.modelMenu() || c.skillsPanel()) && len(c.menu) > 0 {
 			return c.key(tea.KeyMsg{Type: tea.KeyEnter})
 		}
 

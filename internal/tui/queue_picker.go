@@ -169,9 +169,9 @@ func (c *chat) queuePickerRows() []string {
 	rows := make([]string, 0, h)
 
 	for idx, item := range p.items[start : start+n] {
-		group := "Queue"
+		group := ink(gold, "Queue")
 		if start+idx < p.steering {
-			group = "Steering"
+			group = ink(cyan, "Steering")
 		}
 
 		line := fmt.Sprintf("%s · %s", group, queueItemText(item))
@@ -194,7 +194,7 @@ func (c *chat) queuePickerRows() []string {
 			}
 		}
 
-		rows = append(rows, terminal.Dim.Render(ansi.Truncate(hint, c.width, "…")))
+		rows = append(rows, menuHint(hint, c.width))
 	}
 
 	return rows

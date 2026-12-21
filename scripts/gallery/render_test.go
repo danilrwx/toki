@@ -38,6 +38,7 @@ var (
 	red        = color.RGBA{240, 150, 151, 255}
 	violet     = color.RGBA{198, 168, 231, 255}
 	mint       = color.RGBA{148, 209, 179, 255}
+	blue       = color.RGBA{128, 180, 236, 255}
 	muted      = color.RGBA{167, 157, 134, 255}
 )
 
@@ -147,6 +148,8 @@ func paintFrame(t *testing.T, pane frame) *image.RGBA {
 					fg = mint
 				case "33":
 					fg = gold
+				case "34":
+					fg = blue
 				case "35":
 					fg = violet
 				case "36":

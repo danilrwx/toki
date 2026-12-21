@@ -203,6 +203,8 @@ func (c *chat) sessionMenu(query string, reference bool) {
 
 	if reference {
 		c.menu = sessionChoices(c.sessions, query, false, true)
+		c.groupSessions(c.sessions, time.Now(), false, query)
+
 		return
 	}
 
@@ -213,14 +215,33 @@ func (c *chat) sessionMenu(query string, reference bool) {
 	c.browser.filter(query)
 }
 
-const shareWarning = "Share text across endpoints · "
-
-func sessionChoices(list []agent.Summary, query string, tree, reference bool) []choice {
-	if tree && !reference {
-		return sessionTree(list, strings.ToLower(strings.TrimSpace(query)))
+// Match fields separately: a title must not borrow characters from a chat ID.
+func sessionRank(s agent.Summary, query string) int {
+	if query == "" {
+		return 0
 	}
 
-	var menu []choice
+	best := rank(s.Title, query)
+	if best == 0 {
+		return best
+	}
+
+	for _, field := range []string{s.Alias, s.ID, "#" + shortSessionID(s.ID), s.Updated.Local().Format("02 Jan 15:04")} {
+		if n := rank(field, query); n >= 0 && (best < 0 || n < best) {
+			best = n
+		}
+	}
+
+	return best
+}
+
+func sessionChoices(list []agent.Summary, query string, tree, reference bool) []choice {
+	query = strings.ToLower(strings.TrimSpace(query))
+	if tree && !reference {
+		return sessionTree(list, query)
+	}
+
+	var matches [4][]choice
 
 	if !reference {
 		list = slices.Clone(list)
@@ -242,56 +263,25 @@ func sessionChoices(list []agent.Summary, query string, tree, reference bool) []
 			continue
 		}
 
-		label := fmt.Sprintf("%s · %s · #%s · ", s.Updated.Format("02 Jan 15:04"), s.Alias, shortSessionID(s.ID))
-		if s.Parent != "" {
-			label += "↳ #" + shortSessionID(s.Parent) + " · "
+		score := sessionRank(s, query)
+		if score < 0 {
+			continue
 		}
 
-		if s.Current {
-			label += "● "
+		title := sessionTitle(s)
+		if reference {
+			label := fmt.Sprintf("%s · %s · #%s · ", s.Updated.Local().Format("02 Jan 15:04"), s.Alias, shortSessionID(s.ID))
+			if s.Parent != "" {
+				label += "↳ #" + shortSessionID(s.Parent) + " · "
+			}
+
+			title = singleLine(label + s.Title)
 		}
 
-		if !reference {
-			day := s.Updated.Local().Format("02 Jan 2006")
-
-			now := time.Now()
-			switch day {
-			case now.Format("02 Jan 2006"):
-				day = "Today"
-			case now.AddDate(0, 0, -1).Format("02 Jan 2006"):
-				day = "Yesterday"
-			}
-
-			if s.Pinned {
-				day = "★ " + day
-			}
-
-			state := ""
-			if s.Current {
-				state += "● "
-			}
-
-			if s.Running {
-				state += "Unfinished · "
-			} else if s.Draft {
-				state += "Draft · "
-			}
-
-			label = day + "  " + s.Updated.Local().Format("15:04") + "  " + state + s.Title + " · " + s.Alias + " · #" + shortSessionID(s.ID)
-		} else {
-			label += s.Title
-		}
-
-		if rank(label, strings.ToLower(strings.TrimSpace(query))) >= 0 {
-			if reference && s.DifferentEndpoint() {
-				label = shareWarning + label
-			}
-
-			menu = append(menu, choice{s.ID, strings.Map(terminal.Clean, label)})
-		}
+		matches[score] = append(matches[score], choice{s.ID, title})
 	}
 
-	return menu
+	return slices.Concat(matches[:]...)
 }
 
 func shortSessionID(id string) string { return id[max(0, len(id)-5):] }
@@ -302,7 +292,7 @@ func sessionTree(list []agent.Summary, query string) []choice {
 	visible := make(map[string]bool)
 
 	for _, s := range list {
-		if query != "" && rank(s.Title+" "+s.Alias+" #"+s.ID, query) < 0 {
+		if sessionRank(s, query) < 0 {
 			continue
 		}
 
@@ -375,4 +365,30 @@ func sessionTree(list []agent.Summary, query string) []choice {
 	}
 
 	return rows
+}
+
+func (c *choiceList) groupSessions(list []agent.Summary, now time.Time, pins bool, query string) time.Time {
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	yesterday := today.AddDate(0, 0, -1)
+	week := today.AddDate(0, 0, -7)
+
+	groups := make(map[string]string, len(list))
+	for _, s := range list {
+		switch {
+		case pins && s.Pinned:
+			groups[s.ID] = "Pinned"
+		case !s.Updated.Before(today):
+			groups[s.ID] = "Today"
+		case !s.Updated.Before(yesterday):
+			groups[s.ID] = "Yesterday"
+		case !s.Updated.Before(week):
+			groups[s.ID] = "2–7 days ago"
+		default:
+			groups[s.ID] = "Older"
+		}
+	}
+
+	c.groupBy(query != "", func(id string) string { return groups[id] })
+
+	return today
 }

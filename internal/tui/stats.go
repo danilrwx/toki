@@ -174,7 +174,7 @@ func (p statsPanel) tabs(width int) string {
 
 func panelTabs(width int, tabs []string, selected int) string {
 	if width < 51 {
-		return terminal.Accent.Render("‹ " + tabs[selected] + " ›")
+		return terminal.Marker.Render("‹ " + tabs[selected] + " ›")
 	}
 
 	for i, label := range tabs {
@@ -195,13 +195,13 @@ func (p statsPanel) view(width, height int) string {
 
 	w := max(1, width)
 	margin := ""
-	hint := "← → tabs · ↑↓ scroll · Esc back"
+	hint := "←→ tabs · ↑↓ scroll · Esc back"
 	column, comparison := "Last turn", p.card.turn
 
 	var activity agent.Activity
 
 	if p.activityTab() {
-		hint = "← → tabs · P project · ↑↓ scroll · Esc back"
+		hint = "←→ tabs · P project · ↑↓ scroll · Esc back"
 		activity = p.log.Summary(p.now, terminal.Periods[p.period].Days, p.all)
 
 		column = terminal.Periods[p.period].Label
@@ -310,7 +310,7 @@ func (p statsPanel) view(width, height int) string {
 		screen = append(screen, "")
 	}
 
-	return strings.Join(append(screen, margin+terminal.Dim.Render(ansi.Truncate(hint, w, "…"))), "\n")
+	return strings.Join(append(screen, margin+menuHint(hint, w)), "\n")
 }
 
 // activityRows keeps period data separate from the current session. On wide
@@ -349,7 +349,7 @@ func (p statsPanel) activityRows(width int, activity agent.Activity) []string {
 			label = "  Fresh input"
 		}
 
-		left = append(left, fmt.Sprintf("%-16s %s", label, value))
+		left = append(left, terminal.Dim.Render(fmt.Sprintf("%-16s ", label))+usageValue(key, value))
 	}
 
 	if activity.Total.Standard.Requests+activity.Total.Extended.Requests > 0 {

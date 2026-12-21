@@ -72,7 +72,7 @@ func (c *chat) loadTurns() {
 			return prefix + " · usage unknown"
 		}
 
-		return strings.TrimSpace(prefix + " · " + tokenSummary(u) + " " + costLabel(u))
+		return strings.TrimSpace(prefix + " · " + coloredTokens(u) + " " + ink(gold, costLabel(u)))
 	}
 	for r, details := range c.agent.Session().ReplyUsage {
 		d.turns = append(d.turns, line(fmt.Sprintf("%d requests · %s", r.Turn.Requests, r.Elapsed), r.Turn))

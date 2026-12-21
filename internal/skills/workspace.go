@@ -102,7 +102,7 @@ func (w Workspace) discoverSkills(root string, personal bool) (map[string]string
 	return paths, nil
 }
 
-func (w Workspace) localSkills(paths, personal map[string]string) error {
+func (w Workspace) localSkills(paths, personal map[string]string, origins map[string]SkillInfo) error {
 	for i, dir := range w.dirs {
 		for _, sub := range []string{".agents/skills", ".skills"} {
 			root := filepath.Join(dir, sub)
@@ -118,6 +118,9 @@ func (w Workspace) localSkills(paths, personal map[string]string) error {
 			for name, path := range found {
 				if personal[name] == "" {
 					paths[name] = path
+					if origins != nil {
+						origins[name] = SkillInfo{Project: i > 0}
+					}
 				}
 			}
 		}

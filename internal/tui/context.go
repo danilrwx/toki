@@ -44,7 +44,9 @@ func contextBar(used, limit, width int) string {
 		return ""
 	}
 
-	return meter(100*float64(used)/float64(limit), width)
+	pct := 100 * float64(used) / float64(limit)
+
+	return meter(pct, width, pressureColor(pct))
 }
 
 type contextOverview struct {
@@ -54,7 +56,12 @@ type contextOverview struct {
 }
 
 func (r contextOverview) rows(width int) []string {
-	top := terminal.Accent.Render("Context") + "  " + terminal.Marker.Render(r.label) + "  ·  " + r.size
+	label := ink(blue, r.label)
+	if r.limit > 0 {
+		label = ink(pressureColor(100*float64(r.used)/float64(r.limit)), r.label)
+	}
+
+	top := terminal.Accent.Render("Context") + "  " + label + "  ·  " + r.size
 	lines := []string{top}
 
 	if r.limit > 0 && r.used > 0 {
@@ -144,7 +151,7 @@ func (c *chat) contextOverview() contextOverview {
 
 	r := contextOverview{used: used, limit: limit, label: c.contextLabel(), size: size, summary: []string{terminal.Dim.Render("Last input · ") + input, terminal.Dim.Render("Window · ") + window}}
 	if sample := c.agent.Stats().Cache; sample.Input > 0 {
-		r.summary = append(r.summary, terminal.Dim.Render("Last cache sample · ")+fmt.Sprintf("%d read + %d uncached = %d input", sample.Read, sample.Input-sample.Read, sample.Input))
+		r.summary = append(r.summary, terminal.Dim.Render("Last cache sample · ")+ink(green, fmt.Sprintf("%d read", sample.Read))+fmt.Sprintf(" + %d uncached = %d input", sample.Input-sample.Read, sample.Input))
 	}
 
 	model := c.cfg.Models[c.agent.Session().Alias]
@@ -158,7 +165,7 @@ func (c *chat) contextOverview() contextOverview {
 
 		r.rates = append(r.rates, terminal.Accent.Render("Extended context")+fmt.Sprintf(" · %s · standard through %d input tokens · last input: %s", onOff(p.AllowsExtended()), p.StandardLimit, tier))
 		if rates := config.ReferencePrices(model); model.Prices == nil && rates != nil && rates.Long != nil {
-			r.rates = append(r.rates, terminal.Dim.Render("API equivalent · USD per 1M · uncached / cached / output"), fmt.Sprintf("Standard  $%g / $%g / $%g", rates.Input, *rates.Cached, rates.Output), fmt.Sprintf("Extended  $%g / $%g / $%g", rates.Long.Input, *rates.Long.Cached, rates.Long.Output))
+			r.rates = append(r.rates, terminal.Dim.Render("API equivalent · USD per 1M · uncached / cached / output"), terminal.Dim.Render("Standard  ")+ink(gold, fmt.Sprintf("$%g / $%g / $%g", rates.Input, *rates.Cached, rates.Output)), terminal.Dim.Render("Extended  ")+ink(gold, fmt.Sprintf("$%g / $%g / $%g", rates.Long.Input, *rates.Long.Cached, rates.Long.Output)))
 		}
 	}
 
@@ -184,7 +191,7 @@ func (c *chat) contextOverview() contextOverview {
 			continue
 		}
 
-		r.history = append(r.history, fmt.Sprintf("%s %s  %s%s", terminal.Dim.Render(fmt.Sprintf("%-15s", part.name)), contextBar(part.size, total, 12), contextBytes(part.size), terminal.Dim.Render(part.extra)))
+		r.history = append(r.history, fmt.Sprintf("%s %s  %s%s", terminal.Dim.Render(fmt.Sprintf("%-15s", part.name)), meter(100*float64(part.size)/float64(max(1, total)), 12, blue), contextBytes(part.size), terminal.Dim.Render(part.extra)))
 	}
 
 	mode := agent.Budget(s.Budget).String()

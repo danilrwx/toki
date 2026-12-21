@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/agent"
@@ -163,5 +164,46 @@ func TestPreviewLimits(t *testing.T) {
 	c.cfg.UI.SubscriptionRefresh = &off
 	if c.refreshPreview() != nil {
 		t.Fatal("ignored refresh preference")
+	}
+}
+
+func TestWidgetColorLayout(t *testing.T) {
+	c := testChat(t)
+	if widgetColor(config.WidgetModel) == widgetColor(config.WidgetEffort) {
+		t.Fatal("model and reasoning should have distinct accents")
+	}
+
+	for _, width := range []int{14, 36, 80} {
+		c.width = width
+		c.cfg.NoColor = false
+		styled := c.status()
+		c.cfg.NoColor = true
+
+		plain := c.status()
+		if ansi.Strip(styled) != plain || ansi.StringWidth(styled) > width {
+			t.Fatalf("width %d: %q vs %q", width, styled, plain)
+		}
+
+		if _, widget := c.statusAt(0); widget != config.WidgetModel {
+			t.Fatal(widget)
+		}
+	}
+}
+
+func TestPressureColors(t *testing.T) {
+	for _, tc := range []struct {
+		used float64
+		want lipgloss.ANSIColor
+	}{{0, green}, {49.9, green}, {50, blue}, {79.9, blue}, {80, gold}, {94.9, gold}, {95, red}, {105, red}} {
+		if got := pressureColor(tc.used); got != tc.want {
+			t.Errorf("%g%% used: got %v, want %v", tc.used, got, tc.want)
+		}
+	}
+
+	now := time.Now()
+
+	limits := agent.Limits{FiveHour: agent.Quota{Remaining: 4, Seen: now}, Weekly: agent.Quota{Remaining: 90, Seen: now}}
+	if got := formatLimits(limits, now, limitColored); got != ink(red, "5h 4%")+" · "+ink(green, "7d 90%")+" left" {
+		t.Fatal(got)
 	}
 }
