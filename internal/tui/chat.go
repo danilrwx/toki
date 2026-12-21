@@ -29,6 +29,7 @@ import (
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/muesli/termenv"
 
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/config"
@@ -141,6 +142,14 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 		terminal: out, ctx: ctx, cfg: cfg, initial: input, workspace: workspace,
 		composer: composer{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, screenSize: screenSize{width: 80, height: 24},
 	}
+	// Query before Bubble Tea takes ownership of terminal input, never during redraw.
+	if !cfg.NoColor {
+		output := termenv.NewOutput(out)
+		if output.Profile == termenv.TrueColor {
+			c.codeBG = terminal.CodeBackground(output.BackgroundColor())
+		}
+	}
+
 	c.commandUsage = readCommandUsage(cfg.Paths.Config)
 	c.editor.ShowLineNumbers = false
 	c.editor.Prompt = inputPrompt

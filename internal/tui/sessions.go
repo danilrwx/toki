@@ -62,7 +62,7 @@ func (c *chat) open(a *agent.Agent) {
 	c.stopLimits()
 	c.codexLimits = agent.Limits{}
 	a.Configure(c.cfg.AgentSettings(a.Session().Alias))
-	c.transcript = transcript{view: c.view, expanded: c.cfg.UI.ShowBash}
+	c.transcript = transcript{view: c.view, codeBG: c.codeBG, expanded: c.cfg.UI.ShowBash}
 	c.view.SetContent("")
 	c.view.GotoTop()
 	c.composer = composer{editor: c.editor}

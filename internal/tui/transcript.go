@@ -25,6 +25,7 @@ import (
 )
 
 type transcript struct {
+	codeBG    string
 	preview   string
 	lineClick lineClick
 	flash     *lineFlash
@@ -106,7 +107,7 @@ func (c *transcript) reflow() {
 		switch prefix {
 		case "":
 			if item.columns != c.view.Width {
-				item.rendered, item.buttons = terminal.LayoutReply(text, max(1, c.view.Width-2))
+				item.rendered, item.buttons = terminal.LayoutReply(text, max(1, c.view.Width-2), c.codeBG)
 				item.columns = c.view.Width
 			}
 

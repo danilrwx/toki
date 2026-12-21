@@ -15,9 +15,11 @@
 package terminal
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
 )
@@ -41,7 +43,32 @@ func codeLanguage(n ast.Node, source []byte) string {
 // helpers don't. Normalize only the display, never the clipboard payload.
 func ExpandTabs(s string) string { return strings.ReplaceAll(s, "\t", "    ") }
 
-func LayoutReply(raw string, width int) (string, []Button) {
+// CodeBackground uses only a reported RGB value. An ANSI palette index
+// can be remapped by the terminal and may also be a detection fallback.
+func CodeBackground(background termenv.Color) string {
+	rgb, ok := background.(termenv.RGBColor)
+	if !ok {
+		return ""
+	}
+
+	color := termenv.ConvertToRGB(rgb)
+	_, _, lightness := color.Hsl()
+	target := 1.0
+
+	if lightness >= 0.5 {
+		target = 0
+	}
+
+	// Move each channel 5% toward white on dark backgrounds or black on light ones.
+	color.R += (target - color.R) * 0.05
+	color.G += (target - color.G) * 0.05
+	color.B += (target - color.B) * 0.05
+	r, g, b := color.RGB255()
+
+	return fmt.Sprintf("\x1b[48;2;%d;%d;%dm", r, g, b)
+}
+
+func LayoutReply(raw string, width int, codeBG string) (string, []Button) {
 	d := document{[]byte(raw), width}
 	root := parser.Parse(text.NewReader(d.source))
 
@@ -95,7 +122,14 @@ func LayoutReply(raw string, width int) (string, []Button) {
 			}
 
 			for _, line := range strings.Split(ansi.Hardwrap(value, codeWidth, true), "\n") {
-				rows = append(rows, gutter+line)
+				line = gutter + line
+				if codeBG != "" {
+					// Syntax highlighting resets the background between tokens.
+					padding := strings.Repeat(" ", max(0, width-ansi.StringWidth(line)))
+					line = codeBG + strings.ReplaceAll(line, "\x1b[0m", "\x1b[0m"+codeBG) + padding + "\x1b[49m"
+				}
+
+				rows = append(rows, line)
 			}
 
 			rows = append(rows, Dim.Render(strings.Repeat("─", width)))
