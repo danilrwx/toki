@@ -69,7 +69,13 @@ func LayoutReplyWithBackground(raw string, width int, background *theme.Palette)
 		switch n.(type) {
 		case *ast.FencedCodeBlock, *ast.CodeBlock:
 			lang := codeLanguage(n, d.source)
+
 			payload := string(n.Lines().Value(d.source))
+			if strings.EqualFold(lang, "mermaid") {
+				if diagram := renderMermaid(strings.TrimSuffix(payload, "\n"), width-5); diagram != "" {
+					value = diagram
+				}
+			}
 
 			block, button := codeBlock(lang, value, width, background)
 			if button.End > 0 {
