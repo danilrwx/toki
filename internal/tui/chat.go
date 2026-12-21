@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -48,6 +47,8 @@ type entry struct {
 	prefix     string
 	text       string
 	calls      []string
+	finished   []agent.ToolFinished
+	arguments  string
 	tools      toolSummary
 	mcp        bool
 }
@@ -166,6 +167,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 	c.editor.SetHeight(1)
 	c.editor.SetWidth(80)
 	c.expanded = cfg.UI.ShowBash
+	c.toolDetails = cfg.UI.ShowBash && cfg.UI.Appearance.DetailedTools
 	c.view.MouseWheelEnabled = cfg.UI.Mouse == nil || *cfg.UI.Mouse
 
 	c.notices.program = os.Getenv("TERM_PROGRAM")
@@ -272,6 +274,7 @@ func (c *chat) clearScreen() tea.Cmd {
 	c.frame = 0
 	c.cleared = len(c.thread)
 	c.expanded = false
+	c.toolDetails = false
 	c.reflow()
 	c.view.GotoBottom()
 
@@ -584,9 +587,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.ranTool = true
 
 		if m.Name == "bash" {
-			c.recordCommand("$ " + strconv.Quote(m.Command))
+			c.recordCommand("$ " + m.Command)
 		} else {
 			c.recordTool(m.Name, true)
+			c.thread[len(c.thread)-1].arguments = safeToolArguments(m.Arguments)
 		}
 
 		c.reflow()

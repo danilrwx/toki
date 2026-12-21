@@ -165,7 +165,7 @@ func TestBashDisplay(t *testing.T) {
 		t.Helper()
 
 		v := c.View()
-		if !strings.Contains(v, "Bash  ×2") || strings.Contains(v, `$ "ls"`) != expanded || strings.Contains(v, `$ "pwd"`) != expanded {
+		if (!strings.Contains(v, "Bash  ×2") && !strings.Contains(v, "Bash  1/2")) || strings.Contains(v, `$ ls`) != expanded || strings.Contains(v, `$ pwd`) != expanded {
 			t.Fatal(v)
 		}
 	}
@@ -175,6 +175,8 @@ func TestBashDisplay(t *testing.T) {
 	c.add("done")
 	c.add("❯ next")
 	c.Update(agent.ToolEvent{Name: "bash", Command: "date"})
+	c.execute("/bash")
+	check(true)
 	c.execute("/bash")
 	check(false)
 
@@ -377,10 +379,11 @@ func TestClearScreen(t *testing.T) {
 	c.Update(agent.ToolEvent{Name: "bash", Command: "new"})
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 
-	if v := c.View(); !strings.Contains(v, `$ "old"`) || !strings.Contains(v, `$ "new"`) {
+	if v := c.View(); !strings.Contains(v, `$ old`) || !strings.Contains(v, `$ new`) {
 		t.Fatal(v)
 	}
 
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 
 	if v := c.View(); strings.Contains(v, "previous") || !strings.Contains(v, "Bash  ×1") {

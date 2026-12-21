@@ -88,12 +88,13 @@ const (
 )
 
 type Entry struct {
-	Finished *ToolFinished
-	Reply    *ReplyStats
-	RanTool  bool
-	Kind     EntryKind
-	Text     string
-	Images   []string
+	Finished  *ToolFinished
+	Reply     *ReplyStats
+	RanTool   bool
+	Kind      EntryKind
+	Text      string
+	Arguments string
+	Images    []string
 }
 
 // Failure is local display metadata anchored after a journal entry. Neither
@@ -145,8 +146,15 @@ func (s *Session) Transcript(yield func(Entry) bool) {
 
 func (s *Session) WalkTranscript(results bool, yield func(Entry) bool) {
 	pending, changes := s.Failures, s.ModelChanges
+	arguments := make(map[string]string)
+
 	for index, m := range s.Messages {
 		after := index + 1
+
+		for _, call := range m.Calls {
+			arguments[call.ID] = call.Function.Arguments
+		}
+
 		interrupted := false
 
 		for _, f := range pending {
@@ -165,7 +173,9 @@ func (s *Session) WalkTranscript(results bool, yield func(Entry) bool) {
 		}
 
 		if results && m.Role == "tool" && !interrupted {
-			result := Entry{Kind: ResultEntry, Text: m.Content}
+			result := Entry{Kind: ResultEntry, Text: m.Content, Arguments: arguments[m.CallID]}
+			delete(arguments, m.CallID)
+
 			if m.Finished != nil {
 				done := *m.Finished
 				result.Finished = &done

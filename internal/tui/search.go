@@ -134,8 +134,9 @@ func (c *chat) showMatch(index int, query string) {
 		c.reflow()
 	}
 
-	if len(item.calls) > 0 && !c.expanded {
-		c.toggleBash()
+	if len(item.calls) > 0 && (!c.expanded || !c.toolDetails) {
+		c.expanded, c.toolDetails = true, true
+		c.reflow()
 	}
 
 	c.layout()

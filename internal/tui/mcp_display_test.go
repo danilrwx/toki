@@ -17,6 +17,7 @@ import (
 
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/terminal"
+	"github.com/danilrwx/toki/internal/theme"
 )
 
 func TestMCPDisplay(t *testing.T) {
@@ -44,6 +45,7 @@ func TestMCPDisplay(t *testing.T) {
 		t.Fatalf("expanded view:\n%s", got)
 	}
 
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	call("mcp__loop__search_posts")
 
@@ -233,5 +235,86 @@ func TestToolLabelsShareColor(t *testing.T) {
 	cmd.Env = append(os.Environ(), "TOKI_TOOL_COLOR_TEST=1")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("color test: %v\n%s", err, output)
+	}
+}
+
+func TestToolDetailsWhileRunning(t *testing.T) {
+	c := testChat(t)
+	script := "python3 - <<'PY'\nprint(\"hello\")\nPY"
+	c.Update(agent.ToolEvent{Name: "bash", Command: script})
+	c.Update(agent.ToolEvent{Name: "mcp__test__read", Arguments: `{"query":"one","limit":2}`})
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+
+	compact := ansi.Strip(c.content)
+	if !strings.Contains(compact, "python3 - <<'PY' · 3 lines") || strings.Contains(compact, "print(") || strings.Contains(compact, `"query"`) {
+		t.Fatal(compact)
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+
+	detail := ansi.Strip(c.content)
+	if !strings.Contains(detail, "python3 - <<'PY'") || !strings.Contains(detail, `print("hello")`) || strings.Contains(detail, `\nprint`) || !strings.Contains(detail, `"query": "one"`) {
+		t.Fatal(detail)
+	}
+
+	c.Update(agent.ToolFinished{Name: "mcp__test__read", Success: true, Elapsed: time.Second})
+
+	if !strings.Contains(ansi.Strip(c.content), `"query": "one"`) {
+		t.Fatal(c.content)
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+
+	if strings.Contains(ansi.Strip(c.content), "print(") {
+		t.Fatal(c.content)
+	}
+}
+
+func TestToolArgumentsHideSecretsAndControlCodes(t *testing.T) {
+	if got := safeToolArguments("{\"text\":\"hello\"}\x1b[2J"); strings.Contains(got, "\x1b") {
+		t.Fatal(got)
+	}
+
+	if got := safeToolArguments(`{"password":"secret-password-fixture"}`); strings.Contains(got, "secret-password-fixture") {
+		t.Fatal(got)
+	}
+}
+
+func TestDetailedToolSyntaxColors(t *testing.T) {
+	if os.Getenv("TOKI_DETAIL_COLOR_TEST") == "1" {
+		lipgloss.SetColorProfile(termenv.ANSI)
+
+		entries := []entry{{calls: []string{"$ for x in one; do\n  echo \"$x\"\ndone"}}, {mcp: true, calls: []string{"mcp__test__read"}, arguments: "{\n  \"query\": \"hello\"\n}"}}
+		highlighted := toolBlock(entries, 80, true, true, false, theme.Appearance{})
+		plain := toolBlock(entries, 80, true, true, false, theme.Appearance{PlainTools: true})
+		noColor := toolBlock(entries, 80, true, true, true, theme.Appearance{})
+
+		monochrome := toolBlock(entries, 80, true, true, false, theme.Appearance{Monochrome: true})
+		if !strings.Contains(highlighted, "\x1b[35m") || ansi.Strip(highlighted) != ansi.Strip(plain) || plain != noColor || plain != monochrome {
+			t.Fatalf("highlighted=%q plain=%q", highlighted, plain)
+		}
+
+		return
+	}
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestDetailedToolSyntaxColors$")
+
+	cmd.Env = append(os.Environ(), "TOKI_DETAIL_COLOR_TEST=1")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("color test: %v\n%s", err, output)
+	}
+}
+
+func TestDetailedToolCallsAreSeparate(t *testing.T) {
+	c := testChat(t)
+	c.Update(agent.ToolEvent{Name: "bash", Command: "echo one"})
+	c.Update(agent.ToolFinished{Name: "bash", Success: true, Elapsed: time.Second})
+	c.Update(agent.ToolEvent{Name: "bash", Command: "echo two"})
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+
+	text := ansi.Strip(c.content)
+	if !strings.Contains(text, "✓ Bash  1/2") || !strings.Contains(text, "• Bash  2/2") || !strings.Contains(text, "$ echo one\n\n") {
+		t.Fatal(text)
 	}
 }

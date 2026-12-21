@@ -21,7 +21,7 @@ import (
 // replace real transcript button coordinates or share the editor's viewport.
 func (c *chat) appearancePreview(group string, w, h int) []string {
 	e := c.look
-	d := chat{cfg: e.cfg, agent: c.agent, git: c.git, screenSize: screenSize{width: w, height: max(12, c.height)}, transcript: transcript{view: viewport.New(w, h), expanded: e.cfg.UI.ShowBash}}
+	d := chat{cfg: e.cfg, agent: c.agent, git: c.git, screenSize: screenSize{width: w, height: max(12, c.height)}, transcript: transcript{view: viewport.New(w, h), expanded: e.cfg.UI.ShowBash, toolDetails: e.cfg.UI.ShowBash && e.cfg.UI.Appearance.DetailedTools}}
 	d.applyAppearance()
 
 	u := agent.Usage{Input: 5120, Cached: 4900, Output: 133, Complete: true, CacheKnown: true, CostKnown: true, Cost: 0.00142, Requests: 1}
@@ -39,7 +39,7 @@ func (c *chat) appearancePreview(group string, w, h int) []string {
 	} else {
 		d.thread = []entry{
 			promptEntry("Handle empty input.", 0),
-			{calls: []string{"go test ./..."}, tools: toolSummary{done: 1, elapsed: 420 * time.Millisecond}},
+			{calls: []string{"$ for file in *.go; do\n  go test ./...\ndone"}, tools: toolSummary{done: 1, elapsed: 420 * time.Millisecond}},
 			{text: "The guard passes all 12 tests.\n\n```go\nfunc empty(s string) bool {\n    return len(s) == 0\n}\n```"},
 			replyEntry(sample),
 		}

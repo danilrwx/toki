@@ -351,8 +351,7 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 	case "alt+c":
 		return c.copyLastAnswer()
 	case "ctrl+o":
-		c.toggleBash()
-		return nil
+		return c.cycleTools()
 	case "ctrl+d":
 		if c.modelMenu() && len(c.menu) > 0 {
 			c.markDefaultModel()
@@ -471,4 +470,17 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 	}
 
 	return cmd
+}
+
+func (c *chat) cycleTools() tea.Cmd {
+	c.toggleBash()
+
+	label := "Tool calls · grouped"
+	if c.toolDetails {
+		label = "Tool calls · detailed"
+	} else if c.expanded {
+		label = "Tool calls · brief"
+	}
+
+	return c.showNotice(label)
 }

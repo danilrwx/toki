@@ -267,7 +267,7 @@ func (c *chat) execute(text string) tea.Cmd {
 	case "/exit", "/q":
 		return tea.Quit
 	case "/bash":
-		c.toggleBash()
+		return c.cycleTools()
 	case "/clear":
 		return c.clearScreen()
 	case "/help":

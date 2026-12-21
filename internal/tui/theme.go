@@ -77,6 +77,7 @@ func (c *chat) backgrounds() (code, prompt *theme.Palette) {
 
 func (c *chat) applyAppearance() {
 	c.appearance = c.cfg.UI.Appearance
+	c.noColor = c.cfg.NoColor
 	c.palette = c.displayPalette()
 
 	c.codeBackground, c.promptBackground = c.backgrounds()

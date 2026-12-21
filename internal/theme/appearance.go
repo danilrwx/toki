@@ -30,6 +30,8 @@ type Appearance struct {
 	Monochrome      bool  `yaml:"monochrome,omitempty" json:"monochrome,omitempty"`
 	HideCopy        bool  `yaml:"hide_copy,omitempty" json:"hide_copy,omitempty"`
 	HideLanguage    bool  `yaml:"hide_language,omitempty" json:"hide_language,omitempty"`
+	PlainTools      bool  `yaml:"plain_tools,omitempty" json:"plain_tools,omitempty"`
+	DetailedTools   bool  `yaml:"detailed_tools,omitempty" json:"detailed_tools,omitempty"`
 	PlainCode       bool  `yaml:"plain_code,omitempty" json:"plain_code,omitempty"`
 	HideStats       bool  `yaml:"hide_stats,omitempty" json:"hide_stats,omitempty"`
 	HideDuration    bool  `yaml:"hide_duration,omitempty" json:"hide_duration,omitempty"`

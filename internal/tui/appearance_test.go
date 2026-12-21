@@ -236,3 +236,56 @@ func TestAppearanceTranscriptAndHitboxes(t *testing.T) {
 		t.Fatal(c.content)
 	}
 }
+
+func TestAppearanceToolDisplayAndHighlight(t *testing.T) {
+	c := testChat(t)
+	c.openAppearance()
+
+	set := func(label string, step int) {
+		t.Helper()
+
+		for _, row := range c.look.rows() {
+			if row.group == "Tools" && row.label == label {
+				row.change(step)
+				return
+			}
+		}
+
+		t.Fatalf("missing Tools / %s", label)
+	}
+	set("Tool display", 1)
+	set("Tool display", 1)
+	set("Highlight syntax", 1)
+
+	if c.expanded || c.toolDetails || c.cfg.UI.Appearance.PlainTools {
+		t.Fatal("preview changed live settings")
+	}
+
+	preview := strings.Join(c.appearancePreview("Tools", 80, 15), "\n")
+	if !strings.Contains(preview, "for file") || !strings.Contains(preview, "go test") {
+		t.Fatal(preview)
+	}
+
+	c.appearanceKey(tea.KeyMsg{Type: tea.KeyCtrlS})
+
+	saved, err := c.cfg.Paths.Inspect(c.cfg.Path)
+	if err != nil || !saved.UI.ShowBash || !saved.UI.Appearance.DetailedTools || !saved.UI.Appearance.PlainTools || !c.expanded || !c.toolDetails {
+		t.Fatal(saved.UI, err)
+	}
+
+	c.openAppearance()
+	set("Tool display", 1)
+	c.appearanceKey(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if !c.toolDetails || !c.cfg.UI.Appearance.DetailedTools {
+		t.Fatal("cancel changed saved settings")
+	}
+
+	c.setInput("/settings bash")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	saved, err = c.cfg.Paths.Inspect(c.cfg.Path)
+	if err != nil || saved.UI.ShowBash || saved.UI.Appearance.DetailedTools || c.expanded || c.toolDetails {
+		t.Fatal(saved.UI, err)
+	}
+}

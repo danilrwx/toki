@@ -69,6 +69,7 @@ func (c *chat) reload() tea.Cmd {
 	c.agent.Configure(cfg.AgentSettings(c.agent.Session().Alias))
 	c.agent.AddSkill(instructions)
 	c.expanded = cfg.UI.ShowBash
+	c.toolDetails = cfg.UI.ShowBash && cfg.UI.Appearance.DetailedTools
 
 	c.applyAppearance()
 	c.view.MouseWheelEnabled = cfg.UI.Mouse == nil || *cfg.UI.Mouse

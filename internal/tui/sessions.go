@@ -15,7 +15,6 @@
 package tui
 
 import (
-	"strconv"
 	"strings"
 	"time"
 
@@ -62,7 +61,7 @@ func (c *chat) open(a *agent.Agent) {
 	c.stopLimits()
 	c.codexLimits = agent.Limits{}
 	a.Configure(c.cfg.AgentSettings(a.Session().Alias))
-	c.transcript = transcript{view: c.view, expanded: c.cfg.UI.ShowBash, appearance: c.cfg.UI.Appearance, palette: c.palette, codeBackground: c.codeBackground, promptBackground: c.promptBackground}
+	c.transcript = transcript{view: c.view, expanded: c.cfg.UI.ShowBash, toolDetails: c.cfg.UI.ShowBash && c.cfg.UI.Appearance.DetailedTools, noColor: c.cfg.NoColor, appearance: c.cfg.UI.Appearance, palette: c.palette, codeBackground: c.codeBackground, promptBackground: c.promptBackground}
 	c.view.SetContent("")
 	c.view.GotoTop()
 	c.composer = composer{editor: c.editor}
@@ -110,11 +109,12 @@ func (c *chat) showHistory() {
 		case agent.ShellEntry:
 			c.thread = append(c.thread, entry{prefix: "·", text: strings.Map(terminal.Clean, item.Text)})
 		case agent.CommandEntry:
-			c.recordCommand("$ " + strconv.Quote(item.Text))
+			c.recordCommand("$ " + item.Text)
 		case agent.ResultEntry:
 			if item.Finished != nil {
 				if item.Finished.Name != "bash" {
 					c.recordTool(item.Finished.Name, true)
+					c.thread[len(c.thread)-1].arguments = safeToolArguments(item.Arguments)
 				}
 
 				c.finishTool(*item.Finished)

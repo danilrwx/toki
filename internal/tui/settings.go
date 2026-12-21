@@ -287,12 +287,20 @@ func (c *chat) settings(arg string) tea.Cmd {
 			cmd = c.toggleMouse()
 			c.cfg.UI.Mouse = new(c.view.MouseWheelEnabled)
 		case "bash":
-			if !save("ui", "show_bash", !c.expanded) {
+			next := c.cfg
+			next.UI.ShowBash = !c.expanded
+
+			next.UI.Appearance.DetailedTools = false
+			if err := next.SaveAppearance(c.cfg); err != nil {
+				c.settingNotice("! Bash: " + err.Error())
 				return nil
 			}
 
-			c.toggleBash()
-			c.cfg.UI.ShowBash = c.expanded
+			c.cfg.UI = next.UI
+			c.expanded = next.UI.ShowBash
+			c.toolDetails = false
+			c.appearance.DetailedTools = false
+			c.reflow()
 		default:
 			c.setInput(settingsPrefix + name + " ")
 			return nil

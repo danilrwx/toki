@@ -49,6 +49,11 @@ func syntaxStyle(kind chroma.TokenType) lipgloss.Style {
 	}
 }
 
+// HighlightCode renders known languages without changing the source text.
+func HighlightCode(lang, code string) string {
+	return highlightCode(lang, code)
+}
+
 func highlightCode(lang, code string) string {
 	code = ExpandTabs(strings.Map(Clean, code))
 	// Don't guess the language or run regex lexers on large model output.

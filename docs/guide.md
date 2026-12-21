@@ -145,7 +145,7 @@ Toki uses your terminal colors by default. It highlights code blocks tagged with
 | Preview and save a theme | `/theme` |
 | Customize the status line | `/statusline` |
 | Choose a model / reasoning level | Ctrl+P or `/model` / `/reasoning` |
-| Show full MCP tool names and Bash commands | Ctrl+O or `/bash` |
+| Cycle tool call detail | Ctrl+O or `/bash` |
 | Clear the screen without deleting scrollback | Ctrl+L or `/clear`; scroll up or press PgUp to see earlier messages |
 | Jump to your previous / next message | Alt+PgUp / Alt+PgDn |
 | Scroll / jump to the beginning or end | Wheel or PgUp/PgDn / Ctrl+Home or Ctrl+End |
@@ -169,7 +169,7 @@ During a reply, the activity line displays a pulsing star, rotates playful phras
 
 **Tool inspector.** While idle, `/tools` lists completed calls, newest first. Each row shows the outcome and duration when available. In chat, a group shows the total duration. `✓` means all calls succeeded. A neutral `○` means at least one call returned a non-success status, such as a search with no matches. Enter opens one recorded result, not a new invocation. Ctrl+D and Ctrl+U move down and up by half a page in both the list and the result. C copies the command and O copies the recorded output. Results may be shortened. Older sessions may lack timing and outcome data. Esc goes back.
 
-**MCP calls.** In the live chat, Toki groups consecutive calls to the same tool. For example, `Loop  read_post ×6` means six calls to `mcp__loop__read_post`. Press Ctrl+O to see each call with its full name. Press Ctrl+O again to return to the compact view.
+**MCP calls.** In the live chat, Toki groups consecutive calls to the same tool. For example, `Loop  read_post ×6` means six calls to `mcp__loop__read_post`. Press Ctrl+O to see each call, then press it again to see full Bash commands and MCP arguments. Press Ctrl+O a third time to return to the grouped view. This works while a call is running. Detailed commands show each call separately, with syntax highlighting and visual wrapping. They preserve the original line breaks and can be long. Arguments with possible secrets are hidden; this check is heuristic.
 
 The input hint distinguishes shared and private Bash output. During a response, the hint explains how to redirect the current task or queue a new one.
 
@@ -205,7 +205,7 @@ Open `/appearance` or `/settings appearance` to preview changes without sending 
 
 Use Tab or Shift+Tab to switch sections, ↑/↓ to select a setting and ←/→ to change it. Click a value to cycle it. Press `/` to search, R to reset one setting, P to switch between the demo and recent messages, or V for a full-screen preview. Scroll the preview with PgUp/PgDn. **Ctrl+S** saves the changes together. Esc backs out of a field, search or preview; Esc in the main editor discards changes.
 
-Input, sent messages, replies and code have separate controls for backgrounds, text colors, horizontal rules, left markers, padding and bold text. Press Enter on a color to enter `#RRGGBB`. Code blocks default to one space between the left marker and the code. Code also has switches for syntax highlighting, the language label and Copy. Other sections control command details, turn statistics, activity, notifications and the status line. Enter applies the widget layout to the preview; Ctrl+S saves it. Hiding counters does not change usage or billing.
+Input, sent messages, replies and code have separate controls for backgrounds, text colors, horizontal rules, left markers, padding and bold text. Press Enter on a color to enter `#RRGGBB`. Code blocks default to one space between the left marker and the code. Code also has switches for syntax highlighting, the language label and Copy. Under **Tools**, choose the default tool display (grouped, brief or detailed) and switch syntax highlighting for detailed Bash and MCP arguments on or off. The preview uses a sample command. Other sections control turn statistics, activity, notifications and the status line. Enter applies the widget layout to the preview; Ctrl+S saves it. Hiding counters does not change usage or billing.
 
 ![Appearance editor and live preview](screenshots/terminal-appearance.png)
 

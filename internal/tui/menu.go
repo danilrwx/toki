@@ -51,7 +51,7 @@ var commands = []choice{
 	{"/btw", "Ask a side question · 1 request, no tools"},
 	{"/reload", "Reload config, skills and MCP"},
 	{"/rename", "Name this chat"},
-	{"/bash", "Show or hide commands · Ctrl+O"},
+	{"/bash", "Cycle tool detail · Ctrl+O"},
 	{"/clear", "Clear screen, keep scrollback · Ctrl+L"},
 	{"/new", "Start a new chat"},
 	{"/fork", "Branch the current chat"},

@@ -15,7 +15,10 @@
 package tui
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,6 +47,8 @@ type transcript struct {
 	drag             *selection
 	thread           []entry
 	expanded         bool
+	toolDetails      bool
+	noColor          bool
 }
 
 func (c *transcript) add(text string) {
@@ -75,7 +80,17 @@ func (c *transcript) visibleRows() int {
 }
 
 func (c *transcript) toggleBash() {
-	c.expanded = !c.expanded
+	switch {
+	case !c.expanded:
+		c.expanded = true
+		c.toolDetails = false
+	case !c.toolDetails:
+		c.toolDetails = true
+	default:
+		c.expanded = false
+		c.toolDetails = false
+	}
+
 	c.reflow()
 }
 
@@ -174,7 +189,7 @@ func (c *transcript) reflow() {
 				end++
 			}
 
-			block := toolBlock(thread[i:end], c.view.Width, c.expanded, c.appearance)
+			block := toolBlock(thread[i:end], c.view.Width, c.expanded, c.toolDetails, c.noColor, c.appearance)
 			i = end - 1
 
 			blocks = append(blocks, block)
@@ -275,6 +290,23 @@ func (c *transcript) recordTool(line string, mcp bool) {
 	last.calls = append(last.calls, strings.Map(terminal.Clean, line))
 }
 
+func safeToolArguments(raw string) string {
+	if raw == "" {
+		return ""
+	}
+
+	if agent.PossibleSecret(raw) {
+		return "Possible secret · arguments hidden"
+	}
+
+	var buf bytes.Buffer
+	if json.Indent(&buf, []byte(raw), "", "  ") == nil {
+		raw = buf.String()
+	}
+
+	return strings.Map(terminal.Clean, raw)
+}
+
 type toolSummary struct {
 	done    int
 	elapsed time.Duration
@@ -296,6 +328,7 @@ func (c *transcript) finishTool(done agent.ToolFinished) {
 		return
 	}
 
+	item.finished = append(item.finished, done)
 	item.tools.done++
 	item.tools.elapsed += done.Elapsed
 	item.tools.failed = item.tools.failed || !done.Success
@@ -314,7 +347,7 @@ func (s toolSummary) line(label string, count, width int, a theme.Appearance) st
 }
 
 // Keep the full names for search and expansion. Only collapse adjacent calls.
-func toolBlock(entries []entry, width int, expanded bool, a theme.Appearance) string {
+func toolBlock(entries []entry, width int, expanded, details, noColor bool, a theme.Appearance) string {
 	var lines []string
 
 	row := entries[0].row
@@ -324,17 +357,75 @@ func toolBlock(entries []entry, width int, expanded bool, a theme.Appearance) st
 		entries = entries[1:]
 
 		if !item.mcp {
+			if details {
+				for i, call := range item.calls {
+					if i > 0 {
+						lines = append(lines, "")
+						row++
+					}
+
+					label := toolName("Bash")
+					if len(item.calls) > 1 {
+						label += terminal.Dim.Render(fmt.Sprintf("  %d/%d", i+1, len(item.calls)))
+					}
+
+					status := toolSummary{}
+
+					if i < len(item.finished) {
+						done := item.finished[i]
+						status = toolSummary{done: 1, elapsed: done.Elapsed, failed: !done.Success}
+					} else if len(item.calls) == 1 {
+						status = item.tools
+					}
+
+					lines = append(lines, status.line(label, 1, width, a))
+					row++
+
+					text := strings.TrimPrefix(call, "$ ")
+					if !noColor && !a.Monochrome && !a.PlainTools {
+						text = terminal.HighlightCode("bash", text)
+					}
+
+					if strings.HasPrefix(call, "$ ") {
+						text = "$ " + text
+					}
+
+					text = ansi.Hardwrap(terminal.ExpandTabs(text), max(1, min(width-2, 100)), true)
+					lines = append(lines, "  "+strings.ReplaceAll(text, "\n", "\n  "))
+					row += 1 + strings.Count(text, "\n")
+				}
+
+				continue
+			}
+
 			text := toolName("Bash") + terminal.Dim.Render(fmt.Sprintf("  ×%d", len(item.calls)))
 			if !expanded {
-				text += terminal.Dim.Render(terminal.BashSummary(item.calls))
+				quoted := make([]string, len(item.calls))
+				for i, call := range item.calls {
+					quoted[i] = "$ " + strconv.Quote(strings.TrimPrefix(call, "$ "))
+				}
+
+				text += terminal.Dim.Render(terminal.BashSummary(quoted))
 			}
 
 			lines = append(lines, item.tools.line(terminal.ExpandTabs(text), len(item.calls), width, a))
 			row++
 
 			if expanded {
-				commands := ansi.Hardwrap(terminal.ExpandTabs(strings.Join(item.calls, "\n")), max(1, width-2), true)
-				lines = append(lines, terminal.Dim.Render("  "+strings.ReplaceAll(commands, "\n", "\n  ")))
+				summaries := make([]string, 0, len(item.calls))
+				for _, call := range item.calls {
+					first, _, multiline := strings.Cut(call, "\n")
+					if multiline {
+						first += fmt.Sprintf(" · %d lines", 1+strings.Count(call, "\n"))
+					}
+
+					summaries = append(summaries, ansi.Truncate(singleLine(first), max(1, width-2), "…"))
+				}
+
+				commands := strings.Join(summaries, "\n")
+				text := "  " + strings.ReplaceAll(commands, "\n", "\n  ")
+				text = terminal.Dim.Render(text)
+				lines = append(lines, text)
 				row += 1 + strings.Count(commands, "\n")
 			}
 
@@ -343,7 +434,7 @@ func toolBlock(entries []entry, width int, expanded bool, a theme.Appearance) st
 
 		name := item.calls[0]
 		if expanded {
-			if item.tools.done == 1 && ansi.StringWidth(name)+12 <= width {
+			if !details && item.tools.done == 1 && ansi.StringWidth(name)+12 <= width {
 				lines = append(lines, item.tools.line(terminal.Dim.Render(name), 1, width, a))
 				row++
 
@@ -351,8 +442,24 @@ func toolBlock(entries []entry, width int, expanded bool, a theme.Appearance) st
 			}
 
 			line := ansi.Hardwrap(name, max(1, width-2), true)
+
 			row += 1 + strings.Count(line, "\n")
-			lines = append(lines, terminal.Dim.Render("• "+strings.ReplaceAll(line, "\n", "\n  ")))
+			if details && item.tools.done == 1 && ansi.StringWidth(name)+12 <= width {
+				lines = append(lines, item.tools.line(terminal.Dim.Render(name), 1, width, a))
+			} else {
+				lines = append(lines, terminal.Dim.Render("• "+strings.ReplaceAll(line, "\n", "\n  ")))
+			}
+
+			if details && item.arguments != "" {
+				args := item.arguments
+				if !noColor && !a.Monochrome && !a.PlainTools {
+					args = terminal.HighlightCode("json", args)
+				}
+
+				args = ansi.Hardwrap(terminal.ExpandTabs(args), max(1, width-2), true)
+				lines = append(lines, "  "+strings.ReplaceAll(args, "\n", "\n  "))
+				row += 1 + strings.Count(args, "\n")
+			}
 
 			continue
 		}

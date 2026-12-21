@@ -189,7 +189,19 @@ func (e *appearanceEditor) rows() []appearanceRow {
 
 	group = "Tools"
 
-	toggle("Expand commands", &u.ShowBash, false)
+	mode := "grouped"
+	if u.ShowBash {
+		mode = "brief"
+		if a.DetailedTools {
+			mode = "detailed"
+		}
+	}
+
+	add("Tool display", mode, func(step int) {
+		next := cycle([]string{"grouped", "brief", "detailed"}, mode, step)
+		u.ShowBash, a.DetailedTools = next != "grouped", next == "detailed"
+	})
+	toggle("Highlight syntax", &a.PlainTools, true)
 	toggle("Execution time", &a.HideToolTime, true)
 
 	group = "Turn stats"
@@ -360,8 +372,9 @@ func (c *chat) appearanceKey(k tea.KeyMsg) tea.Cmd {
 			return nil
 		}
 
-		if c.cfg.UI.ShowBash != e.cfg.UI.ShowBash {
+		if c.cfg.UI.ShowBash != e.cfg.UI.ShowBash || c.cfg.UI.Appearance.DetailedTools != e.cfg.UI.Appearance.DetailedTools {
 			c.expanded = e.cfg.UI.ShowBash
+			c.toolDetails = e.cfg.UI.ShowBash && e.cfg.UI.Appearance.DetailedTools
 		}
 
 		c.cfg.UI, c.cfg.Palette = e.cfg.UI, e.cfg.Palette
