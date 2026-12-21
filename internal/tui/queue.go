@@ -349,7 +349,7 @@ func (c *chat) queuePreviewHeight(steering int) int {
 		return 0
 	}
 
-	return min(min(n, 4)+2, max(0, c.height-c.editor.Height()-4-c.activityRows()))
+	return min(min(n, 4)+2, max(0, c.height-c.editorRows()-4-c.activityRows()))
 }
 
 func (c *chat) showQueuedInput(input agent.Input) {

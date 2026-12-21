@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestThemePreview(t *testing.T) {
@@ -106,5 +107,130 @@ func TestThemeBackgroundToggle(t *testing.T) {
 	saved, err = c.cfg.Paths.Inspect(c.cfg.Path)
 	if err != nil || saved.UI.CodeBackground || saved.UI.Theme != "nord" || c.codeBackground != nil {
 		t.Fatal("settings toggle failed", err)
+	}
+}
+
+func TestPromptBackground(t *testing.T) {
+	c := testChat(t)
+	c.cfg.Paths.Themes = t.TempDir()
+	key := func(k tea.KeyType) { c.Update(tea.KeyMsg{Type: k}) }
+
+	const raw = "Привет\n界界界界界界界界界界"
+
+	c.thread = append(c.thread, promptEntry(raw, 0))
+	c.message("", "```go\nhello\n```")
+	original := c.content
+	c.setInput("/theme nord")
+	key(tea.KeyTab)
+
+	if c.promptBackground == nil || c.codeBackground != nil || !strings.Contains(c.content, "  › Привет") || c.thread[0].text != raw {
+		t.Fatal(c.content)
+	}
+
+	key(tea.KeyEsc)
+
+	if c.content != original || c.cfg.UI.PromptBackground {
+		t.Fatal("preview not reverted")
+	}
+
+	c.setInput("/theme nord")
+	key(tea.KeyTab)
+	key(tea.KeyEnter)
+
+	saved, err := c.cfg.Paths.Inspect(c.cfg.Path)
+	if err != nil || !saved.UI.PromptBackground || saved.UI.CodeBackground {
+		t.Fatal(err, c.content)
+	}
+
+	c.Update(tea.WindowSizeMsg{Width: 20, Height: 20})
+	rows := strings.Split(c.content, "\n")
+
+	block := rows[:c.thread[1].row-1]
+	for _, line := range block {
+		if ansi.StringWidth(line) != c.view.Width || !strings.Contains(line, "\x1b[48;2;") {
+			t.Fatal(line)
+		}
+	}
+
+	if len(block) != 5 || strings.TrimSpace(ansi.Strip(block[0]+block[len(block)-1])) != "" || len(c.buttons) != 1 {
+		t.Fatal(rows)
+	}
+
+	for row := range c.buttons {
+		if !strings.Contains(rows[row], "Copy") {
+			t.Fatal("misplaced copy button")
+		}
+	}
+
+	c.setInput("/settings prompt_background")
+	key(tea.KeyEnter)
+
+	saved, err = c.cfg.Paths.Inspect(c.cfg.Path)
+	if err != nil || saved.UI.PromptBackground || c.promptBackground != nil || !strings.Contains(c.content, "┃ Привет") {
+		t.Fatal(err, c.content)
+	}
+}
+
+func TestInputAndTransparentBackground(t *testing.T) {
+	c := testChat(t)
+	c.cfg.Paths.Themes = t.TempDir()
+	key := func(k tea.KeyType) { c.Update(tea.KeyMsg{Type: k}) }
+
+	c.setInput("/theme nord")
+	key(tea.KeyShiftTab)
+
+	if !c.shadeInput() || c.cfg.UI.InputBackground || !strings.Contains(ansi.Strip(c.editorView()), "  › /theme nord") {
+		t.Fatal(c.editorView())
+	}
+
+	key(tea.KeyEsc)
+
+	if c.shadeInput() {
+		t.Fatal("preview persisted")
+	}
+
+	c.setInput("/theme nord")
+	key(tea.KeyShiftTab)
+	key(tea.KeyEnter)
+	c.setInput("/settings transparent_background")
+	key(tea.KeyEnter)
+
+	saved, err := c.cfg.Paths.Inspect(c.cfg.Path)
+	if err != nil || !saved.UI.TransparentBackground || !saved.UI.InputBackground || saved.UI.PromptBackground {
+		t.Fatal(err, c.cfg.UI)
+	}
+
+	c.setInput("привет\nмир")
+	key(tea.KeyLeft)
+	c.Update(tea.WindowSizeMsg{Width: 32, Height: 18})
+
+	rows := strings.Split(c.editorView(), "\n")
+	if len(rows) != 4 || strings.Contains(c.View(), "48;2;46;52;64m") || !strings.Contains(c.View(), "48;2;59;66;82m") {
+		t.Fatal(c.View())
+	}
+
+	for _, row := range rows {
+		if ansi.StringWidth(row) != 32 {
+			t.Fatal(row)
+		}
+	}
+
+	c.Update(tea.WindowSizeMsg{Width: 32, Height: 8})
+
+	if c.editorPadding() != 0 {
+		t.Fatal("padding in small window")
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("!")})
+
+	if c.editor.Value() != "привет\nми!р" {
+		t.Fatal(c.editor.Value())
+	}
+
+	c.setInput("/settings input_background")
+	key(tea.KeyEnter)
+
+	if c.shadeInput() || !c.cfg.UI.TransparentBackground {
+		t.Fatal(c.cfg.UI)
 	}
 }

@@ -99,9 +99,11 @@ type chat struct {
 	nextTitle      *string
 	quitAfterTurn  bool
 
-	statuslineEdit  *statuslineEditor
-	themes          map[string]*theme.Palette
-	themeBackground bool
+	statuslineEdit        *statuslineEditor
+	themes                map[string]*theme.Palette
+	themeBackground       bool
+	themePromptBackground bool
+	themeInputBackground  bool
 	terminalActions
 	runState
 	git            gitStatus
@@ -148,9 +150,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 		terminal: out, ctx: ctx, cfg: cfg, initial: input, workspace: workspace,
 		composer: composer{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, screenSize: screenSize{width: 80, height: 24},
 	}
-	if cfg.Palette != nil && cfg.UI.CodeBackground && !cfg.NoColor {
-		c.codeBackground = cfg.Palette
-	}
+	c.codeBackground, c.promptBackground = c.backgrounds()
 
 	c.commandUsage = readCommandUsage(cfg.Paths.Config)
 	c.editor.ShowLineNumbers = false
@@ -275,12 +275,41 @@ func (c *chat) clearScreen() tea.Cmd {
 }
 
 func (c *chat) inputAreaRows() int {
-	return c.editor.Height() + c.hintRows() + c.statusRows() + c.activityRows() + c.visible() + c.queueHeight() + c.searchBorders()
+	return c.editorRows() + c.hintRows() + c.statusRows() + c.activityRows() + c.visible() + c.queueHeight() + c.searchBorders()
 }
 
+func (c *chat) shadeInput() bool {
+	_, _, enabled := c.backgroundSettings()
+	return enabled && !c.cfg.NoColor && c.width >= 8 && c.displayPalette() != nil
+}
+
+func (c *chat) editorPadding() int {
+	if c.height >= 10 && c.shadeInput() {
+		return 2
+	}
+
+	return 0
+}
+
+func (c *chat) editorRows() int { return c.editor.Height() + c.editorPadding() }
+
 func (c *chat) layout() {
+	if c.shadeInput() {
+		c.editor.SetPromptFunc(2, func(row int) string {
+			if row == 0 {
+				return "› "
+			}
+
+			return "  "
+		})
+		c.editor.SetWidth(c.width - 4)
+	} else {
+		c.editor.SetPromptFunc(2, nil)
+		c.editor.SetWidth(max(5, c.width))
+	}
+
 	lines := c.editor.LineCount() + c.editor.LineInfo().Height - 1
-	c.editor.SetHeight(max(1, min(lines, 6, c.height-3-c.statusRows()-c.activityRows())))
+	c.editor.SetHeight(max(1, min(lines, 6, c.height-3-c.editorPadding()-c.statusRows()-c.activityRows())))
 
 	h := max(1, c.height-c.inputAreaRows()-1)
 	if c.view.Height != h {
@@ -335,8 +364,8 @@ func (c *chat) send(text string) tea.Cmd {
 }
 
 func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if c.themes != nil || c.cfg.UI.CodeBackground {
-		defer c.syncCodeBackground()
+	if c.themes != nil || c.cfg.UI.CodeBackground || c.cfg.UI.PromptBackground {
+		defer c.syncBackgrounds()
 	}
 
 	var cmd tea.Cmd
@@ -345,7 +374,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	// Let the editor grow before it scrolls the cursor past the first line.
 	if _, mouse := msg.(tea.MouseMsg); !mouse {
-		c.editor.SetHeight(max(1, min(6, c.height-3-c.statusRows()-c.activityRows())))
+		c.editor.SetHeight(max(1, min(6, c.height-3-c.editorPadding()-c.statusRows()-c.activityRows())))
 	}
 
 	switch m := msg.(type) {
@@ -406,7 +435,6 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		c.view.Width = c.width
-		c.editor.SetWidth(max(5, c.width))
 		c.layout()
 		c.reflow()
 

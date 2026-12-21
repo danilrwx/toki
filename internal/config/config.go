@@ -71,15 +71,18 @@ type File struct {
 	Paths               Paths               `yaml:"-"`
 	Context             agent.ContextPolicy `yaml:"context"`
 	UI                  struct {
-		Theme               string     `yaml:"theme"`
-		CodeBackground      bool       `yaml:"code_background"`
-		ResumeLastViewed    bool       `yaml:"resume_last_viewed"`
-		Mouse               *bool      `yaml:"mouse"`
-		ShowBash            bool       `yaml:"show_bash"`
-		Welcome             *bool      `yaml:"welcome"`
-		SubscriptionRefresh *bool      `yaml:"subscription_refresh"`
-		Statusline          Statusline `yaml:"statusline"`
-		Notifications       struct {
+		Theme                 string     `yaml:"theme"`
+		CodeBackground        bool       `yaml:"code_background"`
+		TransparentBackground bool       `yaml:"transparent_background"`
+		InputBackground       bool       `yaml:"input_background"`
+		PromptBackground      bool       `yaml:"prompt_background"`
+		ResumeLastViewed      bool       `yaml:"resume_last_viewed"`
+		Mouse                 *bool      `yaml:"mouse"`
+		ShowBash              bool       `yaml:"show_bash"`
+		Welcome               *bool      `yaml:"welcome"`
+		SubscriptionRefresh   *bool      `yaml:"subscription_refresh"`
+		Statusline            Statusline `yaml:"statusline"`
+		Notifications         struct {
 			Enabled       *bool          `yaml:"enabled"`
 			After         *time.Duration `yaml:"after"`
 			OnlyUnfocused *bool          `yaml:"only_unfocused"`

@@ -200,7 +200,7 @@ Use `/model`, `/effort` (or `/reasoning`), `/mouse` and `/bash` for temporary ch
 
 ### Themes
 
-Use `/theme` to preview built-in and valid custom themes in the chat. Type to filter, move with ↑/↓, and press Space to toggle the code background. Enter saves both settings in the active config. Esc cancels both changes. You can also toggle **Code background** directly in `/settings`. Choose `ansi` to restore terminal colors. `--no-color` and `NO_COLOR` disable the color preview.
+Use `/theme` to preview built-in and valid custom themes in the chat. Type to filter, move with ↑/↓, press Space to toggle the code background, Tab to shade sent messages, or Shift+Tab to shade the input field. Enter saves the theme and all three switches. Esc cancels the preview. You can also toggle **Code background**, **Prompt background** and **Input background** independently in `/settings`. Choose `ansi` to restore terminal colors. `--no-color` and `NO_COLOR` disable the color preview.
 
 The default `ui.theme: ansi` keeps the terminal palette and does not query the terminal background. Select a built-in Base16 palette in the config:
 
@@ -208,9 +208,14 @@ The default `ui.theme: ansi` keeps the terminal palette and does not query the t
 ui:
   theme: github-dark
   code_background: true
+  prompt_background: true
+  input_background: true
+  transparent_background: false
 ```
 
-Built-in themes are `ansi`, `github-dark`, `github-light`, `gruvbox-dark`, `gruvbox-light`, `solarized-dark`, `solarized-light`, `dracula`, `nord`, `catppuccin-mocha` and `catppuccin-latte`. Named themes set foreground and background colors in the chat. They require a terminal that supports RGB colors. `ui.code_background` defaults to `false`. With a named theme, it fills the entire block, including the footer, with `base01`. Only shaded blocks have a blank row above the code and below the footer. It has no effect with `ansi`. `--no-color` and `NO_COLOR` disable all colors. Run `/reload` after editing the config or a theme file.
+Built-in themes are `ansi`, `github-dark`, `github-light`, `gruvbox-dark`, `gruvbox-light`, `solarized-dark`, `solarized-light`, `dracula`, `nord`, `catppuccin-mocha` and `catppuccin-latte`. Named themes set foreground and background colors in the chat. They require a terminal that supports RGB colors. `ui.code_background` defaults to `false`. With a named theme, it fills the entire block, including the footer, with `base01`. Only shaded blocks have a blank row above the code and below the footer. `ui.prompt_background` also defaults to `false`. It uses `base01` for sent messages, with a `›` marker, horizontal padding and one blank row above and below. `ui.input_background` defaults to `false` and shades the input field. None of these backgrounds apply to `ansi`. `--no-color` and `NO_COLOR` disable all colors. Run `/reload` after editing the config or a theme file.
+
+Enable **Transparent background** in `/settings` (`ui.transparent_background: true`) to keep the terminal background instead of the theme’s `base00`. Set opacity in your terminal. Explicit backgrounds for code, sent messages and input remain independent.
 
 To add a theme named `new`, create `$XDG_CONFIG_HOME/toki/themes/new.yaml`. If `XDG_CONFIG_HOME` is unset or not absolute, use `~/.config/toki/themes/new.yaml`. The filename must contain only lowercase letters, digits, underscores and hyphens, and must start with a letter or digit. It must not match a built-in theme. Use six-digit hexadecimal strings for all 16 colors:
 

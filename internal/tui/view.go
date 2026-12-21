@@ -80,7 +80,7 @@ func (c *chat) View() string {
 	}
 
 	if p := c.displayPalette(); p != nil {
-		return terminal.RenderTheme(*p, screen, c.width)
+		return terminal.RenderTheme(*p, screen, c.width, c.cfg.UI.TransparentBackground)
 	}
 
 	return screen
@@ -274,7 +274,7 @@ func (c *chat) viewScreen() string {
 		hint = ""
 	}
 
-	rows = append(rows, c.editor.View())
+	rows = append(rows, c.editorView())
 	if hint != "" {
 		rows = append(rows, hint)
 	}
@@ -428,6 +428,20 @@ func (c *chat) activityLabel() string {
 	return terminal.Marker.Render("•") + " " + ansi.Truncate(working, c.width-2, "…")
 }
 
+func (c *chat) editorView() string {
+	text := c.editor.View()
+	if !c.shadeInput() {
+		return text
+	}
+
+	lines := strings.Split(text, "\n")
+	for i := range lines {
+		lines[i] = "  " + lines[i]
+	}
+
+	return shadeRows(lines, c.width, terminal.ThemeBackground(*c.displayPalette()), c.editorPadding() > 0)
+}
+
 func (c *chat) editorHint() string {
 	spacer := ""
 
@@ -452,7 +466,7 @@ func (c *chat) editorHint() string {
 			return c.activityLabel()
 		}
 	} else if c.themes != nil && len(c.menu) > 0 {
-		hint := "↑↓ preview · Space code background: " + onOff(c.themeBackground) + " · Enter save · Esc cancel"
+		hint := "Space code: " + onOff(c.themeBackground) + " · Tab sent: " + onOff(c.themePromptBackground) + " · Shift+Tab input: " + onOff(c.themeInputBackground) + " · Enter save · Esc cancel"
 		if c.cfg.NoColor {
 			hint = "Colors disabled · Enter save · Esc cancel"
 		}

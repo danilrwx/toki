@@ -30,7 +30,7 @@ const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
 	"resume": "Resume last viewed", "statusline": "Status line", "model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
-	"code_background": "Code background", "welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "action": "When context fills", "extended": "Extended context",
+	"code_background": "Code background", "prompt_background": "Prompt background", "input_background": "Input background", "transparent_background": "Transparent background", "welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "action": "When context fills", "extended": "Extended context",
 }
 
 func settingDuration(d time.Duration) string {
@@ -94,6 +94,9 @@ func (c *chat) settingsMenu(query string) {
 		{"bash", onOff(c.expanded)},
 		{"welcome", onOff(c.cfg.WelcomeEnabled())},
 		{"code_background", onOff(c.cfg.UI.CodeBackground)},
+		{"prompt_background", onOff(c.cfg.UI.PromptBackground)},
+		{"input_background", onOff(c.cfg.UI.InputBackground)},
+		{"transparent_background", onOff(c.cfg.UI.TransparentBackground)},
 		{"statusline", "→"},
 		{"retention", retention},
 		{"keepalive", keepLabel},
@@ -219,13 +222,25 @@ func (c *chat) settings(arg string) tea.Cmd {
 		case "statusline":
 			c.restoreDraft()
 			return c.openStatuslineEditor()
-		case "code_background":
-			if !save("ui", "code_background", !c.cfg.UI.CodeBackground) {
+		case "code_background", "prompt_background", "input_background", "transparent_background":
+			enabled := &c.cfg.UI.CodeBackground
+
+			switch name {
+			case "transparent_background":
+				enabled = &c.cfg.UI.TransparentBackground
+			case "input_background":
+				enabled = &c.cfg.UI.InputBackground
+			case "prompt_background":
+				enabled = &c.cfg.UI.PromptBackground
+			}
+
+			if !save("ui", name, !*enabled) {
 				return nil
 			}
 
-			c.cfg.UI.CodeBackground = !c.cfg.UI.CodeBackground
-			c.syncCodeBackground()
+			*enabled = !*enabled
+
+			c.syncBackgrounds()
 		case "welcome":
 			if !save("ui", "welcome", !c.cfg.WelcomeEnabled()) {
 				return nil

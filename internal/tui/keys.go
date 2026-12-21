@@ -207,8 +207,16 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 		return cmd
 	}
 
-	if key == " " && !k.Paste && c.themes != nil && len(c.menu) > 0 {
-		c.themeBackground = !c.themeBackground
+	if (key == " " || key == "tab" || key == "shift+tab") && !k.Paste && c.themes != nil && len(c.menu) > 0 {
+		switch key {
+		case "shift+tab":
+			c.themeInputBackground = !c.themeInputBackground
+		case "tab":
+			c.themePromptBackground = !c.themePromptBackground
+		default:
+			c.themeBackground = !c.themeBackground
+		}
+
 		return nil
 	}
 
@@ -235,7 +243,7 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 
 	if key == " " && c.settingsPanel() && value == settingsPrefix && len(c.menu) > 0 {
 		switch strings.TrimPrefix(c.menu[c.selected].value, settingsPrefix) {
-		case "resume", "welcome", "updates", "quota", "mouse", "bash", "code_background":
+		case "resume", "welcome", "updates", "quota", "mouse", "bash", "code_background", "prompt_background", "input_background", "transparent_background":
 			return c.execute(value)
 		}
 	}

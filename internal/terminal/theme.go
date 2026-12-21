@@ -34,8 +34,12 @@ func ThemeBackground(p theme.Palette) string { return colorSequence(p[1], true) 
 
 // Render maps terminal palette colors to Base16 and applies the theme's
 // foreground and background. It preserves non-SGR controls and text.
-func RenderTheme(p theme.Palette, screen string, width int) string {
+func RenderTheme(p theme.Palette, screen string, width int, transparent bool) string {
 	fg, bg := colorSequence(p[5], false), colorSequence(p[0], true)
+	if transparent {
+		bg = "\x1b[49m"
+	}
+
 	defaults := fg + bg
 	screen = sgr.ReplaceAllStringFunc(screen, func(seq string) string {
 		parts := strings.Split(seq[2:len(seq)-1], ";")

@@ -20,6 +20,8 @@ func (c *chat) currentTheme() string {
 func (c *chat) themeChoices() []choice {
 	if c.themes == nil {
 		c.themeBackground = c.cfg.UI.CodeBackground
+		c.themePromptBackground = c.cfg.UI.PromptBackground
+		c.themeInputBackground = c.cfg.UI.InputBackground
 		c.themes = theme.Available(c.cfg.Paths.ThemeDir())
 	}
 
@@ -46,26 +48,46 @@ func (c *chat) displayPalette() *theme.Palette {
 	return c.cfg.Palette
 }
 
-func (c *chat) syncCodeBackground() {
-	enabled := c.cfg.UI.CodeBackground
+func (c *chat) backgroundSettings() (bool, bool, bool) {
 	if c.themes != nil {
-		enabled = c.themeBackground
+		return c.themeBackground, c.themePromptBackground, c.themeInputBackground
 	}
 
-	var bg *theme.Palette
-	if p := c.displayPalette(); p != nil && enabled && !c.cfg.NoColor {
-		bg = p
+	return c.cfg.UI.CodeBackground, c.cfg.UI.PromptBackground, c.cfg.UI.InputBackground
+}
+
+func (c *chat) backgrounds() (code, prompt *theme.Palette) {
+	if c.cfg.NoColor {
+		return nil, nil
 	}
 
-	if bg == c.codeBackground {
+	p := c.displayPalette()
+
+	shadeCode, shadePrompt, _ := c.backgroundSettings()
+	if shadeCode {
+		code = p
+	}
+
+	if shadePrompt {
+		prompt = p
+	}
+
+	return code, prompt
+}
+
+func (c *chat) syncBackgrounds() {
+	code, prompt := c.backgrounds()
+	if code == c.codeBackground && prompt == c.promptBackground {
 		return
 	}
 
-	c.codeBackground = bg
-	for i := range c.thread {
-		c.thread[i].columns = 0
+	if code != c.codeBackground {
+		for i := range c.thread {
+			c.thread[i].columns = 0
+		}
 	}
 
+	c.codeBackground, c.promptBackground = code, prompt
 	c.reflow()
 }
 
@@ -81,18 +103,15 @@ func (c *chat) chooseTheme(name string) {
 		return
 	}
 
-	bg := c.cfg.UI.CodeBackground
-	if c.themes != nil {
-		bg = c.themeBackground
-	}
-
-	if err := c.cfg.SaveTheme(name, bg); err != nil {
+	code, prompt, input := c.backgroundSettings()
+	if err := c.cfg.SaveTheme(name, code, prompt, input); err != nil {
 		c.add("! Could not save theme · check the active config")
 		return
 	}
 
 	c.cfg.UI.Theme, c.cfg.Palette = name, p
-	c.cfg.UI.CodeBackground = bg
+	c.cfg.UI.CodeBackground, c.cfg.UI.PromptBackground, c.cfg.UI.InputBackground = code, prompt, input
+	c.syncBackgrounds()
 	c.restoreDraft()
 	c.add("Theme · " + name)
 }

@@ -70,10 +70,7 @@ func (c *chat) reload() tea.Cmd {
 	c.agent.AddSkill(instructions)
 	c.expanded = cfg.UI.ShowBash
 
-	c.codeBackground = nil
-	if cfg.Palette != nil && cfg.UI.CodeBackground && !cfg.NoColor {
-		c.codeBackground = cfg.Palette
-	}
+	c.codeBackground, c.promptBackground = c.backgrounds()
 
 	for i := range c.thread {
 		c.thread[i].columns = 0

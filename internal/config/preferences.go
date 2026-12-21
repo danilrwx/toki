@@ -36,8 +36,8 @@ type setting struct {
 	value any
 }
 
-func (cfg File) SaveTheme(name string, background bool) error {
-	return cfg.saveSettings("ui", setting{"theme", name}, setting{"code_background", background})
+func (cfg File) SaveTheme(name string, code, prompts, input bool) error {
+	return cfg.saveSettings("ui", setting{"theme", name}, setting{"code_background", code}, setting{"prompt_background", prompts}, setting{"input_background", input})
 }
 
 func (cfg File) saveSettings(section string, settings ...setting) error {

@@ -29,6 +29,8 @@ import (
 
 func TestSettingsMenu(t *testing.T) {
 	c := testChat(t)
+	c.Update(tea.WindowSizeMsg{Width: 80, Height: 26})
+
 	press := func(key tea.KeyType) tea.Cmd { _, cmd := c.Update(tea.KeyMsg{Type: key}); return cmd }
 
 	c.setInput("/settings")
@@ -286,7 +288,7 @@ func TestSettingsGroups(t *testing.T) {
 	c.setInput(settingsPrefix)
 
 	view := c.View()
-	if strings.Count(view, "Interface (5)") != 1 || !strings.Contains(view, "Cache (3)") {
+	if strings.Count(view, "Interface (8)") != 1 || !strings.Contains(view, "Cache (3)") {
 		t.Fatal(view)
 	}
 

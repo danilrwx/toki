@@ -29,18 +29,19 @@ import (
 )
 
 type transcript struct {
-	codeBackground *theme.Palette
-	preview        string
-	lineClick      lineClick
-	flash          *lineFlash
-	content        string
-	buttons        map[int]terminal.Button
-	cleared        int
-	padding        int
-	view           viewport.Model
-	drag           *selection
-	thread         []entry
-	expanded       bool
+	codeBackground   *theme.Palette
+	promptBackground *theme.Palette
+	preview          string
+	lineClick        lineClick
+	flash            *lineFlash
+	content          string
+	buttons          map[int]terminal.Button
+	cleared          int
+	padding          int
+	view             viewport.Model
+	drag             *selection
+	thread           []entry
+	expanded         bool
 }
 
 func (c *transcript) add(text string) {
@@ -90,6 +91,34 @@ func (c *transcript) layoutReply(item *entry, row int) string {
 	return item.rendered
 }
 
+func shadedPrompt(text string, width int, palette theme.Palette) string {
+	lines := strings.Split(ansi.Hardwrap(terminal.ExpandTabs(text), width-6, true), "\n")
+	for i, line := range lines {
+		prefix := "    "
+		if i == 0 {
+			prefix = "  › "
+		}
+
+		lines[i] = prefix + line
+	}
+
+	return shadeRows(lines, width, terminal.ThemeBackground(palette), true)
+}
+
+func shadeRows(lines []string, width int, bg string, pad bool) string {
+	for i, line := range lines {
+		lines[i] = bg + strings.ReplaceAll(line, "\x1b[0m", "\x1b[0m"+bg) + strings.Repeat(" ", max(0, width-ansi.StringWidth(line))) + "\x1b[49m"
+	}
+
+	if !pad {
+		return strings.Join(lines, "\n")
+	}
+
+	blank := bg + strings.Repeat(" ", width) + "\x1b[49m"
+
+	return blank + "\n" + strings.Join(lines, "\n") + "\n" + blank
+}
+
 func (c *transcript) reflow() {
 	thread := c.thread
 
@@ -134,6 +163,14 @@ func (c *transcript) reflow() {
 				text = item.rendered
 			}
 		case inputPrompt:
+			if c.promptBackground != nil && c.view.Width >= 8 {
+				block := shadedPrompt(text, c.view.Width, *c.promptBackground)
+				blocks = append(blocks, block)
+				row += strings.Count(block, "\n") + 2
+
+				continue
+			}
+
 			indent = inputPrompt
 		case "!":
 			indent = terminal.Warning.Render("!") + " "

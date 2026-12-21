@@ -163,7 +163,7 @@ func (c *chat) showMatch(index int, query string) {
 
 // Keep the transcript visible and reserve two border rows only when they fit.
 func (c *chat) searchBorders() int {
-	if c.picker == "search" && len(c.menu) > 0 && c.width >= 48 && c.height >= c.editor.Height()+c.activityRows()+c.queueHeight()+10 {
+	if c.picker == "search" && len(c.menu) > 0 && c.width >= 48 && c.height >= c.editorRows()+c.activityRows()+c.queueHeight()+10 {
 		return 2
 	}
 

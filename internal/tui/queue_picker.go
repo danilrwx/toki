@@ -149,7 +149,7 @@ func (c *chat) queuePickerKey(key string) bool {
 }
 
 func (c *chat) queuePickerHeight() int {
-	return min(len(c.queuePicker.items)+1, 7, max(0, c.height-c.editor.Height()-3-c.activityRows()))
+	return min(len(c.queuePicker.items)+1, 7, max(0, c.height-c.editorRows()-3-c.activityRows()))
 }
 
 func (c *chat) queuePickerRows() []string {

@@ -90,7 +90,7 @@ func (c *chat) visible() int {
 		return 0
 	}
 
-	return min(c.rowCount(), 6, max(0, c.height-c.editor.Height()-4-c.activityRows()-c.queueHeight()-c.searchBorders()))
+	return min(c.rowCount(), 6, max(0, c.height-c.editorRows()-4-c.activityRows()-c.queueHeight()-c.searchBorders()))
 }
 func (c *chat) setInput(text string) { c.editor.SetValue(text); c.suggest() }
 func (c *chat) suggest() {
