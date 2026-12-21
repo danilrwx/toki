@@ -76,7 +76,7 @@ func LayoutStyledReply(raw string, width int, palette *theme.Palette, shade bool
 
 			payload := string(n.Lines().Value(d.source))
 			if strings.EqualFold(lang, "mermaid") {
-				if diagram := renderMermaid(strings.TrimSuffix(payload, "\n"), width-5); diagram != "" {
+				if diagram := renderMermaid(strings.TrimSuffix(payload, "\n"), width-3); diagram != "" {
 					value = diagram
 				}
 			}
@@ -109,7 +109,7 @@ func codeBlock(lang, code string, width int, p *theme.Palette) ([]string, Button
 func styledCode(lang, code string, width int, p *theme.Palette, shade bool, a theme.Appearance) ([]string, Button) {
 	s := NewSurface(a.Code, width, p, shade, "▎")
 
-	x := 2
+	x := 1
 	if a.Code.X != nil {
 		x = *a.Code.X
 	}

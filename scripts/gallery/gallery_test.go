@@ -288,7 +288,7 @@ providers:
 	keys(draft)
 	frames["chat"] = wait("sed -i", "Fix the off-by-one", "┃ "+draft, "~$0.008503", "Copy")
 	plain := ansi.ReplaceAllString(frames["chat"].raw, "")
-	if !strings.Contains(plain, "\n  ▎  -    return attempt > limit\n  ▎  +    return attempt >= limit\n") {
+	if !strings.Contains(plain, "\n  ▎ -    return attempt > limit\n  ▎ +    return attempt >= limit\n") {
 		t.Error("the removed and added lines are not aligned")
 	}
 

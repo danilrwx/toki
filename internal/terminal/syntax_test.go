@@ -46,7 +46,7 @@ func TestCodeFenceDisplayAndCopy(t *testing.T) {
 
 			var code strings.Builder
 			for _, row := range rows[:len(rows)-2] {
-				code.WriteString(strings.TrimPrefix(row, "▎  "))
+				code.WriteString(strings.TrimPrefix(row, "▎ "))
 			}
 
 			if want := strings.TrimSuffix(ExpandTabs(payload), "\n"); code.String() != want {
@@ -74,7 +74,7 @@ func TestOnlyShadedCodeHasVerticalPadding(t *testing.T) {
 	view, buttons := LayoutReplyWithBackground(raw, 20, &palette)
 	plain, plainButtons := LayoutReply(raw, 20)
 
-	want := Button{Row: 5, Start: 10, End: 16, Text: payload}
+	want := Button{Row: 5, Start: 9, End: 15, Text: payload}
 	plainWant := want
 
 	plainWant.Row--
@@ -85,7 +85,7 @@ func TestOnlyShadedCodeHasVerticalPadding(t *testing.T) {
 	rows := strings.Split(view, "\n")
 
 	unshaded := strings.Split(plain, "\n")
-	if len(rows) != 7 || len(unshaded) != 5 || ansi.Strip(rows[5]) != "▎  go  ·  ⧉ Copy    " || ansi.Strip(rows[1]) != "▎  hello            " {
+	if len(rows) != 7 || len(unshaded) != 5 || ansi.Strip(rows[5]) != "▎ go  ·  ⧉ Copy     " || ansi.Strip(rows[1]) != "▎ hello             " {
 		t.Fatal(ansi.Strip(view))
 	}
 

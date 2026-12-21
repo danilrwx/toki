@@ -160,7 +160,7 @@ func TestStreamingCodeAndDiagram(t *testing.T) {
 	push := func(delta string) { c.stream.append(delta); c.Update(tick{}) }
 	push("Example\n\n```go\nvar x = 1")
 
-	if !strings.Contains(ansi.Strip(c.content), "▎  var x = 1") || len(c.buttons) != 1 {
+	if !strings.Contains(ansi.Strip(c.content), "▎ var x = 1") || len(c.buttons) != 1 {
 		t.Fatal(c.content)
 	}
 

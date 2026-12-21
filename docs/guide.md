@@ -205,7 +205,7 @@ Open `/appearance` or `/settings appearance` to preview changes without sending 
 
 Use Tab or Shift+Tab to switch sections, ↑/↓ to select a setting and ←/→ to change it. Click a value to cycle it. Press `/` to search, R to reset one setting, P to switch between the demo and recent messages, or V for a full-screen preview. Scroll the preview with PgUp/PgDn. **Ctrl+S** saves the changes together. Esc backs out of a field, search or preview; Esc in the main editor discards changes.
 
-Input, sent messages, replies and code have separate controls for backgrounds, text colors, horizontal rules, left markers, padding and bold text. Press Enter on a color to enter `#RRGGBB`. Code also has switches for syntax highlighting, the language label and Copy. Other sections control command details, turn statistics, activity, notifications and the status line. Enter applies the widget layout to the preview; Ctrl+S saves it. Hiding counters does not change usage or billing.
+Input, sent messages, replies and code have separate controls for backgrounds, text colors, horizontal rules, left markers, padding and bold text. Press Enter on a color to enter `#RRGGBB`. Code blocks default to one space between the left marker and the code. Code also has switches for syntax highlighting, the language label and Copy. Other sections control command details, turn statistics, activity, notifications and the status line. Enter applies the widget layout to the preview; Ctrl+S saves it. Hiding counters does not change usage or billing.
 
 ![Appearance editor and live preview](screenshots/terminal-appearance.png)
 
