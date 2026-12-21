@@ -3,24 +3,24 @@ Copyright 2026 Daniil Antoshin
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Provider support in Toki
+# Providers
 
-Toki supports named connections to **OpenAI-compatible Chat Completions**, **OpenAI Responses** and **Anthropic Messages** endpoints. Start with the [quick start](../README.md#quick-start). The final section covers future protocols.
+[Built-in connections](#built-in-connections) · [Configuration](#yaml) · [Sign in](#authentication) · [Prices](#token-prices)
 
 ## One connection, many models
 
-A developer with 80 models behind one gateway should specify its URL and credential once. A developer with a local server should not need a catalog, an API key or a cloud account. Neither should have to rebuild `tk` when a new model appears.
+Set the URL and credentials once per connection. Then choose a model by ID or give it a shorter name.
 
-Keep four concepts separate:
+Choose the protocol your server accepts: Chat Completions, OpenAI Responses or Anthropic Messages.
 
-| Concept | Example | Responsibility |
+| Concept | Example | What it means |
 |---|---|---|
 | Connection | `work` | Where requests go, which credentials may be used there, whether discovery is allowed |
-| Protocol | `openai-chat-completions` | Serialize turns and tools; parse responses, usage and errors |
-| Model ID | `zdr/gpt-6-luna` | Opaque upstream identifier, including slashes |
+| Protocol | `openai-chat-completions` | How the server expects messages and tool calls |
+| Model ID | `zdr/gpt-6-luna` | Exact model name on the server, including slashes |
 | Alias | `luna` | Optional local shortcut, never sent upstream |
 
-A provider ID names a connection, not a vendor. Two accounts on the same host can be separate connections. Ten servers speaking the same protocol should share an adapter. No router, plugin runtime or additional model call is needed.
+Use separate connection names for two accounts on the same host.
 
 ## Built-in connections
 
@@ -108,15 +108,27 @@ The model ID is an example, not a guarantee of access. `openai: {auth: chatgpt}`
 2. Open the link printed by Toki. Use a browser that can reach the same machine's `127.0.0.1:1455`. If another CLI is signing in on that port, finish or stop its login first. There is no device-code or manual callback fallback.
 3. Choose a model by ID or alias. No model is selected automatically, and OAuth catalog discovery is disabled. Login itself runs no generations. Subsequent requests can consume subscription quota.
 
-Toki uses a public dynamic client, a per-installation device ID, OAuth state and PKCE (S256). The loopback callback supplies the issued client ID. The grant must include `chatgpt.tokens.use.direct`. Toki does not use the ID token for identity. Access tokens go only to `https://api.openai.com/v1/responses`. Token exchange and refresh use `auth.openai.com`. Credentials are refreshed on demand within three minutes of expiry; concurrent refreshes are serialized. Toki does not read or overwrite Pi or Codex credentials.
+### ChatGPT credentials
 
-Responses requests set `store: false` and request encrypted reasoning data. The local session preserves response items and call IDs for replay. Toki waits for `response.completed` before running tools; partial argument events never authorize execution. This path requires a server that supports Responses SSE. Live progress text is not streamed to the screen.
+Toki uses OAuth with PKCE (S256), a per-installation device ID and a public client. The callback provides the client ID. The grant must include `chatgpt.tokens.use.direct`.
+
+- `auth.openai.com` handles sign-in and token refresh. Toki refreshes tokens on demand within three minutes of expiry, one refresh at a time.
+- Only `https://api.openai.com/v1/responses` receives the access token for model requests.
+- Toki does not read or overwrite Pi or Codex credentials.
+
+Responses requests use `store: false` and ask for encrypted reasoning. Toki saves response items and call IDs locally for replay. The server must support Responses SSE. Tools wait for `response.completed`, even if arguments arrive earlier.
 
 ### Other providers
 
-`tk login team` reads a Bearer key from a hidden terminal prompt. It does not accept a key on the command line. If discovery is enabled, saving requests `/models` once; a failed catalog lookup does not erase the key. `key_env` takes precedence over saved credentials. Named providers with `auth: none` and legacy flat `models` entries do not appear in the login picker. Legacy entries still read their configured environment variable.
+Run `tk login team` and enter the Bearer key at the hidden prompt. Toki does not accept keys on the command line. If discovery is on, it requests `/models` once. A failed lookup does not erase the key.
 
-`tk logout NAME` removes Toki's saved credential for that profile, not server-side grants, exported keys, existing sessions or cache files. Secrets are bound to the profile name, authentication kind, endpoint and key variable. Changing those fields does not migrate saved keys. Log out before removing a profile. Files under `~/.config/toki/auth/` use mode `0600`; this does not protect them from processes running as your user, including Bash tools. Store them only in a trusted, isolated environment.
+`key_env` overrides saved credentials. The login picker skips `auth: none` and legacy `models` entries. Legacy entries still use their configured environment variable.
+
+Run `tk logout NAME` before removing a profile. This deletes the saved credential only. It does not revoke grants, unset variables or remove chats and cache files.
+
+Changing the profile name, authentication method, endpoint or key variable does not transfer saved keys.
+
+**Credential files are not encrypted.** Files in `~/.config/toki/auth/` have mode `0600`. Processes running as your user, including Bash tools, can read them.
 
 ### Keeping old sessions
 
@@ -145,9 +157,25 @@ Even with the same URL, `old` and `team` are separate connections. New sessions 
 
 Toki appends `/models`, `/responses` or `/chat/completions` to the API prefix, preserving paths such as `/api/v1`. It rejects embedded credentials, query strings, fragments and redirects. A catalog request is a GET without prompts, tools or session IDs. It expects `{"data":[{"id":"vendor/model"}]}` and is limited to 8 seconds and 4 MiB.
 
-`ctx` uses a positive `context_window` from YAML first. Otherwise, a fresh discovery catalog can supply a positive integer `context_window` or `context_length` per model. The same value applies to aliases. Older ID-only catalogs still work. If neither is available, Toki uses bundled reference sizes for recognized model IDs (Pi 1.10.0 catalog). For ChatGPT models such as GPT-6.3 Astra, Toki uses the standard input ceiling (272,000) by default. With extended context enabled, the fallback is the Codex CLI 0.179 catalog’s extended maximum (872,000). `~` marks an estimate, not a confirmed account limit. No Pi or Codex installation is required. `/context` shows the source. Set `context_window` in YAML to override the reference size. The standard input ceiling still applies when extended context is off. Unknown IDs without metadata show only tokens.
+### Context window
 
-Only sorted, unique IDs, optional context limits and recognized token prices are stored in the OS user cache (`~/.cache/toki/models/` by default on Linux). Files are private and atomically replaced. Different keys use different cache filenames. `tk models` and the picker can show previously cached IDs even when older than 24 hours. Run `tk models NAME` to revalidate an expired list. Network errors, HTTP 429 and server failures can fall back to cached IDs with a warning. HTTP 401/403 invalidates the entry. A catalog is not an entitlement check.
+Run `/context` to see where the limit came from. Toki checks these sources in order:
+
+1. `context_window` in YAML.
+2. A positive `context_window` or `context_length` in a fresh model catalog.
+3. A reference size for known IDs from the bundled Pi 1.10.0 catalog.
+
+Aliases use the same limit. `~` means an estimate, not a confirmed account limit. Unknown models without metadata show only the token count.
+
+For supported ChatGPT models, the default input ceiling is 272,000 tokens even with a larger YAML window. With [extended context](guide.md#extended-context), the fallback for GPT-6.3 Astra is 872,000 tokens (Codex CLI 0.179 catalog). Neither CLI needs to be installed.
+
+### Model list cache
+
+Run `tk models NAME` to refresh an expired list. The picker and `tk models` can still show IDs older than 24 hours. A listed model may not be available to your account.
+
+- On network errors, HTTP 429 or server failures, Toki can show cached IDs with a warning.
+- HTTP 401 or 403 invalidates the entry.
+- Toki stores unique IDs, optional limits and known prices in private files, one per key. On Linux the default directory is `~/.cache/toki/models/`.
 
 ### Anthropic Messages and compatible gateways
 
@@ -166,49 +194,18 @@ providers:
 
 Toki appends `/messages`. For this protocol the default authentication header is `x-api-key`; set `auth: bearer` if the gateway requires `Authorization: Bearer`. The optional catalog uses `/models` with the same authentication and `anthropic-version` header. Set `discovery: true` only if the gateway supports it.
 
-The native adapter uses bounded non-streaming JSON responses. It supports text, inline images and tool-use/result pairs. `max_output_tokens` defaults to 4,096 for this protocol. Extended thinking and automatic prompt-cache writes are not enabled. Cache reads and cache creation that the provider reports are counted separately; if writes occur, set the model’s `prices.cache_write` (USD per million) before Toki can estimate their cost.
+The adapter accepts text, inline images and tool calls with results. `max_output_tokens` defaults to 4,096. Toki does not enable extended thinking or automatic cache writes.
+
+Toki counts reported cache reads and writes separately. Set `prices.cache_write` in USD per million tokens to include writes in cost estimates.
 
 ### Token prices
 
-Explicit per-model `prices` in YAML win. Otherwise a fresh `/models` catalog may supply prices. OpenRouter `pricing.prompt`, `pricing.completion` and optional `pricing.input_cache_read` are USD per token. For other gateways, rates are used only when `pricing` also declares `currency: USD` and `unit: per_token` or `per_million_tokens`. An ID-only response does not set a price. `tk models PROVIDER --refresh` updates the local catalog; Toki does not poll pricing endpoints.
+Toki checks `prices` in YAML first, then a fresh `/models` catalog. Run `tk models PROVIDER --refresh` to update it. Toki does not poll for prices.
 
-When no catalog rate is available, a small snapshot from Pi 1.10.0's OpenAI/Codex catalog supplies **API-equivalent estimates** for exact model IDs on ChatGPT and the official OpenAI API connection. It uses the long-context tier for requests above 272,000 input tokens where specified. These are reference rates, not subscription charges. They are never substituted for third-party gateways. Existing historical requests are not repriced. Pricing is a token-only estimate and does not include unrelated provider fees.
+- OpenRouter reports `pricing.prompt`, `pricing.completion` and optional `pricing.input_cache_read` in USD per token.
+- Other gateways must declare `currency: USD` and `unit: per_token` or `per_million_tokens` under `pricing`.
+- A list of IDs alone supplies no prices.
 
-## Roadmap: protocols, not one client per brand
+For ChatGPT and the official OpenAI API, Toki can fall back to reference rates from Pi 1.10.0 for exact model IDs. Where applicable, requests above 272,000 input tokens use the long-context rate. Third-party gateways never use this fallback.
 
-Some of these services already have connection presets. Native adapters and compatibility testing are separate work.
-
-| Path | Candidate services | What needs separate work |
-|---|---|---|
-| Chat Completions | OpenRouter, DeepSeek, Groq, Together, Fireworks, xAI, Mistral, compatible gateways | Start with the existing adapter. Test tool arguments, role ordering, token limits, optional reasoning fields and usage per service. |
-| Local Chat Completions | llama.cpp, vLLM, Ollama, LM Studio | Explicit `auth: none` on loopback; verify tool support for the selected model and chat template. |
-| Responses | OpenAI API | Typed input/output items, call IDs, reasoning items, stream events and cached input. |
-| ChatGPT subscription | OpenAI direct access | Implemented using the Responses API. No Codex CLI dependency. Verify account eligibility during sign-in. |
-| Messages | Anthropic and compatible gateways | Native adapter available. Validate gateway-specific model IDs and limits. |
-| GenerateContent | Gemini Developer API | Content parts, function responses, thought signatures and usage metadata. |
-| Cloud integrations | Azure OpenAI, Vertex AI, Amazon Bedrock | Deployment or regional URLs, identity and signing. Add only on demand using maintained SDKs where needed. |
-
-A gateway can expose a model from another vendor. Choose the protocol the **gateway** speaks, not the model creator's native API. Do not silently downgrade a rejected tool request into a text-only conversation.
-
-## Implementation order
-
-1. **Available now:** Chat Completions, Responses and Anthropic Messages, ChatGPT sign-in, API-key login, aliases, optional discovery and a local picker.
-2. **Streaming Chat Completions.** Assemble fragmented calls by index. Never execute partial arguments or retry an already executed batch. Capture final usage even when it arrives after the last content chunk.
-3. **Incremental Responses display.** Render text deltas while waiting for the final validated item sequence.
-4. **Messages and GenerateContent.** Add only after recorded synthetic fixtures cover tool calls, cancellation, resume and usage. Defer cloud-specific authentication until there is a concrete user.
-
-### Session and accounting invariants
-
-- Save the resolved connection, protocol, upstream model ID and endpoint fingerprint, not just an alias. Reject a repointed alias on resume; an explicit model override is allowed only on the same trusted connection. Keep existing sessions bound to their original URL and legacy profile. Never auto-fail over across connections, including `@@` and handoff.
-- Preserve protocol-specific replay data such as reasoning items and signatures alongside display text. A text-only transcript cannot reliably reconstruct a tool exchange. Reject incompatible replay rather than dropping required fields.
-- Normalize input **including** cache reads exactly once. Keep cache reads, cache writes, output and reasoning counters distinct. Do not add reasoning twice when it is included in output. For example, 1,000 input including 800 cached and 50 output means 1,050 total and 250 without cache reads. Missing cache data means the latter is unknown.
-- Do not aggregate estimated dollars across unsupported tariffs as if all requests had prices. A subscription quota is not a token price. Reset cache comparisons when the connection or model changes.
-
-### Offline checks
-
-`go test -race ./...` uses local HTTP fixtures. The tests cover direct and aliased selection, discovery, cache isolation, redirects, authorization failures, local no-auth and resume. They also compare serialized model requests before and after adding 1,000 model entries. OAuth callback, refresh and Responses tool replay are tested with local fixtures, not a live subscription.
-
-## Design references
-
-- [fx v0.0.21: configured providers](https://github.com/vercel-labs/fx/blob/v0.0.21/src/core/config/configured_provider.zig) separates protocols, authentication and opt-in model discovery. Its [catalog cache](https://github.com/vercel-labs/fx/blob/v0.0.21/src/core/model_catalog_cache/model_catalog_cache.zig) scopes entries by access metadata.
-- Pi 1.10.0, `docs/models-configuration.md` and `docs/providers.md`: provider-level API selection, model overrides, protocol compatibility and separate authentication. Toki can adopt those distinctions without copying every compatibility option up front.
+These are **API cost estimates**, not subscription charges. They exclude other fees. New rates do not change past estimates.

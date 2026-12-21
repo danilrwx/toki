@@ -3,19 +3,29 @@ Copyright 2026 Daniil Antoshin
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Toki field guide
+# Toki user guide
 
-[Quick start](../README.md#quick-start) · [Login](#login) · [Terminal](#terminal) · [Sessions](#sessions) · [Models](#models) · [Usage and cache](#usage-and-cache) · [Plugins and MCP](#plugins-and-mcp) · [Skills](#skills) · [Local data and limits](#local-data-and-limits)
+[Quick start](README.md) · [Login](#login) · [Models](#models) · [Updates](#updates)
+
+[Keyboard shortcuts](#terminal) · [Settings](#settings) · [Sessions](#sessions) · [Status line](#status-line)
+
+[Token savings](tokens.md) · [Context](#context-checkpoints) · [Usage and cache](#usage-and-cache)
+
+[Plugins and MCP](#plugins-and-mcp) · [Skills](#skills) · [Bash environment](#bash-environment) · [Local data](#local-data-and-limits) · [Development](#development)
 
 > **Toki runs Bash and MCP tools without confirmation or a sandbox.** Work in an isolated environment. The selected provider receives your prompts, active skills and tool results. Local session files and saved credentials may contain sensitive data.
 
 ## Updates
 
-Stable builds check GitHub Releases in the background when an interactive chat opens. After a successful check Toki waits a day; after an error it can try again on the next launch at least an hour later. Network failures are quiet. Verification and installation errors appear in the chat. Print mode and development builds never check automatically.
+Run `tk update` to check now. Stable builds also check GitHub Releases when you open a chat. They check once a day, or after an hour if the last check failed. Print mode and development builds skip automatic checks.
 
-`tk update` checks immediately. A release build with a pinned Ed25519 key verifies the signature over the version, platform archive name and SHA-256 digest, checks the downloaded archive against that digest, then atomically replaces `tk` for the next launch. It preserves ordinary permission bits. The installation directory must be writable. **Without a pinned key, stable builds only notify**, including tagged `go install` builds. Use the original installation method to update them. The initial shell installer checks release checksums, not a pinned signature.
+Network errors stay silent. Toki reports verification and installation errors in the chat.
 
-The welcome screen shows the animated Midnight ibis over a dim ASCII wave. The bird scales with the terminal, up to 78 columns by 38 rows. In wide terminals, dim ASCII ripples expand from one point below the bird and continue past the edges. If the pane is too small for the ibis, Toki shows only the editor. The input stays at the bottom, below the ibis. The ibis stays visible while you type. Send the prompt or insert a newline to dismiss it.
+**Installation.** If the build has a pinned Ed25519 key, Toki verifies the signed version, archive name and SHA-256 digest. It checks the download against that digest before replacing `tk`. The directory must be writable. The new binary keeps the old permissions and takes effect on the next launch.
+
+Builds without a pinned key, including tagged `go install` builds, only notify you. Update them the same way you installed them. The shell installer checks release checksums, not a pinned signature.
+
+### Startup preferences
 
 To disable automatic checks or the animated welcome screen, use `~/.config/toki/config.yaml`:
 
@@ -79,7 +89,6 @@ For Zsh (with `compinit` loaded): `source <(tk completion zsh)`. For Fish: `tk c
 
 `tk` opens the chat; `tk "prompt"` opens it with a first message. Use `tk -p` for scripts and pipes. If a prompt is also a command name, `tk -- login` opens the chat with that prompt and `tk -p login` prints the model answer; `tk login` alone starts authorization. `tk COMMAND --help` takes you to the relevant syntax.
 
-
 - `tk doctor` checks paths, dependencies and authorization presence without reaching any provider. `tk whoami` reports local credential sources, not verified account identities.
 - `tk config show` prints a fixed allowlist of effective settings, not the raw YAML. `tk config validate` checks the config and MCP manifests. `tk config edit` opens the file with `VISUAL` or `EDITOR`. Use `tk config --config FILE validate` for a custom file.
 - `tk sessions list` and `tk usage` scope their results to the current directory. Use `tk sessions --json list` or `tk sessions list --json` for JSON output. `tk sessions --json export ID` emits JSONL; without the flag export is Markdown. Exports include conversation text, commands and local diagnostics, but not image payloads or tool results. Review before sharing.
@@ -99,9 +108,17 @@ tk --model openai/gpt-6.3-astra   # example; use an ID available to your account
 tk logout openai                 # optional: forget the local login
 ```
 
-Open the printed URL in a browser on the same machine and complete sign-in within five minutes. Toki listens on `127.0.0.1:1455` and requires the ChatGPT direct-access grant. It uses OpenAI Responses, not another CLI's login. Signing in does not change the active model or send the previous chat. Toki opens the model picker after login in an empty chat. For an existing conversation press Ctrl+P and type `openai/`. To keep the conversation on a new connection, select **Switch & share chat** in the model picker. **`openai-api/` is separate and uses paid API credentials.**
+Open the URL on the same machine and sign in within five minutes. Toki listens on `127.0.0.1:1455` and needs ChatGPT direct access. It uses OpenAI Responses, not another CLI's login.
 
-**API keys:** for named Bearer providers, use `/login` or `tk login team` and enter the key at the hidden terminal prompt. When discovery is enabled, saving a key requests that provider’s model list once, not a generation. The key stays saved even if the catalog is unavailable. An exported `key_env` takes precedence; unset it before saving a key. `tk login` lists available sign-in options. `tk logout team` does not unset shell variables or revoke credentials at the provider.
+Signing in does not switch models or share chat history. In an empty chat, the model picker opens automatically. Otherwise, press Ctrl+P and search for `openai/`. Choose **Switch & share chat** only if you want to send the conversation to that connection.
+
+**`openai-api/` uses separate, paid API credentials.**
+
+### API keys
+
+Run `tk login` to list options. For a Bearer key, use `/login` or `tk login team`. Enter the key at the hidden prompt. Unset the variable named by `key_env` first. An exported key takes priority.
+
+If discovery is on, Toki requests the model list once. It keeps the key even when the lookup fails. `tk logout team` neither unsets shell variables nor revokes the key at the provider.
 
 Toki stores credentials in private files, **not an encrypted keychain**. Bash runs as your user and can read them. See [authentication details](providers.md#authentication) for profile isolation, manual setup and limitations.
 
@@ -109,7 +126,9 @@ Toki stores credentials in private files, **not an encrypted keychain**. Bash ru
 
 Set `TOKI_WELCOME=0` to skip the animated ibis in new chats. Typing dismisses it immediately.
 
-Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, Tab to complete and Enter to run. In lists and scrollable panels, Ctrl+P and Ctrl+N work like ↑ and ↓. Outside menus, Ctrl+P opens the model picker. By default, the interface uses your terminal palette. Code fences with a recognized language tag (such as `go`, `python`, or `diff`) get syntax highlighting. Styling is display-only: the code block’s Copy button copies plain code, and saved responses and `-p` output keep the original Markdown.
+Type `/` to browse commands or `/help` to see shortcuts. Select with ↑/↓, complete with Tab and run with Enter. In lists, Ctrl+P and Ctrl+N also move up and down.
+
+Toki uses your terminal colors by default. It highlights code blocks tagged with a language such as `go`, `python` or `diff`. Copy gives you plain code. Saved replies and `-p` output keep the original Markdown.
 
 | Action | Key or command |
 |---|---|
@@ -136,7 +155,11 @@ Type `/` for the command menu or `/help` for shortcuts. Use ↑/↓ to select, T
 | Cancel the active turn / quit while idle | Esc / Ctrl+D to save a draft and exit, or `/exit` or `/q` (during a response, exits after it finishes; repeat to cancel) |
 | Suspend Toki and resume from the shell | Ctrl+Z, then `fg` |
 
-**Model and reasoning.** In the model panel, ←/→ previews a reasoning level and Enter applies the selection. Esc discards it. Recently selected models move up the unfiltered list during this run. During a response, `/model`, `/reasoning`, and `/rename` apply after the response, before queued messages. `/help`, `/status`, `/search`, `/prompts`, `/statusline`, `/bash`, `/clear`, and `/mouse` are available immediately. Commands that need to modify or inspect the live conversation remain unavailable until the response ends. Type `/` for `/model` and `/reasoning` at the top of the menu. The status line keeps the model and reasoning level ahead of token counts and limits when space is tight.
+### Commands during a reply
+
+Use `/help`, `/status`, `/search`, `/prompts`, `/statusline`, `/bash`, `/clear` and `/mouse` at any time.
+
+Toki applies `/model`, `/reasoning` and `/rename` after the reply, before queued messages. Other commands that read or change the live conversation must wait.
 
 The activity line shows total elapsed time, the current action and its elapsed time. It distinguishes waiting for the model, running Bash, calling MCP and streaming a reply.
 
@@ -156,7 +179,21 @@ The input hint distinguishes shared and private Bash output. During a response, 
 
 **Temporary provider errors.** During automatic backoff, the activity line shows the HTTP status, countdown and next attempt. Esc cancels the wait. On HTTP 429, 502, 503 or 504, Toki retries the same model request up to twice after 1 and 2 seconds. A longer `Retry-After` takes precedence; over 30 seconds, Toki stops instead. Esc cancels the wait. There is no automatic replay of tools or partial streams. Reported usage, explicit quota exhaustion and cache refreshes disable retries.
 
-**Quick settings.** `/settings` shows categories, current values and an explanation of the selected setting. In the unfiltered list, Space toggles a checkbox. Choose Status line to open its editor. Type to filter, use ↑/↓ and Enter to choose, and Esc to go back. Enter saves the choice to the active configuration file, including a custom `--config` file. For example, `/settings extended off` sets `context.extended: false` immediately and on future launches. Mouse and Bash display use `ui.mouse` and `ui.show_bash`. `/settings effort low` saves `low` for the active model and applies it immediately. Other models keep their own defaults. `/reasoning` (also `/effort`) overrides it for the current chat. New chats use the saved default, and resumed chats keep their override only if that default has not changed. Model sets the launch default in `<config>.default-model` without switching the current chat. Use `/model`, `/effort`, `/mouse` or `/bash` for changes that leave these defaults alone. `keepalive` can incur charges; `environment all` may expose credentials. Existing `allow` and `deny` rules still apply.
+### Settings
+
+Open `/settings`. Type to search, use ↑/↓ to select and Enter to save. Space toggles a checkbox in the full list. Esc goes back. Changes go to the active config, including a custom `--config` file.
+
+| To change | Use | Effect |
+| --- | --- | --- |
+| Default model | Model | Saves the choice in `<config>.default-model` for future launches. |
+| Reasoning effort | `/settings effort low` | Sets the default for this model only. |
+| Input limit | `/settings extended off` | Sets `context.extended: false` now and on future launches. |
+| Mouse and Bash display | Mouse or Bash | Saves `ui.mouse` or `ui.show_bash`. |
+| Footer | Status line | Opens the [status line editor](#status-line). |
+
+Use `/model`, `/effort` (or `/reasoning`), `/mouse` and `/bash` for temporary changes. Resumed chats keep their effort override only if the saved default hasn't changed.
+
+**Before you enable these settings:** `keepalive` can cost money. `environment all` can expose credentials. Existing `allow` and `deny` rules still apply.
 
 ### Themes
 
@@ -241,18 +278,42 @@ Toki skips widgets with no data. It shortens or hides widgets when the terminal 
 
 After 15 seconds of work Toki notifies the terminal once per completed queue. Failures notify immediately; cancellation stays silent. Set `ui.notifications.enabled: false` to disable, `ui.notifications.after: 30s` to change the delay or `ui.notifications.only_unfocused: false` to include focused terminals. Without focus reports Toki cannot suppress focused notifications. Unsupported terminals get a bell. OSC notifications through tmux require passthrough.
 
-
 **Code copy and quotes.** Click `[ Copy ]` in a code block header to copy the original code. Left drag copies the selection. Right drag appends it to the draft as a Markdown quote without sending it. A double-click copies (left) or quotes (right) the whole line and briefly highlights it. You can scroll with the wheel while holding either button; the selection stays anchored to the transcript.
 
 **Mouse copy.** Release the left button to copy the selection. Toki tries a local clipboard writer first, using `xclip` or `xsel` first on Xorg and `wl-copy` first on Wayland or headless Box, then sends OSC 52 to the terminal. The terminal or SSH bridge must allow clipboard writes. In Box, enable `clipboard_write: true` only for trusted targets; inside tmux, `set-clipboard` must allow applications to copy. If the terminal takes over mouse selection (for example with Shift held), its own copy behavior applies instead.
 
-**Screenshots.** With a vision model, press Ctrl+V even while Toki is working or use `/paste` if your terminal intercepts the shortcut. Wait for `[Image]`, add a question and press Enter. During a turn, Enter steers with the screenshot and Ctrl+Q queues it for the next turn. With no question Toki asks for a description. Esc removes the last draft attachment before cancelling a turn; Ctrl+C cancels directly. Up to four PNG or JPEG images per message (8 MiB and 40 megapixels each). Linux and OpenBSD need `wl-paste` or `xclip` with access to the image; a remote shell needs a clipboard bridge. macOS uses the system pasteboard. Images go to the provider when you send, stay in the local session and are replayed with its history. `@@` references only export text.
+### Attach a screenshot
+
+1. Select a model that accepts images. Press Ctrl+V or type `/paste`.
+2. Wait for `[Image]` and add a question. Without one, Toki asks the model to describe the image.
+3. Press Enter to send. During a turn, Enter corrects the current task and Ctrl+Q queues the image for later.
+
+Esc removes the last attachment before it cancels a turn. Ctrl+C cancels directly.
+
+- **Limits:** four PNG or JPEG files per message, each up to 8 MiB and 40 megapixels.
+- **Clipboard:** Linux and OpenBSD need `wl-paste` or `xclip`. Remote shells need a clipboard bridge. macOS uses the system pasteboard.
+- **Privacy:** sent images go to the provider and stay in the local chat for replay. `@@` includes only text.
+
+### Steer or queue a message
 
 **While Toki works**, choose when your next message should take effect:
 
 - **Enter or `/steer TEXT` steers the current task.** Up to 16 corrections can wait independently of the follow-up queue. The running command finishes. Toki skips unstarted commands in the batch and sends your correction at the next step. If a final answer was already in flight, it follows up automatically.
 - **Ctrl+Q or `/queue TEXT` schedules a separate task.** Up to 16 tasks wait in order. Each starts after the previous answer is saved. Ctrl+Enter also works when the terminal distinguishes it from Enter.
-- **Alt+↑** opens the Steering and Queue lists. Use ↑/↓ to select a message and Ctrl+↑/↓ to change its position within the list. Use Enter to edit it with its images, Delete (or Ctrl+D) to remove it, Tab to move it to the end of the other list, and Esc to close the lists. Messages already accepted by the agent cannot be changed here. If you had a draft, it returns after you submit the edit. A failure or cancellation restores unsent text and screenshots instead of running the queue. If the messages contain more than four images in total, Toki restores them as separate drafts. Submit one to review the next, or clear the editor and press Esc to skip it. Ctrl+R and ↑/↓ recall screenshots from the current chat; other chats contribute only text. Esc cannot undo commands that already ran.
+Press **Alt+↑** to manage pending messages. Once Toki accepts a message, you can no longer edit it here.
+
+| Key | Action |
+| --- | --- |
+| ↑/↓ | Select a message |
+| Ctrl+↑/↓ | Reorder it within the list |
+| Enter | Edit text and images. Your draft returns after you submit the edit. |
+| Delete or Ctrl+D | Remove the message |
+| Tab | Move it to the end of the other list |
+| Esc | Close both lists |
+
+After an error or cancellation, Toki restores unsent text and screenshots instead of running the queue. With more than four images, you get separate drafts. Submit one to see the next, or clear the editor and press Esc to skip it.
+
+Ctrl+R and ↑/↓ recall screenshots from this chat only. Other chats contribute text only. Esc cannot undo commands that already ran.
 
 In `@` and `@@` menus, Ctrl+P selects the previous match and Ctrl+N the next. Tab or Enter inserts the selection. `@` inserts a path, not file contents. Type `@~/` or `@ ~/` to browse your home directory one level at a time (up to 20,000 entries per directory). Tab or Enter opens a directory or inserts a file. The project picker scans up to 20,000 files, skipping `.git`, `node_modules`, `.venv`, `target` and `vendor`. Large pastes over 1,000 characters appear as a short marker. The full paste is sent and saved on submission: this saves screen space, not tokens.
 
@@ -260,16 +321,23 @@ In `@` and `@@` menus, Ctrl+P selects the previous match and Ctrl+N the next. Ta
 
 `/export` creates a private, timestamped Markdown or standalone HTML file in the project. `tk export [ID]` writes Markdown to stdout (latest by default); use `tk export --format html --output chat.html` for a new file. The default omits commands, tool results and images. `--mode commands` includes recorded commands; `--mode full` also includes saved tool results and local Bash entries. Review any export for secrets before sharing.
 
-
 On resume, the transcript shows saved turn errors and warnings about commands that may have run. These local diagnostics are not sent to the model. Toki stores recognized error codes or a generic failure category, not raw server errors.
 
 Sessions belong to the exact working directory, not the Git root. Subdirectories have separate histories; symlinks to the same directory share one.
 
 - `tk -r` (`--resume`) opens the session picker. Esc exits without creating a chat. Use `--session ID` to open a specific chat. With `--print` or without an interactive terminal, `-r` still resumes the latest saved chat for compatibility.
-- `tk -c` (`--continue`) continues the last active chat or starts a new one if there is none. A turn makes a chat active at its first saved checkpoint. If a prompt in an existing chat rolls back before that point, the previous selection stays active. Across windows, the later request wins even if an earlier one finishes last. Including local Bash output or saving a fork also makes a chat active. Opening, previewing or closing a chat does not. Windows in the same directory share this choice. If another process holds the chat lock, interactive `tk -c` without a prompt opens the picker. With a prompt or `--print`, it reports the lock instead of redirecting input.
+- `tk -c` (`--continue`) opens the last active chat or starts a new one. If the chat is locked, Toki opens the picker. With a prompt or `--print`, it reports the lock instead.
 - To restore the old behavior, enable **Resume last viewed** in `/settings` (`ui.resume_last_viewed: true`). Both flags then reopen the last selected chat, including a chat with conversation history opened via `/resume` or `--session` without sending a message. Both require an existing chat.
 
-An empty new chat does not replace it. A first failed request also becomes resumable once the diagnostic is saved. If the `latest` pointer is lost, Toki recovers the last selection from numbered activity markers. Ordering does not depend on clock precision or background cache writes. Older markers remain readable. On interactive exit, Toki prints the command to reopen the **exact** saved session on a separate line below the save confirmation, including a custom `--config` if used. Run it from the same directory.
+### Which chat opens next?
+
+Windows in the same directory share the last active chat. Toki updates that choice at the first saved checkpoint, when you include local Bash output or when you save a fork. The later request wins even if an earlier one finishes last.
+
+Opening, previewing or closing a chat does not change the default selection. Neither does an empty chat or a request that rolls back before the first checkpoint. A failed first request becomes resumable once Toki saves the error.
+
+If the `latest` file is lost, Toki uses numbered activity markers to recover your selection. Background saves and clock differences don't affect the order.
+
+On exit, Toki prints the exact command to reopen the chat, including any custom `--config`. Run it from the same directory.
 
 ```sh
 tk --session chat-1234567890      # example ID; use the one printed on exit
@@ -296,8 +364,22 @@ The rewind picker shows local prompt times and relative ages for today, dates fo
 
 After 30 minutes away, resuming a session or returning to an idle chat shows a short local recap of the last completed exchange. It appears at most once per reply while the chat stays open. It does not interrupt editing or scrollback, call a model, or change the saved conversation.
 
+### Session picker
 
-`/session` shows the full ID, model and message count. In `/resume`, Ctrl+F pins or unpins a chat, Ctrl+T renames it, and Space previews a selection in the unfiltered list. Tab switches between recent sessions and a tree without moving the selection. Roots have no branch marker. ├─ and └─ connect branches to their parent, and ↳ marks a branch whose parent is outside the visible tree. ● marks the current session and ★ marks pinned sessions. Wide screens also show the model and local update time. The footer identifies the selected branch’s parent. Ctrl+R previews the selected chat’s last prompt, answer, recent tool calls and recorded usage without opening it. Esc returns to the same selection. The picker supports fuzzy search. Editing an earlier request branches just before that message. Neither branching nor resuming restores project files, changes the working tree or replays old commands.
+`/session` shows the full ID, model and message count. `/resume` opens the picker. Type to filter the list.
+
+| Key | Action |
+| --- | --- |
+| Ctrl+F | Pin or unpin |
+| Ctrl+T | Rename |
+| Space | Preview a chat in the unfiltered list |
+| Ctrl+R | Preview the last prompt, reply, recent tool calls and usage |
+| Tab | Switch between recent chats and the branch tree |
+| Esc | Return to the same selection |
+
+In the tree, `├─` and `└─` connect branches to their parent. `↳` means the parent is outside the visible tree. Roots have no marker. `●` marks the current chat and `★` marks pinned chats. The footer names the parent. Wide terminals also show the model and local update time.
+
+Editing a previous request starts a branch just before that message. Neither branching nor resuming changes files or reruns commands.
 
 Handoff sends the current history to the selected provider and can cost as much as another full-context request. The extraction counts toward the source chat. The original remains intact. Preparing the draft alone does not make the new chat the latest saved conversation.
 
@@ -318,7 +400,11 @@ tk --model team/vendor/coder    # direct ID; discovery is not required
 tk --model work                 # shortcut defined under aliases
 ```
 
-`tk providers` lists 23 built-in connections plus your own. `saved` means a credential file exists, `env` means the key variable is set, and `local` needs no login. These are local checks only. `tk models` and Ctrl+P show configured models, offline suggestions for connected providers and cached IDs. Use `tk models PROVIDER` to populate a local server or refresh an expired API catalog. The catalog is cached privately for 24 hours and never added to model requests. Discovery can supply IDs and optional context limits. It does not guarantee tool support, pricing or model access.
+`tk providers` lists built-in and custom connections. It checks your machine only: `saved` means a credential file exists, `env` means the key variable is set and `local` means no login is needed.
+
+`tk models` and Ctrl+P show configured models, offline suggestions and cached IDs. Run `tk models PROVIDER` to query a local server or refresh an expired catalog. Toki stores the catalog privately for 24 hours and never sends it to the model.
+
+A listing can include a context limit. It does not confirm access, prices or tool support.
 
 ```yaml
 default: work
@@ -345,9 +431,23 @@ aliases:
 
 Hosts, IDs, limits and prices are examples. Use HTTPS except on `127.0.0.1`. Only `127.0.0.1` permits `auth: none`. Redirects are rejected. Set `efforts: []` for models without reasoning controls; `/effort default` omits `reasoning_effort`.
 
-Open `/models`, `/model` or Ctrl+P, type to filter, and use ↑/↓ or Ctrl+P/Ctrl+N to move. Enter, Tab or a click selects a model. On the same connection, saved chats remember the selection immediately. **Ctrl+D** marks the highlighted model with `★ default` for future `tk` launches without an explicit model. It does not switch the open chat or change what `tk -r` resumes. The preference is stored in `<config>.default-model` next to the active config; remove that file to fall back to the YAML `default`. Switching connections keeps the chat. To use a new connection in an existing chat, select the model labeled **Switch & share chat**. Enter accepts the action without a separate prompt. Toki includes the chat history in the next request to that connection. Press Esc to close the picker without switching. `Ctrl+P` during a turn schedules the model change before the next queued prompt, without restarting the current turn. Use `/new` to start without sharing history. Responses replay items are kept locally and sent only to their original model and connection. `--config PATH` selects a different file. Existing top-level `models:` entries with full `url`, `key_env` and `id` remain supported. Keep those entries for old sessions. Toki also reads legacy `config.json` when the default YAML file is absent.
+### Switch models
 
-See [provider configuration and migration](providers.md) for details. Toki shows the answer when the response completes. During a task, token counts update after each model response.
+1. Press **Ctrl+P** or type `/model` or `/models`. Recent choices appear first.
+2. Type to filter. Move with ↑/↓ or Ctrl+P/Ctrl+N. Use ←/→ to preview reasoning effort.
+3. Press Enter to apply or Esc to cancel. Tab or a click also selects a model.
+
+Within one connection, Toki saves the selection with the chat. During a turn, the switch takes effect before the next queued prompt.
+
+**Ctrl+D** marks the highlighted model as the default for new launches. It changes neither this chat nor `tk -r`. Remove `<config>.default-model` to use the YAML `default` again.
+
+### Switch providers
+
+**Switch & share chat** sends the conversation to the new connection on the next request. Enter accepts without another prompt. Press Esc to cancel, or use `/new` to start without sharing history.
+
+Toki only sends Responses replay items to the original model and connection. Keep legacy `models:` entries with `url`, `key_env` and `id` for older sessions. Toki also reads `config.json` if the default YAML file is missing.
+
+Use `--config PATH` to select another [provider configuration](providers.md).
 
 ## Context checkpoints
 
@@ -355,13 +455,15 @@ Use `/context` to inspect the working set. A checkpoint changes what the **next*
 
 - `/compact [focus]` (or `/context compact`) asks the current model to summarize older messages. For example, `/compact preserve the migration plan and failing tests`. This costs one model request without tools. Esc cancels it. The summary replaces the older prefix only if it reduces the estimated size. System instructions and recent messages stay in context.
 - `/context summary` shows the saved summary locally. Another `/compact` updates it instead of rereading the entire journal.
-- `/archive` (also `/context archive`) runs the previous local `/compact` operation. It archives eligible tool arguments, results, reasoning and images without calling a model.
+- `/archive` removes older tool arguments, results, reasoning and images from the next request. It runs locally.
 - `/context restore` reverses checkpoint changes and pauses automatic compaction for this chat. Normal output filtering and exact-repeat folding still apply.
 - `/context auto` resumes the configured policy. Select `auto` or a positive budget to enable it.
 
 Manual summaries aim to keep about a third of recent conversation tokens, up to 20K. Toki prefers whole turns and can split a long turn between complete tool batches. It skips very short prefixes. If the older part exceeds the summary request budget, Toki processes one prefix per invocation. Run `/compact` again to continue. A summary can miss details; `/context restore` also removes the summary.
 
-**When context fills** (`/settings action`) controls what happens. **Context budget** (`/settings budget`) controls when it happens. Set the budget to `off` for manual commands only.
+### Automatic checkpoints
+
+Use `/settings action` to choose what happens when the context fills. Use `/settings budget` to set the threshold. Set it to `off` for manual commands only.
 
 - `archive`: local archiving only. No extra model requests.
 - `compact` (default): ask the model for a summary at 85% of the window, at the configured token budget, or on overflow. Skip the earlier cache-economy check.
@@ -376,38 +478,100 @@ context:
   keep_turns: 2
 ```
 
-**Extended context** is off by default. On supported OpenAI models, Toki uses a local 272K input ceiling with a 5% safety margin. After normal compaction, Toki blocks estimates above 258,400 tokens, including handoffs and keepalives. The guard still applies with auto-compaction disabled. Use `/compact` or `/new` if the prompt is too large. To allow longer inputs at the long-input rate, run `/settings extended on` or set `context: {extended: true}` in YAML. No server-side mode is changed: local counts are estimates, not a billing guarantee. Other providers are unaffected.
+### Extended context
+
+By default, Toki limits input on supported OpenAI models to 272,000 tokens minus a 5% safety margin. After compaction, it blocks estimates above 258,400 tokens. This includes handoffs and keepalives, even if you disable automatic compaction.
+
+Use `/compact` or `/new` to reduce input. To allow longer requests at the long-input rate, run `/settings extended on` or set `context: {extended: true}`. This changes a local check, not a server setting. Other providers are unaffected.
 
 `/context` shows the last input tier. `/status` splits new requests with tiered rates into Standard and Extended. The provider’s full input count (including cache reads) determines the rate for that request, never the session sum. The estimates are API equivalents, not ChatGPT subscription quota multipliers. Older totals without a tier breakdown are not reclassified.
 
-Before each normal model request, including tool round trips, Toki estimates the next input. In `auto` mode it compares the estimate to the model window displayed by `/context`. From 70% it weighs estimated savings against losing the previous cached prefix. At 85% it prioritizes fitting the request. At 95% it can also shorten older tool calls and archive their successful results inside the protected turns, preserving the latest tool batch and recent images. A fixed budget keeps its 80% cost check and 100% threshold, with the same emergency rule near a known model limit.
+### When Toki archives data
+
+Toki estimates input before each request, including tool round trips. With an automatic budget, local archiving uses these thresholds:
+
+| Window used | Action |
+| --- | --- |
+| 70% | Compare the savings with the cost of losing the cached prefix. The default `compact` mode skips this check. |
+| 85% | Prioritize fitting the request. |
+| 95% | Also shorten older tool calls and archive successful results in recent turns. Keep the latest batch and recent images. |
+
+A fixed budget uses 80% and 100% of the budget for the first two checks. The emergency rule still applies near a known model limit.
 
 Toki skips a planned local archive unless it can reclaim at least 50% of the estimated input, even near the window limit. This prevents small changes from repeatedly invalidating the cached prefix. A manual checkpoint or a confirmed overflow bypasses this minimum.
 
-If the provider explicitly rejects the input as too long, Toki can try one more model request per turn after a successful emergency checkpoint, within the turn request limit. This works even for unknown windows. The retry does not execute previous commands again. There is no automatic retry for a generic error, a timeout, an authentication error, a quota failure, or if there is nothing to shrink. `/context restore` pauses automatic changes; `budget: off` disables them, including overflow recovery. A soft budget cannot guarantee a fit. The full journal remains on disk.
+### If the request is too large
+
+If the provider rejects the input as too long, Toki tries to shrink it. After a successful checkpoint, it can retry once per turn within the request limit. This works even if the window size is unknown. Previous commands never run again.
+
+This recovery does not apply to timeouts, authentication errors, quota errors or generic failures. Toki skips the retry if it cannot shrink the input. `/context restore` pauses automatic changes. `budget: off` disables them, including overflow recovery.
+
+### What stays in context
 
 Local archiving keeps instructions, user text, assistant text and the last `keep_turns` turns. For older successful Bash and MCP calls, it replaces arguments of at least 256 bytes with a marker. Call IDs, names and results stay paired. Toki also omits old Responses reasoning from replay. The estimate excludes savings from opaque reasoning: its byte length is not a token count.
 
-Older successful Bash and MCP results of at least 2 KiB can be replaced with a path under `$TOKI_OUTPUT`. Manual, forced and emergency checkpoints lower this threshold to 256 bytes. For simple `cat relative/path` reads, Toki compares regular files under the project root and marks outdated results from 256 bytes. It never evaluates command text to check freshness. Failed commands, partial Bash output and ` # raw` reads stay visible. A checkpoint omits older image payloads, not the accompanying text. Originals remain in session storage. This saves context, **not disk space**.
+Toki can replace an older successful Bash or MCP result with a path under `$TOKI_OUTPUT`. The minimum size is 2 KiB, or 256 bytes for manual, forced and emergency checkpoints.
+
+For `cat relative/path`, Toki checks regular files under the project root without running the command. It flags stale results of at least 256 bytes.
+
+Failed commands, partial Bash output and ` # raw` reads stay visible. Older images drop out of context, but their text stays. Originals remain on disk.
 
 The projection survives resume and fork. An edited branch keeps only checkpoint entries before the edit. The original conversation still appears in the UI and can be restored. `ctx` is an estimate until the next measured reply.
 
 ## Usage and cache
 
-`/context` opens Context, Usage, Cache and Turns (Tab or arrows). The window bar shows token use when the limit is known. The history bars show the relative byte sizes of instructions, messages, tool data and attachments, not token costs. Context also lists the largest projected text entries. `/context turns` shows completed replies, including inherited history. Enter toggles per-request counters; older replies may only have the final request. Use `/context usage` or `/context cache` for direct access. `/status` retains the period and project views.
+| Command | What to look for |
+| --- | --- |
+| `/context` | Window size, last input and largest entries. History bars show bytes, not tokens. |
+| `/context usage` | Input and output totals |
+| `/context cache` | Prompt cache reuse |
+| `/context turns` | Completed replies, including inherited history. Press Enter for individual requests. Older turns may show only the last request. |
+| `/status` | Session, project and period totals |
+| `/status savings` | [How much tool output Toki removed](tokens.md#check-the-numbers) |
 
+Use Tab or the arrow keys to switch panels.
 
-`4s (↑324/2.3K ↓156)` shows elapsed time for the turn and usage for the **last completed model request**. The working indicator uses the same counters; a pending request has no final measurements yet. Per-answer figures are saved with new replies and restored on resume. `Σ ↑5.7K/17.2K ↓260` in the footer covers the whole saved session: **uncached input / cache reads**, then total output. It includes all measured model requests, including tool round trips, handoff and keepalive. The split is hidden if any counted request lacks the required data. `/status` shows exact counters and last-turn totals. Under each reply, `↑324/2.3K` means 324 uncached input tokens out of 2.3K total input tokens. Missing cache data shows `↑—/2.3K`. If input or output counts are incomplete, only time is shown. The footer shows **percentage used / window size**, e.g. `~52.1%/872K`. It counts the last request’s input (including cached tokens once) plus its output, not the sum over the session. Between responses, Toki estimates new messages at roughly four characters per token and 1,200 tokens per image. `~` marks an estimated count or reference window. When no window is known, only the token count is shown. See `/context` for the source and counts.
+### Read the counters
+
+| Where | Example | Meaning |
+| --- | --- | --- |
+| Below a reply | `4s (↑324/2.3K ↓156)` | The turn took 4 seconds. The last request used 324 fresh input tokens out of 2.3K input tokens and produced 156 tokens. |
+| Session footer | `Σ ↑5.7K/17.2K ↓260` | 5.7K fresh input, 17.2K cache reads and 260 output tokens across measured requests. |
+| Context bar | `~52.1%/872K` | Estimated share of the window in use, followed by its size. |
+
+The slash means different things: **fresh / total input** below a reply, **fresh / cached input** in the footer. Missing cache data gives `↑—/2.3K` below a reply and hides the footer split. With incomplete input or output counts, the reply shows only elapsed time.
+
+The working indicator uses the last completed request. Saved replies keep their counts on resume. Session totals include tool calls, handoffs and keepalives.
+
+The context bar counts the last input, including cached tokens once, plus output. Between replies, Toki estimates one token per four characters and 1,200 per image. `~` marks an estimate or reference window. If the window is unknown, only the count appears.
+
+### Subscription limits
 
 For ChatGPT, `5h 76% · 7d 38% left` shows the **remaining** subscription allowance when supplied in response headers or stream events. The footer shows remaining percentages on the right. `/status` also shows observation and reset times when available. Toki does not poll a usage endpoint or infer subscription limits from tokens. These samples stay in memory only. They disappear at reset, or after 15 minutes without a known reset time.
 
-If ChatGPT doesn't include limits, the interactive UI checks the installed Codex CLI at startup and every five minutes. After a successful turn it can refresh sooner, at most once per minute. This uses `account/rateLimits/read`, which may contact the Codex backend but does not generate a model response or pass Toki’s chat or credentials to Codex. The CLI must be signed in. Its account can differ from Toki’s, so `/status` identifies that source. The footer shows only the quota windows and percentages. Disable background checks in `/settings` → **Subscription refresh** or set `ui: {subscription_refresh: false}` in YAML. `/status` still requests a manual snapshot. Other providers never trigger these checks.
+If ChatGPT omits limits, Toki checks the signed-in Codex CLI at startup and every five minutes. After a successful turn it can check sooner, at most once per minute. `/status` names the source because Codex may use another account.
 
-- `/context` shows the last input count, the source of the window size and a local breakdown of the current history. Text, tool results, argument strings, encoded images and Responses reasoning items are measured in bytes, not tokens. The breakdown includes the latest reply, unlike the last input count. No model request is made. `/clear` scrolls the prompt to the top without removing history; `/handoff` generates a brief for a fresh chat using one model request.
-- `/status savings` compares captured Bash and MCP text before filtering with the same results in the current model context. It counts bytes once per measured result, not tokens or network traffic. Older results without a recorded size and skipped calls are excluded from both sizes. Filtering, repeat removal and archiving can affect the same result. Restoring context changes the current totals but does not erase recorded compactions. **Cache hit** is the share of session input tokens read from the prompt cache. A dash means the rate is unavailable.
-- `/status` opens a full-screen panel, including while the agent is responding. The panel is a snapshot; reopen it for updated session counters. Savings becomes available after the current operation finishes. **Session** shows the model, project, context, subscription limits, last turn and session totals. Session compares session totals with the last turn. Period tabs show their own totals, activity and model breakdown, including estimated cost per model when available (a dash means unknown); on wide terminals the summary and models appear side by side. Token counts use K/M/B; `tk usage --json` preserves exact values. Use **←/→** or **Tab** for Today, 7 days, 30 days, All time and Savings. Press **P** to switch between all projects and the current directory, **Esc** to return. You can also open `/status week` directly. `tk usage --period today|week|month|all` uses the current directory by default; add `--all-projects` or `--json`. Periods include today in local time. Only saved sessions count. Older requests without dates contribute to All time only. `/usage` is still an alias. [See the terminal card](screenshots/terminal-status.png). **Fresh input** = input − cache read. **Without cache read** = fresh input + output. Session totals include measured requests from interrupted turns, but not history saved before tracking began.
-- `prices` are optional USD per million tokens. Cost estimates require the relevant counters and [prices from config, a fresh catalog or bundled API reference rates](providers.md#token-prices). When known, the price beside an answer is for the whole turn, while the token figures stay per last request. The footer shows the session estimate only when it is known and fits. Estimates include cached input at its configured rate and are not subscription charges.
-- `/cache` shows the last measured hit rate, alert counts and available request prefix diagnostics. Toki reads `prompt_tokens_details.cached_tokens` or `input_tokens_details.cached_tokens` from usage; missing data is not a miss. `/btw`, `/handoff` and summary requests count toward usage but do not replace the cache comparison baseline. An alert can flag history changes after compaction; the provider does not report the cause of a miss.
+The `account/rateLimits/read` call may contact Codex. It sends neither your Toki chat nor your credentials and generates no model response. Other providers skip this check.
+
+Turn off **Subscription refresh** in `/settings` or set `ui: {subscription_refresh: false}`. `/status` still checks on demand.
+
+### Usage reports
+
+`/context` runs locally. Its history breakdown includes the latest reply, unlike the last input count. `/clear` only scrolls the view. `/handoff` spends one request to prepare a brief for a new chat.
+`/status savings` compares captured Bash and MCP text with what remains in context. It counts bytes once per measured result, excluding skipped calls and older results without a size. Restoring context changes these totals but keeps the compaction history. **Cache hit** shows the share of input read from cache. A dash means unknown.
+Open `/status` even during a reply. Reopen it to refresh the [report](screenshots/terminal-status.png). Savings appears when the operation finishes.
+
+- **Session** compares the last turn with the full chat. Totals include measured requests from interrupted turns, but not history from before tracking began.
+- **←/→ or Tab** switches between Today, 7 days, 30 days, All time and Savings. `/status week` opens the weekly view directly.
+- **P** switches between all projects and the current directory. Esc closes the panel.
+
+For exact counts, run `tk usage --period week --json`. Choose `today`, `week`, `month` or `all`. Add `--all-projects` to include other directories. Periods include today in local time. Only saved sessions count. Undated requests appear only in All time.
+
+**Fresh input** = input − cache reads. **Without cache reads** = fresh input + output.
+`prices` are USD per million tokens. Estimates need reported usage and [known rates](providers.md#token-prices). The price beside a reply covers the whole turn. The footer shows the session estimate if it fits. These estimates include cached input at its own rate, not subscription charges.
+
+### Prompt cache
+`/cache` shows the last measured hit rate, alerts and changes to the start of the request. Missing data is not a cache miss. The provider does not explain misses. `/btw`, `/handoff` and summaries count toward usage but do not reset the comparison.
 
 OpenAI Responses uses a stable `prompt_cache_key` across resume, forks and edits on the same connection. New chats get a new key. Each branch has separate `session-id` and `x-client-request-id` headers. Matching identifiers do not guarantee reuse: the prompt prefix (including tool definitions) must also match, and the provider controls routing and expiration.
 
@@ -424,9 +588,18 @@ cache:
 
 OpenAI Responses (including ChatGPT) omits `prompt_cache_retention` unless `24h` or `in-memory` is selected. This is a request, not a confirmed TTL. Extended retention may affect data handling. If a model rejects it, use `auto`; Toki does not silently retry. Local warnings default to 24h for extended retention and 5m otherwise. A model's `cache_warn_after` overrides `warn_after`.
 
-**Keepalive may use quota or incur charges.** With `keepalive: true` in an open interactive chat, after a successful tool-enabled turn, Toki can periodically resend the context with tools disabled and output capped at 16 tokens. The interval is 23h for `24h`, 4m otherwise. The default idle limit is 30m or one interval plus a minute, whichever is longer (24h maximum). Refreshes do not restart this limit. Active work and drafts block refreshes. If the one-minute window passes, Toki waits for a new turn. It also stops on a miss, an error, cancellation or missing usage. Resuming alone never triggers a request. Esc cancels an active refresh. The answer is discarded, and reported usage is included in session totals, separately itemized in `/cache`.
+### Keepalive
 
-The estimate assumes one future cold request and reuse of the last cached portion. Toki requires at least 4,000 input tokens, a previous hit and potential savings above twice the **combined** cost of all refreshes since the last user turn plus the next estimate. The reusable portion is capped at the original hit. API models require configured input, cached and output prices; ChatGPT without prices uses tokens excluding cache reads. This is a heuristic: a refresh always adds total tokens, may miss, and may not extend the cache. `/cache` shows the plan and the age of observed hits, not a guaranteed expiry.
+**Refreshes can cost money or use quota.** With `keepalive: true`, an idle interactive chat can resend context after a successful turn with tools enabled. The refresh disables tools and caps output at 16 tokens. Toki discards the reply but counts its usage in `/cache`.
+
+- Interval: 23 hours for `24h` retention, otherwise 4 minutes.
+- Idle limit: 30 minutes or one interval plus a minute, whichever is longer. Maximum: 24 hours. Refreshes do not reset the timer.
+- Active work and drafts block refreshes. If the one-minute window passes, Toki waits for another turn. Resuming a chat alone never triggers a request.
+- Esc cancels a refresh. A miss, error, cancellation or missing usage stops further refreshes.
+
+Toki considers a refresh only after a cache hit on at least 4,000 input tokens. It compares one future uncached request with reuse of the last cached portion. Estimated savings must exceed twice the cost of all refreshes since the last user turn, including the proposed refresh.
+
+API models need input, cached and output prices. For ChatGPT without prices, Toki counts tokens excluding cache reads. `/cache` shows the plan and the age of observed hits. A refresh always adds tokens and may not extend the cache.
 
 ### Cache example
 
@@ -504,7 +677,11 @@ ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:18765:127.0.0.1:18765 HOST
 
 Then run `TOKI_MCP_CALLBACK_PORT=18765 tk mcp login loop` on the VM. The default is a random local port. Do not share the sign-in or callback URL.
 
-**What the model sees:** Bash alone without MCP. With MCP, `tool_search` and `tool_call` stay in the tool list throughout the chat. Search returns descriptions and input schemas in the conversation (up to five per search, 20 distinct tools per chat). Toki validates each call against the discovered schema before running any tool in its batch. Servers start on demand; connections close after the turn. Use `/mcp tools NAME` to inspect a server without a model request. `/cache` keeps the last miss or drop and the prefix changes observed at that time, even after later hits. A change does not prove why the provider missed.
+### Tool discovery
+
+Without MCP, the model sees Bash only. With MCP, it also sees `tool_search` and `tool_call`. Search returns descriptions and input schemas for up to five tools at a time, with a limit of 20 distinct tools per chat.
+
+Toki validates the entire batch before running any tool. Servers start on demand and disconnect after the turn. Use `/mcp tools NAME` to inspect a server without calling the model.
 
 ## Prompt gallery
 
@@ -519,7 +696,6 @@ Toki reads `~/AGENTS.md` first, then `AGENTS.md` files from the nearest Git root
 In those same directories Toki discovers `.skills/<name>/SKILL.md` and `.agents/skills/<name>/SKILL.md` without installation. Installed `~/.config/toki/skills/` entries win name conflicts, followed by the nearest discovered skill (`.skills` before `.agents/skills`), then plugins. `tk skills info NAME` shows the source. Update and removal only manage installed copies.
 
 Personal `~/AGENTS.md`, individual skill directories and `SKILL.md` files can be symlinks. Project links must resolve inside the project or a trusted shared directory. To opt in to an external collection, link `~/.config/toki/shared` to that directory. Only share a directory whose contents may be sent to the model. Relative skill paths use the resolved file directory. Broken links are skipped. Toki does not update or remove linked skills.
-
 
 **Use trusted workspaces.** Applicable instructions, skill names, paths and YAML front matter `description` values are sent to the model provider. The model can read relevant skill bodies with Bash. Use `--skill` or `/skills` to explicitly load a full skill. These instructions can cause the model to run commands.
 
@@ -579,9 +755,15 @@ Rules are case-sensitive names, prefixes (`'GO*'`) or suffixes (`'*_TOKEN'`); qu
 
 Session directories are private and session files use mode `0600`. Data persists until you delete it. Treat it as sensitive. `$TOKI_OUTPUT` points to the current session's output directory inside Bash.
 
-Toki shortens selected **complete, successful** outputs, including repeated log lines, passing Go and TAP tests, and exact sequential patterns in some diffs and resource listings. For `go test`, the summary counts packages without test files separately. Unexpected lines prevent this summary. For `rg` and `grep`, consecutive matches that differ only by a sequence of numbers can appear as a range. For runs of at least five identical `INFO` or `DEBUG` messages with increasing UTC timestamps (`2026-01-01T10:00:00Z INFO ...`), the preview keeps both ends and reports the omitted count. A shortened result points to its original file. Read that file for literal JSON, YAML or patches. A trailing ` # raw` bypasses folding, not hard limits.
+### Shortened output
 
-When the same Bash command succeeds again with an identical result of at least 1 KiB, only the later copy is abbreviated in model requests. Commands still execute, the journal retains the result, and ` # raw` bypasses this optimization. For repeated `cat relative/path` or `cat -- relative/path` commands, Toki can send a line diff against the previous visible read. Both reads must be complete, unfiltered text with recorded sizes. The new result must be at least 1 KiB, and the diff must cut its size by at least half. After three successive diffs, the next changed read appears in full. If compaction removes the base, Toki rebuilds the preview from visible results. Use `cat relative/path # raw` to request the full current file within the Bash output limit. `/status savings` counts file diffs separately from exact repeats.
+Toki shortens only complete, successful output. See [How Toki saves tokens](tokens.md) for Go test summaries, repeated commands and file diffs.
+
+- Passing TAP tests and some repetitive diffs and resource lists get shorter previews.
+- Consecutive `rg` or `grep` matches that differ only by sequential numbers can appear as a range.
+- For five or more identical `INFO` or `DEBUG` messages with increasing UTC timestamps, Toki keeps both ends and reports how many lines it skipped.
+
+Read the original file linked from the preview for exact JSON, YAML or patches. A trailing ` # raw` bypasses folding, not hard limits. If compaction removes the original file read, Toki rebuilds the preview from visible results. `/status savings` separates file diffs from exact repeats.
 
 Commands run in separate Bash processes. The default limits are 60 seconds and 48,000 bytes of combined output per command, 12 calls per model response and 128 model requests per turn in the interactive TUI (24 in print mode and plain text fallback). The last request is reserved for a text answer or progress report. Exceeding the output limit stops the command; a complete original is not available in that case.
 
@@ -600,7 +782,7 @@ make install # build and install ~/.local/bin/tk
 
 ### README screenshots
 
-Run `make screenshots` from the repository root to regenerate the five PNGs, both themes of the README animation and the Asciinema recording in `docs/screenshots/`. The same command draws both pixel charts from `benchmarks/results.csv` and derives the dark ibis from `docs/mascot.svg`. Run `make screenshots-check` to compare fresh captures with the saved files. Both commands build a temporary `tk` and leave your installed binary alone.
+Run `make screenshots` from the repository root to regenerate the five PNGs, both themes of the README animation and the Asciinema recording in `docs/screenshots/`. The same command draws both pixel charts from `benchmarks/results.csv` and derives the dark ibis from `docs/assets/mascot.svg`. Run `make screenshots-check` to compare fresh captures with the saved files. Both commands build a temporary `tk` and leave your installed binary alone.
 
 The animation plays in the README. To replay the same repair in your terminal, run `asciinema play docs/screenshots/terminal-demo.cast`. Only terminal playback requires Asciinema.
 
@@ -614,4 +796,4 @@ For signed releases the maintainer configures the GitHub Actions variable `TOKI_
 
 ### Social preview
 
-`make social-preview` regenerates [the ibis cover](social-ibis.png) and [the terminal cover](social-terminal.png). Both are 1280 × 640 PNGs under 1 MiB. Upload one under **Settings → General → Social preview** on GitHub. Committing the PNG alone does not update the repository's Open Graph image.
+`make social-preview` regenerates [the ibis cover](assets/social-ibis.png) and [the terminal cover](assets/social-terminal.png). Both are 1280 × 640 PNGs under 1 MiB. Upload one under **Settings → General → Social preview** on GitHub. Committing the PNG alone does not update the repository's Open Graph image.

@@ -5,6 +5,8 @@ SPDX-License-Identifier: Apache-2.0
 
 # Toki benchmarks
 
+[Startup and memory](#startup-and-memory) · [Tool output](#tool-output-size) · [Agent comparison](#results) · [Run it yourself](#reproduce-the-comparison) · [Provider counts](#provider-reported-usage)
+
 ## Startup and memory
 
 [Toki v0.4.1](https://github.com/danilrwx/toki/releases/tag/v0.4.1), Linux ARM64, 100 × 32 pseudoterminal. The unpacked `tk` binary was 18,546,848 bytes (17.7 MiB).
@@ -37,11 +39,17 @@ go test ./internal/agent -run '^$' -bench '^BenchmarkToolPayload$' -benchtime=1x
 | Same rows, one changed line on the second read | 14,022 | 7,227 | 48.5% |
 | Same distinct rows, read twice | 14,014 | 7,096 | 49.4% |
 
-Compare `raw-B` with `sent-B`, not `ns/op`. These are bytes of tool content, including the exit status, not tokens or the size of the full HTTP request. The benchmark checks that shortened previews point to a byte-identical local copy. It normalizes the random filename to ten digits plus `.log` for stable counts. In the last two rows the first read stays intact. The second read contributes 220 bytes for a one-line edit or 89 bytes for an exact repeat. These synthetic inputs illustrate the mechanisms, not an expected average across projects.
+Compare `raw-B` with `sent-B`. Both measure tool content in bytes, including exit status. They do not measure tokens or the full HTTP request.
+
+In the last two rows the first read stays intact. The second adds 220 bytes for a one-line edit or 89 bytes for an exact repeat.
+
+The benchmark checks that the saved copy matches the original byte for byte. It uses a ten-digit filename plus `.log` for stable counts. These examples are synthetic, not project averages.
 
 ## Agent comparison
 
-**Offline replay, not an autonomous coding evaluation.** A loopback Responses API sent one prescribed shell call per step and a final `DONE`. The real agents assembled requests and executed commands against disposable fixtures. No model selected actions, generated code or graded answers. A fixed sequence isolates the cost of prompts, tool definitions and observations. It also prevents an agent from choosing a better strategy.
+Each agent ran the same shell commands in a temporary workspace. A local mock sent one command per step, then `DONE`. No model chose the commands or wrote code.
+
+This measures the size of instructions, tool definitions and results. It cannot tell you which agent solves a task better.
 
 ### Results
 
@@ -86,7 +94,9 @@ The totals weight long traces more heavily. Toki had the smallest total on all 1
 | `large-migration` | Rename a JSON field in eight clients, test each client and run 4,000 assertions together. |
 | `large-debug` | Reproduce dropped zeros, fix a Python converter, regenerate six batches and compare all 1,500 values. |
 
-Each step checks for a marker in the tool result sent back to the mock. The runner records a specific exception for broad log and diff reads when Codex reports truncation and a zero exit code. In this run 15 such results omitted the target marker (two diffs and 13 logs). Later targeted commands checked the missing details for **all** agents. This is not a failure rate: those commands were predetermined, not chosen in response to truncation. No missing markers were observed for Pi or Toki.
+The runner looks for a marker in each result. It allows a missing marker for broad log and diff reads when Codex reports truncation and exits successfully.
+
+Codex omitted 15 markers: two in diffs and 13 in logs. Pi and Toki omitted none. All agents ran the same follow-up checks. Those checks were scripted in advance, so these counts do not measure task failures.
 
 ### Counting method
 
@@ -123,7 +133,9 @@ The nested-instructions reminder is now part of the small system prompt rather t
 
 ### Filter regression check
 
-[Before and after the mixed Go, search and timestamp filters](../benchmarks/filters.csv), the offline runner completed all 16 tasks (147 requests per build) with no missing markers. Estimated total tokens went from 693,723 to 693,740; excluding simulated cache reads, from 103,899 to 103,916. Neither run shows a meaningful advantage. The original task suite does not exercise the three new patterns in the synthetic table above. Unlike the byte benchmark, the runner does not normalize temporary paths.
+[Filter comparison](../benchmarks/filters.csv): both builds finished 16 tasks with 147 requests and no missing markers. Estimated totals rose from 693,723 to 693,740 tokens. Excluding simulated cache reads, they rose from 103,899 to 103,916.
+
+These tasks do not cover the new Go, search and timestamp patterns. Unlike the byte benchmark, the runner leaves temporary paths unchanged.
 
 ## Provider-reported usage
 

@@ -122,20 +122,20 @@ func TestGallery(t *testing.T) {
 	checkArtifact(t, filepath.Join(out, "terminal-demo-light.gif"), light)
 
 	chart := benchmarkChart(t)
-	checkArtifact(t, "../../docs/benchmark-pixel-light.svg", chart)
+	checkArtifact(t, "../../docs/assets/benchmark-pixel-light.svg", chart)
 
 	// Keep the ibis pixels and the chart scales identical in both themes.
 	night := strings.NewReplacer(
 		"#304b43", "#f3ddba", "#708183", "#849bb0",
 		"#535f5b", "#acb8c5", "#bdc9c4", "#45545a",
 	)
-	checkArtifact(t, "../../docs/benchmark-pixel-dark.svg", []byte(night.Replace(string(chart))))
+	checkArtifact(t, "../../docs/assets/benchmark-pixel-dark.svg", []byte(night.Replace(string(chart))))
 
-	ibis, err := os.ReadFile("../../docs/mascot.svg")
+	ibis, err := os.ReadFile("../../docs/assets/mascot.svg")
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkArtifact(t, "../../docs/mascot-dark.svg", []byte(night.Replace(string(ibis))))
+	checkArtifact(t, "../../docs/assets/mascot-dark.svg", []byte(night.Replace(string(ibis))))
 }
 
 func checkArtifact(t *testing.T, file string, data []byte) {

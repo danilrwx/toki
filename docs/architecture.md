@@ -3,9 +3,15 @@ Copyright 2026 Daniil Antoshin
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Working on Toki
+# Code map
 
-`cmd/tk` starts one process. `internal/cli` parses flags, loads `internal/config` and either runs a print session or calls `internal/tui.Run`. Only `tui` owns Bubble Tea state. Both modes use `internal/terminal` for presentation and `internal/agent` for conversation state. None of those packages imports `cli`.
+`cmd/tk` starts Toki. `internal/cli` reads flags and configuration, then runs a print session or starts `internal/tui.Run`.
+
+- `internal/agent` owns the conversation in both modes.
+- `internal/terminal` formats output for both modes.
+- `internal/tui` owns Bubble Tea state.
+
+None of these packages imports `cli`. Paths below start at `internal/`.
 
 ## Where changes belong
 

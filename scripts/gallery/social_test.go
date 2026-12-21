@@ -48,7 +48,7 @@ func TestSocialPreview(t *testing.T) {
 		if buf.Len() >= 1<<20 {
 			t.Fatalf("%s cover is too large for GitHub: %d bytes", variant, buf.Len())
 		}
-		if err := os.WriteFile(filepath.Join("../../docs", "social-"+variant+".png"), buf.Bytes(), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join("../../docs/assets", "social-"+variant+".png"), buf.Bytes(), 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -95,7 +95,7 @@ func (c cover) round(x, y, w, h, r float32, ink color.Color) {
 // wordmark and one-pixel frame. Feather the edges into the cover background.
 func (c cover) ibis(t *testing.T) {
 	t.Helper()
-	file, err := os.Open("../../docs/toki-readme.gif")
+	file, err := os.Open("../../docs/assets/toki-readme.gif")
 	if err != nil {
 		t.Fatal(err)
 	}
