@@ -102,6 +102,10 @@ func (c *chat) suggest() {
 	c.selected = 0
 
 	text := c.editor.Value()
+	if !c.modelMenu() {
+		c.importChatID = ""
+	}
+
 	if !strings.HasPrefix(text, "/skills ") {
 		c.skillError = ""
 		c.skillInfo = nil

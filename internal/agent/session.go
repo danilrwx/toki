@@ -49,6 +49,7 @@ type Session struct {
 // sessionMeta is the on-disk contract. Journal messages, writer state,
 // selection reservations and locks never enter session.json.
 type sessionMeta struct {
+	ImportID            string            `json:"import_id,omitempty"`
 	Pinned              bool              `json:"pinned,omitempty"`
 	DraftOnly           bool              `json:"draft_only,omitempty"`
 	Compactions         int               `json:"compactions,omitempty"`
@@ -154,12 +155,12 @@ func (current *Session) OpenSaved(name string) (*Session, error) {
 
 	n := len(s.Messages)
 
-	valid := n > 0 && s.Messages[0].Role == "system" && s.Alias != ""
+	valid := n > 0 && s.Messages[0].Role == "system" && (s.Alias != "" || s.NeedsImportModel())
 	if valid && n == 1 {
 		valid = len(s.Failures) > 0 || s.DraftOnly && !s.emptyDraft()
 	} else if valid {
 		last := s.Messages[n-1]
-		valid = n >= 3 && last.Role == "assistant" || last.Role == "user" && last.LocalBash
+		valid = (n >= 3 || s.ImportID != "") && last.Role == "assistant" || last.Role == "user" && (last.LocalBash || s.ImportID != "")
 	}
 
 	if !valid {
@@ -262,22 +263,12 @@ func (s *Session) StartWithPolicy(model Model, alias string, emit Emit, instruct
 		a.usage = s.LastTurn
 		a.AddSkill(instructions)
 	} else {
-		if err := os.MkdirAll(s.root, 0o700); err != nil {
+		if err := s.create(); err != nil {
 			return nil, err
 		}
 
-		dir, err := os.MkdirTemp(s.root, "chat-")
-		if err != nil {
-			return nil, err
-		}
-
-		s.dir = dir
 		s.Messages = a.session.Messages
-
 		a.session = s
-		if err := s.acquire(); err != nil {
-			return nil, err
-		}
 	}
 
 	if s.HasTurns() && s.contextSize() == 0 {
@@ -389,4 +380,74 @@ func (s *Session) TakeSelectionError() error {
 	s.selectionErr = nil
 
 	return err
+}
+
+func (s *Session) create() error {
+	if err := os.MkdirAll(s.root, 0o700); err != nil {
+		return err
+	}
+
+	dir, err := os.MkdirTemp(s.root, "chat-")
+	if err != nil {
+		return err
+	}
+
+	s.dir = dir
+
+	return s.acquire()
+}
+
+func (s *Session) NeedsImportModel() bool {
+	return s.ImportID != "" && s.Endpoint == "" && s.Binding == "" && s.Alias == ""
+}
+
+// BindImport records an explicit choice before normal resume checks run.
+func (s *Session) BindImport(model Model, alias string) error {
+	if !s.NeedsImportModel() || alias == "" || model.ID == "" {
+		return errors.New("expected an unbound import and a selected model")
+	}
+
+	s.Alias, s.ModelID = alias, model.ID
+	s.Endpoint, s.Binding = endpointID(model), connectionID(model)
+
+	return s.save()
+}
+
+// ImportedMessage is historical text, never an executable tool call.
+type ImportedMessage struct{ Role, Text string }
+
+// ImportConversation saves a new chat without selecting it for --continue.
+func (s *Session) ImportConversation(importID string, history []ImportedMessage) error {
+	if s.dir != "" || len(s.Messages) != 0 {
+		return errors.New("import requires a new chat")
+	}
+
+	if importID == "" || len(history) == 0 {
+		return errors.New("no conversation text found; check the source format")
+	}
+
+	for _, m := range history {
+		if m.Role != "user" && m.Role != "assistant" {
+			return errors.New("invalid conversation role")
+		}
+	}
+
+	if err := s.create(); err != nil {
+		return err
+	}
+
+	s.Messages = []message{{Role: "system", Content: prompt}}
+	for _, m := range history {
+		s.Messages = append(s.Messages, message{Role: m.Role, Content: m.Text})
+	}
+
+	s.ContextTokens = estimateTokens(s.projection())
+	s.Estimated = true
+
+	s.ImportID = importID
+	if s.Title == "" && history[0].Role == "assistant" {
+		s.Title = promptTitle(history[0].Text)
+	}
+
+	return s.save()
 }

@@ -94,6 +94,7 @@ type chat struct {
 	lastEscape     time.Time
 	statsPanel     *statsPanel
 	lastAnswer     string
+	importChatID   string
 	nextModel      *modelChoice
 	nextEffort     *string
 	nextTitle      *string

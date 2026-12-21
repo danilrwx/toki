@@ -71,6 +71,20 @@ func (c *chat) selectModel(arg string) tea.Cmd {
 		return nil
 	}
 
+	if id := c.importChatID; id != "" {
+		if !c.modelMenu() || len(c.menu) == 0 || c.menu[c.selected].value != "/model "+alias {
+			return nil
+		}
+
+		c.restoreDraft()
+
+		if err := c.resume(id, alias); err != nil {
+			c.add("! " + err.Error())
+		}
+
+		return nil
+	}
+
 	p := modelChoice{alias: alias, model: model, approved: c.sharesChat(model)}
 	// Only an explicit /model target or a visible picker selection can move history.
 	if p.approved {
@@ -269,7 +283,12 @@ func (c *chat) modelView() string {
 		}
 	}
 
-	return c.choicePanel("Select model · this chat", q, "↑↓ Select · ←→ Reasoning · Enter Apply · Ctrl+D Default · Esc Cancel", details, func(item choice) string {
+	title := "Select model · this chat"
+	if c.importChatID != "" {
+		title = "Select model · imported chat"
+	}
+
+	return c.choicePanel(title, q, "↑↓ Select · ←→ Reasoning · Enter Apply · Ctrl+D Default · Esc Cancel", details, func(item choice) string {
 		alias := modelLabel(item)
 
 		left := alias

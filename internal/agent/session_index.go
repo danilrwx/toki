@@ -28,6 +28,7 @@ import (
 )
 
 type Summary struct {
+	ImportID                 string `json:"-"`
 	route                    referenceRoute
 	Pinned, Running, Draft   bool
 	Total                    Usage
@@ -139,8 +140,12 @@ func (s *Session) List() ([]Summary, error) {
 		}
 
 		saved := Session{dir: path}
-		if saved.loadMeta() != nil || saved.Alias == "" || saved.emptyDraft() {
+		if saved.loadMeta() != nil || saved.Alias == "" && !saved.NeedsImportModel() || saved.emptyDraft() {
 			continue
+		}
+
+		if saved.NeedsImportModel() {
+			saved.Alias = "imported"
 		}
 
 		if saved.Title == "" && saved.readTitle() != nil {
@@ -148,7 +153,7 @@ func (s *Session) List() ([]Summary, error) {
 		}
 
 		if saved.Title != "" {
-			list = append(list, Summary{route: s.routeFrom(&saved), Pinned: saved.Pinned, Running: saved.Running, Draft: saved.DraftOnly, Total: saved.Total, ID: dir.Name(), Title: saved.Title, Parent: saved.Parent, Alias: saved.Alias, Updated: updated, Current: dir.Name() == s.ID(), dir: saved.dir})
+			list = append(list, Summary{ImportID: saved.ImportID, route: s.routeFrom(&saved), Pinned: saved.Pinned, Running: saved.Running, Draft: saved.DraftOnly, Total: saved.Total, ID: dir.Name(), Title: saved.Title, Parent: saved.Parent, Alias: saved.Alias, Updated: updated, Current: dir.Name() == s.ID(), dir: saved.dir})
 		}
 	}
 

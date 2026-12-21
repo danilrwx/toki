@@ -333,6 +333,22 @@ In `@` and `@@` menus, Ctrl+P selects the previous match and Ctrl+N the next. Ta
 
 ## Sessions
 
+Import all local conversations from one agent. No model, configuration or sign-in is required.
+
+| Command | Session directory |
+|---|---|
+| `tk import pi` | `~/.pi/agent/sessions/` |
+| `tk import claude` | `~/.claude/projects/` |
+| `tk import codex` | `~/.codex/sessions/` |
+
+`PI_CODING_AGENT_DIR`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` override the respective agent directories. Toki reads the working directory from the Pi session header, the first available Claude message `cwd` (or the matching `projectPath` in `sessions-index.json`), or the Codex `session_meta` record (or first `turn_context`). It resolves symlinks but keeps nested directories and worktrees separate. It never guesses a path from an encoded directory name.
+
+Toki leaves the source files untouched. Run `/resume` in the original working directory to choose an imported chat and its model. A repeat run skips previously imported session IDs (filenames if no ID is available) for that source and directory, even if the conversation has changed. Missing projects, unreadable files, invalid records, suspected secrets and empty conversations count as skipped.
+
+Each import creates a separate chat without changing `--continue`. Review it with `tk export ID`, then choose a model in `/resume` or run `tk --session ID --model MODEL` to continue. Import is offline. Continuing sends history to the selected model, so check the text for secrets and untrusted instructions first.
+
+Toki reads Codex `event_msg` user and agent messages or Pi and Claude user and assistant text in file order. It skips tool calls, tool results, images and reasoning. It does not replay commands, reconstruct branches, copy project files or sync with desktop apps. Limits: 16 MiB per JSONL line, 8 MiB of text and 50,000 messages.
+
 `/export` creates a private, timestamped Markdown or standalone HTML file in the project. `tk export [ID]` writes Markdown to stdout (latest by default); use `tk export --format html --output chat.html` for a new file. The default omits commands, tool results and images. `--mode commands` includes recorded commands; `--mode full` also includes saved tool results and local Bash entries. Review any export for secrets before sharing.
 
 On resume, the transcript shows saved turn errors and warnings about commands that may have run. These local diagnostics are not sent to the model. Toki stores recognized error codes or a generic failure category, not raw server errors.

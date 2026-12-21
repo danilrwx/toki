@@ -190,6 +190,10 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 	resume := session.Saved()
 	defer session.Close()
 
+	if alias == "" && session.NeedsImportModel() {
+		return errors.New("choose a model for this imported chat in /resume or specify --model")
+	}
+
 	if alias == "" {
 		alias = session.Alias
 	}
@@ -225,6 +229,12 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 	model, alias, err := cfg.SelectModel(alias)
 	if err != nil {
 		return err
+	}
+
+	if session.NeedsImportModel() {
+		if err := session.BindImport(model, alias); err != nil {
+			return err
+		}
 	}
 
 	if interactive {

@@ -253,6 +253,9 @@ func (paths appPaths) services(version string, in *os.File, out, log io.Writer) 
 		sessions.Commands = append(sessions.Commands, child)
 	}
 
+	importCmd := leaf("import", "Import local sessions from Pi, Claude Code or Codex CLI", "pi|claude|codex", 1, 1, func(ctx context.Context, c *command.Command) error {
+		return paths.importChats(ctx, c.Args().First(), out)
+	})
 	export := leaf("export", "Export a saved conversation (latest by default)", "[ID]", 0, 1, func(_ context.Context, c *command.Command) error {
 		id := c.Args().First()
 
@@ -304,7 +307,7 @@ func (paths appPaths) services(version string, in *os.File, out, log io.Writer) 
 
 			return nil
 		}),
-		configs, sessions, export, usageCmd, paths.extensionCommands(out), paths.pluginCommands(out), paths.skillCommands(out),
+		configs, sessions, importCmd, export, usageCmd, paths.extensionCommands(out), paths.pluginCommands(out), paths.skillCommands(out),
 	}
 }
 

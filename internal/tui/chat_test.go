@@ -2190,3 +2190,59 @@ func TestOpenSkillsPanel(t *testing.T) {
 		t.Fatal(c.View())
 	}
 }
+
+func TestResumeImportedConversation(t *testing.T) {
+	c := testChat(t)
+	home := c.workspace.Root
+	start := func() *agent.Session {
+		t.Helper()
+
+		s, err := agent.OpenSessionAt(home, home, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return s
+	}
+
+	imported := start()
+	if err := imported.ImportConversation("test", []agent.ImportedMessage{{Role: "user", Text: "pending question"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	id := imported.ID()
+	imported.Close()
+
+	base := start()
+
+	a, err := base.Start(c.cfg.Models["main"], "main", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer base.Close()
+
+	c.agent = a
+	for _, key := range []tea.KeyType{tea.KeyEsc, tea.KeyEnter} {
+		if err := c.resume(id, ""); err != nil {
+			t.Fatal(err)
+		}
+
+		if !strings.Contains(c.View(), "imported chat") || c.agent != a {
+			t.Fatal(c.View())
+		}
+
+		c.setInput("/model other")
+		c.Update(tea.KeyMsg{Type: key})
+
+		if key == tea.KeyEsc && (c.importChatID != "" || c.agent != a) {
+			t.Fatal("cancel switched chats")
+		}
+	}
+
+	s := c.agent.Session()
+	defer s.Close()
+
+	if s.ID() != id || s.Alias != "other" || !strings.Contains(c.content, "pending question") {
+		t.Fatal(s.ID(), s.Alias, c.content)
+	}
+}

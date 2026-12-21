@@ -142,7 +142,7 @@ func (c *chat) startAgent(s *agent.Session, model agent.Model, alias string, nam
 	return a, nil
 }
 
-func (c *chat) resume(id string) error {
+func (c *chat) resume(id, chosen string) error {
 	if err := c.saveDraft(); err != nil {
 		return err
 	}
@@ -157,7 +157,23 @@ func (c *chat) resume(id string) error {
 		return nil
 	}
 
-	model, alias, err := c.cfg.SelectModel(next.Alias)
+	if next.NeedsImportModel() && chosen == "" {
+		next.Close()
+		c.setInput("/model ")
+		c.importChatID = id
+
+		return nil
+	}
+
+	if !next.NeedsImportModel() {
+		chosen = next.Alias
+	}
+
+	model, alias, err := c.cfg.SelectModel(chosen)
+	if err == nil && next.NeedsImportModel() {
+		err = next.BindImport(model, alias)
+	}
+
 	if err != nil {
 		next.Close()
 		return err
@@ -201,7 +217,7 @@ func (c *chat) browserKey(k tea.KeyMsg) tea.Cmd {
 			c.recordSlashUsage("/resume", time.Now())
 			c.restoreDraft()
 
-			if err := c.resume(id); err != nil {
+			if err := c.resume(id, ""); err != nil {
 				c.add("! " + err.Error())
 			}
 		}

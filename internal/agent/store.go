@@ -456,7 +456,7 @@ func recoverSelection(root string) (string, error) {
 
 		// Only pre-marker conversations participate in legacy recovery.
 		legacyCandidate := Session{dir: dir}
-		if best == "" && meta.ModTime().After(modified) && legacyCandidate.loadMeta() == nil && !legacyCandidate.DraftOnly {
+		if best == "" && meta.ModTime().After(modified) && legacyCandidate.loadMeta() == nil && !legacyCandidate.DraftOnly && legacyCandidate.ImportID == "" {
 			legacy, modified = entry.Name(), meta.ModTime()
 		}
 	}
