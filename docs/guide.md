@@ -172,7 +172,7 @@ The activity line shows total elapsed time, the current action and its elapsed t
 
 The input hint distinguishes shared and private Bash output. During a response, the hint explains how to redirect the current task or queue a new one.
 
-**Local Bash.** At an idle prompt, enter `!git status` to share a result with the next model request, or `!!git status` to keep it out of the journal and model context. Both run immediately in the project with the configured Bash environment, timeout and output limit. Pasted and multiline commands require a second Enter. Esc cancels the process but cannot undo its effects. `!!` is not a sandbox: files and changes remain accessible to later commands.
+**Local Bash.** At an idle prompt, enter `!git status` to share a result with the next model request, or `!!git status` to keep it out of the journal and model context. Both run immediately in the project with the configured Bash environment and output limit. Pasted and multiline commands require a second Enter. Esc cancels the process but cannot undo its effects. `!!` is not a sandbox: files and changes remain accessible to later commands.
 
 **Secret warning.** Toki checks outgoing prompt text locally, including expanded pastes, queue entries and steering. For a likely key, token or password, edit the text or repeat the same send shortcut to confirm. Noninteractive requests fail instead. `!` runs locally but withholds a suspected secret from the conversation. These checks are heuristic. They don't inspect images or automatically screen agent tool calls and results.
 
@@ -760,7 +760,7 @@ Session directories are private and session files use mode `0600`. Data persists
 
 ### Shortened output
 
-Toki shortens only complete, successful output. See [How Toki saves tokens](tokens.md) for Go test summaries, repeated commands and file diffs.
+Toki applies content-aware folding only to complete, successful output. See [How Toki saves tokens](tokens.md) for Go test summaries, repeated commands and file diffs.
 
 - Passing TAP tests and some repetitive diffs and resource lists get shorter previews.
 - Consecutive `rg` or `grep` matches that differ only by sequential numbers can appear as a range.
@@ -768,7 +768,11 @@ Toki shortens only complete, successful output. See [How Toki saves tokens](toke
 
 Read the original file linked from the preview for exact JSON, YAML or patches. A trailing ` # raw` bypasses folding, not hard limits. If compaction removes the original file read, Toki rebuilds the preview from visible results. `/status savings` separates file diffs from exact repeats.
 
-Commands run in separate Bash processes. The default limits are 60 seconds and 48,000 bytes of combined output per command, 12 calls per model response and 128 model requests per turn in the interactive TUI (24 in print mode and plain text fallback). The last request is reserved for a text answer or progress report. Exceeding the output limit stops the command; a complete original is not available in that case.
+Commands run in separate Bash processes. Toki sets no time limit on Bash commands. Press Esc to stop a running command in the TUI. Toki allows 12 calls per model response and 128 model requests per turn in the interactive TUI (24 in print mode and plain text fallback). The last request is reserved for a text answer or progress report.
+
+If Bash arguments or an MCP call fail validation, Toki rejects the entire batch before execution. It asks the model to correct the batch up to three times in a row within the turn’s request limit. A valid batch resets the counter. Toki does not automatically rerun commands that exit with an error.
+
+Large output does not stop a command. Above 48,000 bytes of combined stdout and stderr, Toki shows the first and last 24,000 bytes and the number of bytes omitted. It saves the first 16 MiB in a private session file and reports truncation or a save failure. Use the quoted `$TOKI_OUTPUT` path from the result with `grep` or `sed` to inspect the log without rerunning the command. Logs may contain secrets and persist until you delete the session. Toki does not save output files for `!!` commands.
 
 ## Development
 

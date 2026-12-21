@@ -15,68 +15,153 @@
 package agent
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"time"
 )
 
-const outputLimit = 48000
+const (
+	outputLimit     = 48000
+	outputFileLimit = 16 << 20
+)
 
+// Keep the first half and a rolling last half. Spill only on the first
+// overflow; a full disk must not change the command's exit status.
 type limitedOutput struct {
-	buf     bytes.Buffer
-	limited bool
-	cancel  context.CancelFunc
+	dir     string
+	buf     []byte
+	total   int64
+	file    *os.File
+	fileErr error
+}
+
+func (o *limitedOutput) save(p []byte, offset int64) {
+	if o.file == nil || o.fileErr != nil || offset >= outputFileLimit {
+		return
+	}
+
+	p = p[:min(int64(len(p)), outputFileLimit-offset)]
+
+	n, err := o.file.Write(p)
+	if err == nil && n != len(p) {
+		err = io.ErrShortWrite
+	}
+
+	o.fileErr = err
 }
 
 func (o *limitedOutput) Write(p []byte) (int, error) {
 	n := len(p)
-	if left := outputLimit - o.buf.Len(); n > left {
-		p = p[:left]
-		o.limited = true
-		o.cancel()
+	before := o.total
+
+	o.total += int64(n)
+	if o.total <= outputLimit {
+		o.buf = append(o.buf, p...)
+		return n, nil
 	}
 
-	_, err := o.buf.Write(p)
+	if before <= outputLimit && o.dir != "" {
+		o.file, o.fileErr = os.CreateTemp(o.dir, "*.log")
+		o.save(o.buf, 0)
+	}
 
-	return n, err
+	o.save(p, before)
+
+	if len(o.buf) < outputLimit {
+		k := outputLimit - len(o.buf)
+		o.buf = append(o.buf, p[:k]...)
+		p = p[k:]
+	}
+	// Tail positions are indexed by absolute byte offset after the initial buffer.
+	tail := o.buf[outputLimit/2:]
+	if len(p) > len(tail) {
+		p = p[len(p)-len(tail):]
+	}
+
+	pos := (o.total - int64(len(p)) - outputLimit) % int64(len(tail))
+	k := copy(tail[pos:], p)
+	copy(tail, p[k:])
+
+	return n, nil
+}
+
+func (o *limitedOutput) discard() {
+	if o.file != nil {
+		_ = o.file.Close()
+		_ = os.Remove(o.file.Name())
+	}
+}
+
+func (o *limitedOutput) result() (string, bool) {
+	if o.total <= outputLimit {
+		return string(o.buf), false
+	}
+
+	if o.file != nil {
+		if err := o.file.Close(); o.fileErr == nil {
+			o.fileErr = err
+		}
+	}
+
+	note := fmt.Sprintf("%d bytes omitted", o.total-outputLimit)
+	switch {
+	case o.fileErr != nil:
+		if o.file != nil {
+			_ = os.Remove(o.file.Name())
+		}
+
+		note += "; saving full output failed"
+	case o.file != nil:
+		path := `"$TOKI_OUTPUT/` + filepath.Base(o.file.Name()) + `"`
+		if o.total > outputFileLimit {
+			note += "; saved output truncated at 16 MiB: " + path
+		} else {
+			note += "; full output: " + path
+		}
+	}
+
+	tail := o.buf[outputLimit/2:]
+	pos := (o.total - outputLimit) % int64(len(tail))
+
+	return string(o.buf[:outputLimit/2]) + "\n[" + note + "]\n" + string(tail[pos:]) + string(tail[:pos]), true
 }
 
 type shell interface {
 	Run(context.Context, string, []string) (shellOutput, error)
 }
 type (
-	systemShell struct{ dir string }
+	systemShell struct{ dir, outputDir string }
 	shellOutput struct {
-		filteredBytes     int
-		Text              string
-		ExitCode          int
-		Limited, TimedOut bool
+		filteredBytes int
+		Text          string
+		ExitCode      int
+		Limited       bool
 	}
 )
 
-func (o shellOutput) success() bool { return o.ExitCode == 0 && !o.Limited && !o.TimedOut }
+func (o shellOutput) success() bool { return o.ExitCode == 0 }
 
 func (o shellOutput) String() string {
 	note := ""
 	if o.Limited {
 		note = " (output limited)"
-	} else if o.TimedOut {
-		note = " (timeout)"
 	}
 
 	return fmt.Sprintf("exit %d%s\n%s", o.ExitCode, note, o.Text)
 }
 
 func (a *Agent) bash(ctx context.Context, command string) (shellOutput, error) {
-	result, err := a.runShell(ctx, command)
-	if err == nil && result.success() {
+	result, err := a.runShell(ctx, command, false)
+	if err == nil && result.success() && !result.Limited {
 		before := len(result.Text)
 		result.Text = a.preview(command, result.Text)
 		result.filteredBytes = before - len(result.Text)
@@ -86,10 +171,7 @@ func (a *Agent) bash(ctx context.Context, command string) (shellOutput, error) {
 }
 
 func (sh systemShell) Run(parent context.Context, command string, env []string) (shellOutput, error) {
-	ctx, cancel := context.WithTimeout(parent, time.Minute)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, "bash", "--noprofile", "--norc", "-c", command)
+	cmd := exec.CommandContext(parent, "bash", "--noprofile", "--norc", "-c", command)
 
 	cmd.Dir = sh.dir
 	cmd.Env = env
@@ -97,32 +179,46 @@ func (sh systemShell) Run(parent context.Context, command string, env []string) 
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
-	out := &limitedOutput{cancel: cancel}
+	out := &limitedOutput{dir: sh.outputDir}
 	cmd.Stdout, cmd.Stderr = out, out
 	err := cmd.Run()
 
 	if parent.Err() != nil {
+		out.discard()
 		return shellOutput{}, parent.Err()
 	}
 
-	timeout := errors.Is(ctx.Err(), context.DeadlineExceeded)
-
 	var exit *exec.ExitError
-	if err != nil && !timeout && !out.limited && !errors.As(err, &exit) {
+	if cmd.ProcessState == nil || (err != nil && !errors.As(err, &exit)) {
+		out.discard()
 		return shellOutput{}, err
 	}
 
-	if cmd.ProcessState == nil {
-		return shellOutput{}, err
+	text, limited := out.result()
+	text = strings.ToValidUTF8(text, "�")
+
+	result := shellOutput{Text: text, ExitCode: cmd.ProcessState.ExitCode(), Limited: limited}
+	if limited {
+		// Leave room for the exit status when counting bytes on 32-bit builds.
+		result.filteredBytes = int(min(out.total, int64(math.MaxInt-128))) - len(text)
 	}
 
-	return shellOutput{Text: strings.ToValidUTF8(out.buf.String(), "�"), ExitCode: cmd.ProcessState.ExitCode(), Limited: out.limited, TimedOut: timeout}, nil
+	return result, nil
 }
 
-func (a *Agent) runShell(ctx context.Context, command string) (shellOutput, error) {
+func (a *Agent) runShell(ctx context.Context, command string, private bool) (shellOutput, error) {
 	executor := a.shell
 	if executor == nil {
-		executor = systemShell{}
+		sh := systemShell{}
+		if a.session != nil {
+			sh.dir = a.session.paths.cwd
+		}
+
+		if !private {
+			sh.outputDir = a.outputDir
+		}
+
+		executor = sh
 	}
 
 	parent := os.Environ()

@@ -40,17 +40,18 @@ func TestRepairArguments(t *testing.T) {
 			}
 
 			step := count.Add(1)
-			if step == 3 && !strings.Contains(req.Messages[len(req.Messages)-1].Content, "rejected") {
+			// Two rejected sequences separated by a valid batch each get three corrections.
+			if step >= 3 && step != 6 && !strings.Contains(req.Messages[len(req.Messages)-1].Content, "rejected") {
 				t.Error("missing correction")
 			}
 
-			if step == 4 {
+			if step == 9 {
 				_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"done"}}]}`))
 				return
 			}
 
-			if step == 2 || step == 3 && fail {
-				_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"b","type":"function","function":{"name":"bash","arguments":"{\"command\":\"echo skipped\"}"}},{"id":"c","type":"function","function":{"name":"bash","arguments":"{}"}}]}}]}`))
+			if step != 1 && (step != 5 || fail) {
+				_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"b","type":"function","function":{"name":"bash","arguments":"{\"command\":\"echo skipped\"}"}},{"id":"c","type":"function","function":{"name":"bash","arguments":"{\"command\":\"echo invalid\",\"timeout\":30}"}}]}}]}`))
 				return
 			}
 
@@ -65,10 +66,10 @@ func TestRepairArguments(t *testing.T) {
 		server.Close()
 
 		if fail {
-			if !errors.Is(err, errArguments) || count.Load() != 3 || len(a.session.Messages) != 5 || a.session.Messages[3].Role != "tool" || strings.Join(calls, ",") != "echo ok" {
+			if !errors.Is(err, errArguments) || count.Load() != 5 || len(a.session.Messages) != 5 || a.session.Messages[3].Role != "tool" || strings.Join(calls, ",") != "echo ok" {
 				t.Fatal(err, calls)
 			}
-		} else if err != nil || answer != "done" || len(a.session.Messages) != 7 || strings.Join(calls, ",") != "echo ok,echo ok" {
+		} else if err != nil || count.Load() != 9 || answer != "done" || len(a.session.Messages) != 7 || strings.Join(calls, ",") != "echo ok,echo ok" {
 			t.Fatal(err, answer, calls)
 		}
 	}

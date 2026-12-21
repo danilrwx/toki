@@ -131,10 +131,17 @@ func TestMCPBatchRejectsBeforeBash(t *testing.T) {
 	a := New(Model{}, func(ToolEvent) { t.Fatal("executed a rejected batch") }, "")
 	a.SetServers(mcp.Servers{"demo": {URL: "https://fixture.invalid"}})
 
+	requests := 0
+
 	a.backend = modelFunc(func(_ context.Context, _ modelRequest) (completion, error) {
+		requests++
 		return completion{message: message{Role: "assistant", Calls: []call{invocationFor("a", "bash", `{"command":"echo test"}`), invocationFor("b", "tool_call", `{"name":"mcp__demo__unknown","arguments":{}}`)}}}, nil
 	})
 	if _, err := a.Turn(t.Context(), "task"); err == nil {
 		t.Fatal("accepted unknown tool")
+	}
+
+	if requests != 4 {
+		t.Fatalf("got %d requests, want initial request and three corrections", requests)
 	}
 }

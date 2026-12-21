@@ -67,7 +67,7 @@ func (c *chat) localBash(value string) tea.Cmd {
 	a := c.agent
 
 	return c.begin(runningShell, func(ctx context.Context) tea.Msg {
-		out, err := a.RunLocal(ctx, command)
+		out, err := a.RunLocal(ctx, command, private)
 		return shellResult{command, out, private, err}
 	})
 }

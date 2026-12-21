@@ -98,7 +98,7 @@ func TestPrint(t *testing.T) {
 
 				last := req.Messages[len(req.Messages)-1]
 				if last.Role == "tool" {
-					if last.ID != "a" || mode == "bash" && last.Content != "exit 0\n42\n" || mode == "limit" && !strings.Contains(last.Content, "output limited") {
+					if last.ID != "a" || mode == "bash" && last.Content != "exit 0\n42\n" || mode == "limit" && (!strings.HasPrefix(last.Content, "exit 0 (output limited)") || !strings.Contains(last.Content, `full output: "$TOKI_OUTPUT/`)) {
 						t.Errorf("bad tool response %.60q", last.Content)
 					}
 
@@ -113,7 +113,7 @@ func TestPrint(t *testing.T) {
 				case "invalid":
 					name = "unknown"
 				case "limit":
-					command = "yes hi"
+					command = "head -c 50000 /dev/zero"
 				case "truncated":
 					reason = "length"
 				}

@@ -103,7 +103,7 @@ func TestLocalBashResume(t *testing.T) {
 
 	const command = "echo one >> runs; cat runs"
 
-	out, err := a.RunLocal(t.Context(), command)
+	out, err := a.RunLocal(t.Context(), command, false)
 	if err != nil || out != "exit 0\none\n" || s.Saved() {
 		t.Fatal(err)
 	}

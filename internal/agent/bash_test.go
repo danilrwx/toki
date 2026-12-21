@@ -15,8 +15,14 @@
 package agent
 
 import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestBashSSHAgent(t *testing.T) {
@@ -113,5 +119,181 @@ func TestConfiguredBashProxy(t *testing.T) {
 		if !slices.Equal(e.build(parent, ""), want) {
 			t.Fatal(mode)
 		}
+	}
+}
+
+func TestBashLongOutput(t *testing.T) {
+	dir := t.TempDir()
+	a := &Agent{outputDir: dir}
+
+	got, err := a.bash(t.Context(), `printf START; head -c 50000 /dev/zero | tr '\0' x; printf END`)
+	if err != nil || got.ExitCode != 0 || !got.Limited || !strings.HasPrefix(got.Text, "START") || !strings.HasSuffix(got.Text, "END") {
+		t.Fatalf("unexpected result: %v, exit %d", err, got.ExitCode)
+	}
+
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("files: %v %v", files, err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(dir, files[0].Name()))
+	if err != nil || string(data) != "START"+strings.Repeat("x", 50000)+"END" {
+		t.Fatalf("bad full output: %v %d", err, len(data))
+	}
+
+	info, err := files[0].Info()
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("file permissions: %v %v", info, err)
+	}
+}
+
+func TestBashOutputSaveFailure(t *testing.T) {
+	a := &Agent{outputDir: filepath.Join(t.TempDir(), "missing")}
+
+	got, err := a.bash(t.Context(), `head -c 50000 /dev/zero; printf END`)
+	if err != nil || got.ExitCode != 0 || !strings.Contains(got.Text, "saving full output failed") || !strings.HasSuffix(got.Text, "END") {
+		t.Fatalf("unexpected result: %v, exit %d", err, got.ExitCode)
+	}
+}
+
+func TestBashOutputFileLimit(t *testing.T) {
+	dir := t.TempDir()
+	o := &limitedOutput{dir: dir}
+	_, _ = o.Write([]byte(strings.Repeat("x", outputFileLimit+1)))
+	text, limited := o.result()
+
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 1 {
+		t.Fatal(err)
+	}
+
+	info, err := files[0].Info()
+	if err != nil || info.Size() != outputFileLimit || !limited || !strings.Contains(text, "truncated at 16 MiB") {
+		t.Fatalf("bad limit: %v %v", info, err)
+	}
+}
+
+func TestOutputSpillBoundary(t *testing.T) {
+	dir := t.TempDir()
+	o := limitedOutput{dir: dir}
+
+	raw := strings.Repeat("0123456789abcdefg", 12000)
+	for _, end := range []int{100, outputLimit, outputLimit + 1, 72003, 89112, len(raw)} {
+		chunk := raw[o.total:end]
+		if n, err := o.Write([]byte(chunk)); err != nil || n != len(chunk) {
+			t.Fatal(n, err)
+		}
+
+		if end == outputLimit {
+			if text, limited := o.result(); limited || text != raw[:end] || o.file != nil {
+				t.Fatal("spilled at the exact limit")
+			}
+		}
+	}
+
+	text, limited := o.result()
+	if !limited || !strings.HasPrefix(text, raw[:outputLimit/2]) || !strings.HasSuffix(text, raw[len(raw)-outputLimit/2:]) || !strings.Contains(text, "156000 bytes omitted") {
+		t.Fatal("incorrect preview")
+	}
+
+	data, err := os.ReadFile(o.file.Name())
+	if err != nil || string(data) != raw {
+		t.Fatal("incomplete log", err)
+	}
+}
+
+func TestPrivateAndFailedBashSpill(t *testing.T) {
+	a := &Agent{outputDir: t.TempDir()}
+
+	const command = `head -c 50000 /dev/zero; printf 'last error' >&2; exit 7`
+
+	text, err := a.RunLocal(t.Context(), command, true)
+	if err != nil || strings.Contains(text, "$TOKI_OUTPUT") || !strings.HasSuffix(text, "last error") {
+		t.Fatal("private preview", err)
+	}
+
+	if entries, err := os.ReadDir(a.outputDir); err != nil || len(entries) != 0 {
+		t.Fatal("saved private output", err)
+	}
+
+	out, err := a.bash(t.Context(), command)
+	if err != nil || out.ExitCode != 7 || out.success() || !strings.Contains(out.Text, "$TOKI_OUTPUT/") || !strings.HasSuffix(out.Text, "last error") {
+		t.Fatal("exit or stderr lost", err)
+	}
+
+	if len(out.Text)+out.filteredBytes != 50000+len("last error") {
+		t.Fatal("wrong original size")
+	}
+}
+
+func TestBashSpillCancellation(t *testing.T) {
+	dir := t.TempDir()
+	sh := systemShell{dir: dir, outputDir: dir}
+
+	const command = `head -c 50000 /dev/zero; sleep 30`
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	done := make(chan error, 1)
+
+	go func() { _, err := sh.Run(ctx, command, []string{"PATH=/usr/bin:/bin"}); done <- err }()
+
+	for ctx.Err() == nil {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(entries) == 1 {
+			cancel()
+			break
+		}
+
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatal("canceled log retained", err)
+	}
+}
+
+func TestSpillWriteErrorRemovesPartialLog(t *testing.T) {
+	o := limitedOutput{dir: t.TempDir()}
+
+	_, _ = o.Write(make([]byte, outputLimit+1))
+	if o.file == nil {
+		t.Fatal(o.fileErr)
+	}
+
+	if err := o.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if n, err := o.Write([]byte("end")); err != nil || n != 3 {
+		t.Fatal("write error propagated to child", err)
+	}
+
+	text, limited := o.result()
+	if !limited || !strings.Contains(text, "saving full output failed") || !strings.HasSuffix(text, "end") || strings.Contains(text, o.dir) {
+		t.Fatal("wrong failure preview")
+	}
+
+	if _, err := os.Stat(o.file.Name()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("partial log retained", err)
+	}
+}
+
+func TestBashCallerDeadline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+
+	sh := systemShell{dir: t.TempDir()}
+	if _, err := sh.Run(ctx, "sleep 30", []string{"PATH=/usr/bin:/bin"}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
 	}
 }
