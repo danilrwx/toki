@@ -34,6 +34,8 @@ type Appearance struct {
 	Emoji             bool   `yaml:"emoji,omitempty" json:"emoji,omitempty"`
 	Monochrome        bool   `yaml:"monochrome,omitempty" json:"monochrome,omitempty"`
 	DisableHyperlinks bool   `yaml:"disable_hyperlinks,omitempty" json:"disable_hyperlinks,omitempty"`
+	PlainLinks        bool   `yaml:"plain_links,omitempty" json:"plain_links,omitempty"`
+	ShowLinkURL       bool   `yaml:"show_link_url,omitempty" json:"show_link_url,omitempty"`
 	HideCopy          bool   `yaml:"hide_copy,omitempty" json:"hide_copy,omitempty"`
 	HideLanguage      bool   `yaml:"hide_language,omitempty" json:"hide_language,omitempty"`
 	PlainTools        bool   `yaml:"plain_tools,omitempty" json:"plain_tools,omitempty"`

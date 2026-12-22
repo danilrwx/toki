@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/danilrwx/toki/internal/theme"
 )
 
 func TestReplyHyperlinks(t *testing.T) {
@@ -37,5 +39,54 @@ func TestReplyHyperlinks(t *testing.T) {
 		if strings.Contains(view, "\x1b]8;;") {
 			t.Fatalf("unsafe link: %q", view)
 		}
+	}
+}
+
+func TestReplyLinkDestinationVisibility(t *testing.T) {
+	raw := "[Example](https://example.test/a)"
+
+	for _, tc := range []struct {
+		name        string
+		appearance  theme.Appearance
+		wantAddress bool
+		wantLink    bool
+	}{
+		{name: "enabled", wantLink: true},
+		{name: "show address", appearance: theme.Appearance{ShowLinkURL: true}, wantAddress: true, wantLink: true},
+		{name: "plain link", appearance: theme.Appearance{PlainLinks: true}, wantLink: true},
+		{name: "plain and show address", appearance: theme.Appearance{PlainLinks: true, ShowLinkURL: true}, wantAddress: true, wantLink: true},
+		{name: "disabled", appearance: theme.Appearance{DisableHyperlinks: true}, wantAddress: true},
+		{name: "monochrome", appearance: theme.Appearance{Monochrome: true}, wantAddress: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, _ := LayoutStyledReply(raw, 80, nil, false, tc.appearance)
+
+			plain := ansi.Strip(out)
+			if strings.Contains(plain, "https://example.test/a") != tc.wantAddress {
+				t.Fatalf("unexpected visible output: %q", plain)
+			}
+
+			if strings.Contains(out, "\x1b]8;;") != tc.wantLink {
+				t.Fatalf("unexpected hyperlink: %q", out)
+			}
+		})
+	}
+
+	out, _ := LayoutReply("[file](file:///tmp/example)", 80)
+	if !strings.Contains(ansi.Strip(out), "file:///tmp/example") {
+		t.Fatalf("non-web URL lost: %q", out)
+	}
+}
+
+func TestLinkColor(t *testing.T) {
+	if Link.GetForeground() != lipgloss.ANSIColor(4) {
+		t.Fatalf("link color = %v, want terminal blue", Link.GetForeground())
+	}
+}
+
+func TestPlainLinkStyle(t *testing.T) {
+	d := document{plainLinks: true}
+	if got := d.linkStyle("example"); got != "example" {
+		t.Fatalf("plain link has styling: %q", got)
 	}
 }

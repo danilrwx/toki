@@ -34,9 +34,11 @@ import (
 var parser = goldmark.New(goldmark.WithExtensions(extension.Table, extension.TaskList, extension.Strikethrough)).Parser()
 
 type document struct {
-	source []byte
-	width  int
-	links  bool
+	source      []byte
+	width       int
+	links       bool
+	plainLinks  bool
+	showLinkURL bool
 }
 
 // Only the screen sees styled text. Never execute HTML, fetch images or
@@ -108,7 +110,7 @@ func (d document) render(n ast.Node) string {
 	case *ast.Image:
 		return d.link(v, v.Destination)
 	case *ast.AutoLink:
-		label := Marker.Render(string(v.Label(d.source)))
+		label := d.linkStyle(string(v.Label(d.source)))
 		return d.hyperlink(label, string(v.URL(d.source)))
 	case *ast.RawHTML:
 		return string(v.Segments.Value(d.source))
@@ -158,10 +160,25 @@ func (d document) link(n ast.Node, url []byte) string {
 
 	dest := strings.Map(Clean, string(url))
 	if label == dest || label == "" {
-		return d.hyperlink(Marker.Render(dest), dest)
+		return d.hyperlink(d.linkStyle(dest), dest)
 	}
 
-	return d.hyperlink(Marker.Render(label), dest) + Dim.Render(" ("+dest+")")
+	styled := d.linkStyle(label)
+
+	linked := d.hyperlink(styled, dest)
+	if linked != styled && !d.showLinkURL {
+		return linked
+	}
+
+	return linked + Dim.Render(" ("+dest+")")
+}
+
+func (d document) linkStyle(label string) string {
+	if d.plainLinks {
+		return label
+	}
+
+	return Link.Render(label)
 }
 
 // Only absolute web URLs can become terminal controls. Never put untrusted

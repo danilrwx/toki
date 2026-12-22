@@ -52,7 +52,7 @@ func LayoutReplyWithBackground(raw string, width int, background *theme.Palette)
 }
 
 func LayoutStyledReply(raw string, width int, palette *theme.Palette, shade bool, a theme.Appearance) (string, []Button) {
-	d := document{source: []byte(raw), width: width, links: !a.DisableHyperlinks}
+	d := document{source: []byte(raw), width: width, links: !a.DisableHyperlinks && !a.Monochrome, plainLinks: a.PlainLinks, showLinkURL: a.ShowLinkURL}
 	root := parser.Parse(text.NewReader(d.source))
 
 	var (

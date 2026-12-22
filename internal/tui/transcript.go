@@ -97,6 +97,7 @@ func (c *transcript) toggleBash() {
 func (c *transcript) layoutReply(item *entry, row int) string {
 	if item.columns != c.view.Width {
 		a := c.appearance
+		a.DisableHyperlinks = a.DisableHyperlinks || c.noColor
 
 		box := terminal.NewSurface(a.Reply, c.view.Width, c.palette, a.ReplyBackground, "")
 		if a.Reply.X == nil && !a.ReplyBackground {

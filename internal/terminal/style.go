@@ -27,6 +27,7 @@ var (
 	Accent  = lipgloss.NewStyle().Bold(true)
 	Warning = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.ANSIColor(1))
 	Marker  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.ANSIColor(6))
+	Link    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.ANSIColor(4))
 	Dim     = lipgloss.NewStyle().Faint(true)
 )
 

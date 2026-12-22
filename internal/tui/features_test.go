@@ -243,7 +243,7 @@ func TestMarkdownAnswers(t *testing.T) {
 	c.message("", text)
 
 	view := ansi.Strip(c.View())
-	for _, want := range []string{"Summary", "• Fixed foo.go", "Tests details (https://example.test)", "**literal**", "│ checked"} {
+	for _, want := range []string{"Summary", "• Fixed foo.go", "Tests details", "**literal**", "│ checked"} {
 		if !strings.Contains(view, want) {
 			t.Fatal(view)
 		}

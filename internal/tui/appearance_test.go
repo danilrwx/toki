@@ -353,3 +353,49 @@ func TestClickableLinksPreference(t *testing.T) {
 		t.Fatal("reload did not restore preference")
 	}
 }
+
+func TestNoColorKeepsLinkDestination(t *testing.T) {
+	c := testChat(t)
+	c.cfg.NoColor = true
+	c.applyAppearance()
+	c.message("", "[Example](https://example.test/)")
+
+	if view := c.View(); strings.ContainsRune(view, '\x1b') || !strings.Contains(view, "https://example.test/") {
+		t.Fatalf("missing link destination in no-color mode: %q", view)
+	}
+}
+
+func TestLinkDisplayPreferences(t *testing.T) {
+	c := testChat(t)
+	c.message("", "[Example](https://example.test/)")
+	c.openAppearance()
+
+	for _, label := range []string{"Blue link text", "Show link addresses"} {
+		found := false
+
+		for _, row := range c.look.rows() {
+			if row.label == label {
+				row.change(1)
+
+				found = true
+
+				break
+			}
+		}
+
+		if !found {
+			t.Fatalf("missing %q", label)
+		}
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+
+	saved, err := c.cfg.Paths.Inspect(c.cfg.Path)
+	if err != nil || !saved.UI.Appearance.PlainLinks || !saved.UI.Appearance.ShowLinkURL {
+		t.Fatalf("preferences not saved: %v", err)
+	}
+
+	if !strings.Contains(c.content, "\x1b]8;;https://example.test/") || !strings.Contains(ansi.Strip(c.content), "(https://example.test/)") {
+		t.Fatalf("preferences not applied to existing reply: %q", c.content)
+	}
+}
