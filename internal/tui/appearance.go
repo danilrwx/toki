@@ -182,6 +182,7 @@ func (e *appearanceEditor) rows() []appearanceRow {
 	})
 	block("My messages", &a.User, &u.PromptBackground)
 	block("Agent replies", &a.Reply, &a.ReplyBackground)
+	toggle("Clickable links (OSC 8)", &a.DisableHyperlinks, true)
 	block("Code blocks", &a.Code, &u.CodeBackground)
 	toggle("Highlight syntax", &a.PlainCode, true)
 	toggle("Language label", &a.HideLanguage, true)

@@ -52,7 +52,7 @@ func LayoutReplyWithBackground(raw string, width int, background *theme.Palette)
 }
 
 func LayoutStyledReply(raw string, width int, palette *theme.Palette, shade bool, a theme.Appearance) (string, []Button) {
-	d := document{[]byte(raw), width}
+	d := document{source: []byte(raw), width: width, links: !a.DisableHyperlinks}
 	root := parser.Parse(text.NewReader(d.source))
 
 	var (
@@ -95,7 +95,7 @@ func LayoutStyledReply(raw string, width int, palette *theme.Palette, shade bool
 			rows = append(rows, block...)
 
 		default:
-			rows = append(rows, strings.Split(ansi.Hardwrap(value, width, true), "\n")...)
+			rows = append(rows, strings.Split(closeWrappedLinks(ansi.Hardwrap(value, width, true)), "\n")...)
 		}
 	}
 
@@ -187,4 +187,48 @@ func styledCode(lang, code string, width int, p *theme.Palette, shade bool, a th
 	}
 
 	return rows, button
+}
+
+// Make each wrapped row independently renderable when the viewport clips it.
+func closeWrappedLinks(s string) string {
+	const start = "\x1b]8;;"
+
+	const end = "\x1b\\"
+
+	var out strings.Builder
+
+	active := ""
+
+	for len(s) > 0 {
+		if strings.HasPrefix(s, start) {
+			n := strings.Index(s[len(start):], end)
+			if n >= 0 {
+				seq := s[:len(start)+n+len(end)]
+				if n == 0 {
+					active = ""
+				} else {
+					active = seq
+				}
+
+				out.WriteString(seq)
+				s = s[len(seq):]
+
+				continue
+			}
+		}
+
+		if s[0] == '\n' && active != "" {
+			out.WriteString(start + end + "\n" + active)
+		} else {
+			out.WriteByte(s[0])
+		}
+
+		s = s[1:]
+	}
+
+	if active != "" {
+		out.WriteString(start + end)
+	}
+
+	return out.String()
 }

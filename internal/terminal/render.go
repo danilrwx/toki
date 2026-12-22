@@ -15,9 +15,11 @@
 package terminal
 
 import (
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -34,12 +36,13 @@ var parser = goldmark.New(goldmark.WithExtensions(extension.Table, extension.Tas
 type document struct {
 	source []byte
 	width  int
+	links  bool
 }
 
 // Only the screen sees styled text. Never execute HTML, fetch images or
-// turn a model-supplied link into terminal control sequences.
+// turn a model-supplied link into terminal control sequences in plain Markdown.
 func Markdown(raw string, width int) string {
-	d := document{[]byte(strings.Map(Clean, raw)), max(1, width)}
+	d := document{source: []byte(strings.Map(Clean, raw)), width: max(1, width)}
 	root := parser.Parse(text.NewReader(d.source))
 
 	return d.children(root, "\n\n")
@@ -105,7 +108,8 @@ func (d document) render(n ast.Node) string {
 	case *ast.Image:
 		return d.link(v, v.Destination)
 	case *ast.AutoLink:
-		return Marker.Render(string(v.Label(d.source)))
+		label := Marker.Render(string(v.Label(d.source)))
+		return d.hyperlink(label, string(v.URL(d.source)))
 	case *ast.RawHTML:
 		return string(v.Segments.Value(d.source))
 	case *ast.HTMLBlock:
@@ -152,12 +156,28 @@ func (d document) render(n ast.Node) string {
 func (d document) link(n ast.Node, url []byte) string {
 	label := d.children(n, "")
 
-	dest := string(url)
+	dest := strings.Map(Clean, string(url))
 	if label == dest || label == "" {
-		return Marker.Render(dest)
+		return d.hyperlink(Marker.Render(dest), dest)
 	}
 
-	return Marker.Render(label) + Dim.Render(" ("+dest+")")
+	return d.hyperlink(Marker.Render(label), dest) + Dim.Render(" ("+dest+")")
+}
+
+// Only absolute web URLs can become terminal controls. Never put untrusted
+// control characters in an OSC payload, even if the URL parser accepts them.
+func (d document) hyperlink(label, dest string) string {
+	dest = string(util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations([]byte(dest)))))
+	if !d.links || strings.IndexFunc(dest, unicode.IsControl) >= 0 {
+		return label
+	}
+
+	u, err := url.Parse(dest)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return label
+	}
+
+	return "\x1b]8;;" + dest + "\x1b\\" + label + "\x1b]8;;\x1b\\"
 }
 
 func (d document) table(t *ext.Table) string {

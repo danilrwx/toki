@@ -296,3 +296,60 @@ func TestAppearanceToolDisplayAndHighlight(t *testing.T) {
 		t.Fatal(saved.UI, err)
 	}
 }
+
+func TestClickableLinksPreference(t *testing.T) {
+	c := testChat(t)
+	dir := c.workspace.Root
+
+	c.cfg.Paths.Home, c.cfg.Paths.Config, c.cfg.Paths.Project, c.cfg.Paths.Cache = dir, dir, dir, dir
+	if err := os.WriteFile(c.cfg.Path, []byte("models:\n  main: {id: model-primary, url: 'https://example.test'}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c.message("", "[example](https://example.test/)")
+
+	if !strings.Contains(c.content, "\x1b]8;;https://example.test/") {
+		t.Fatalf("links should be enabled by default: %q", c.content)
+	}
+
+	c.openAppearance()
+
+	found := false
+
+	for _, row := range c.look.rows() {
+		if row.label == "Clickable links (OSC 8)" {
+			if row.value != "on" {
+				t.Fatalf("unexpected default: %q", row.value)
+			}
+
+			row.change(1)
+
+			found = true
+
+			break
+		}
+	}
+
+	if !found {
+		t.Fatal("missing clickable links setting")
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+
+	if c.look != nil || strings.Contains(c.content, "\x1b]8;;") || !strings.Contains(c.content, "https://example.test/") {
+		t.Fatalf("link setting not applied to existing reply: %q", c.content)
+	}
+
+	saved, err := c.cfg.Paths.Inspect(c.cfg.Path)
+	if err != nil || !saved.UI.Appearance.DisableHyperlinks {
+		t.Fatalf("preference not saved: %v", err)
+	}
+
+	c.cfg.UI.Appearance.DisableHyperlinks = false
+	c.applyAppearance()
+	c.reload()
+
+	if !c.cfg.UI.Appearance.DisableHyperlinks || strings.Contains(c.content, "\x1b]8;;") {
+		t.Fatal("reload did not restore preference")
+	}
+}

@@ -20,40 +20,41 @@ type Block struct {
 }
 
 type Appearance struct {
-	OriginalTools   bool   `yaml:"original_tools,omitempty" json:"original_tools,omitempty"`
-	LegacyShellOnly bool   `yaml:"shell_only,omitempty" json:"-"` // Accept configs saved by the embedded highlighting preview.
-	ToolIndent      int    `yaml:"tool_indent,omitempty" json:"tool_indent,omitempty"`
-	ToolWidth       int    `yaml:"tool_width,omitempty" json:"tool_width,omitempty"`
-	ToolMarker      string `yaml:"tool_marker,omitempty" json:"tool_marker,omitempty"`
-	Input           Block  `yaml:"input,omitempty" json:"input,omitzero"`
-	User            Block  `yaml:"user,omitempty" json:"user,omitzero"`
-	Reply           Block  `yaml:"reply,omitempty" json:"reply,omitzero"`
-	Code            Block  `yaml:"code,omitempty" json:"code,omitzero"`
-	ReplyBackground bool   `yaml:"reply_background,omitempty" json:"reply_background,omitempty"`
-	MaxLines        int    `yaml:"max_lines,omitempty" json:"max_lines,omitempty"`
-	Emoji           bool   `yaml:"emoji,omitempty" json:"emoji,omitempty"`
-	Monochrome      bool   `yaml:"monochrome,omitempty" json:"monochrome,omitempty"`
-	HideCopy        bool   `yaml:"hide_copy,omitempty" json:"hide_copy,omitempty"`
-	HideLanguage    bool   `yaml:"hide_language,omitempty" json:"hide_language,omitempty"`
-	PlainTools      bool   `yaml:"plain_tools,omitempty" json:"plain_tools,omitempty"`
-	DetailedTools   bool   `yaml:"detailed_tools,omitempty" json:"detailed_tools,omitempty"`
-	PlainCode       bool   `yaml:"plain_code,omitempty" json:"plain_code,omitempty"`
-	HideStats       bool   `yaml:"hide_stats,omitempty" json:"hide_stats,omitempty"`
-	HideDuration    bool   `yaml:"hide_duration,omitempty" json:"hide_duration,omitempty"`
-	HideInput       bool   `yaml:"hide_input_tokens,omitempty" json:"hide_input_tokens,omitempty"`
-	HideOutput      bool   `yaml:"hide_output_tokens,omitempty" json:"hide_output_tokens,omitempty"`
-	HideFresh       bool   `yaml:"hide_fresh_tokens,omitempty" json:"hide_fresh_tokens,omitempty"`
-	CacheHit        bool   `yaml:"cache_hit,omitempty" json:"cache_hit,omitempty"`
-	HideCost        bool   `yaml:"hide_cost,omitempty" json:"hide_cost,omitempty"`
-	HideCacheAlerts bool   `yaml:"hide_cache_alerts,omitempty" json:"hide_cache_alerts,omitempty"`
-	HideRefresh     bool   `yaml:"hide_refresh,omitempty" json:"hide_refresh,omitempty"`
-	HideResume      bool   `yaml:"hide_resume,omitempty" json:"hide_resume,omitempty"`
-	HideDraft       bool   `yaml:"hide_draft_notice,omitempty" json:"hide_draft_notice,omitempty"`
-	HideToolTime    bool   `yaml:"hide_tool_time,omitempty" json:"hide_tool_time,omitempty"`
-	HideLiveTokens  bool   `yaml:"hide_live_tokens,omitempty" json:"hide_live_tokens,omitempty"`
-	HidePhrases     bool   `yaml:"hide_phrases,omitempty" json:"hide_phrases,omitempty"`
-	Static          bool   `yaml:"static,omitempty" json:"static,omitempty"`
-	HideStatus      bool   `yaml:"hide_status,omitempty" json:"hide_status,omitempty"`
+	OriginalTools     bool   `yaml:"original_tools,omitempty" json:"original_tools,omitempty"`
+	LegacyShellOnly   bool   `yaml:"shell_only,omitempty" json:"-"` // Accept configs saved by the embedded highlighting preview.
+	ToolIndent        int    `yaml:"tool_indent,omitempty" json:"tool_indent,omitempty"`
+	ToolWidth         int    `yaml:"tool_width,omitempty" json:"tool_width,omitempty"`
+	ToolMarker        string `yaml:"tool_marker,omitempty" json:"tool_marker,omitempty"`
+	Input             Block  `yaml:"input,omitempty" json:"input,omitzero"`
+	User              Block  `yaml:"user,omitempty" json:"user,omitzero"`
+	Reply             Block  `yaml:"reply,omitempty" json:"reply,omitzero"`
+	Code              Block  `yaml:"code,omitempty" json:"code,omitzero"`
+	ReplyBackground   bool   `yaml:"reply_background,omitempty" json:"reply_background,omitempty"`
+	MaxLines          int    `yaml:"max_lines,omitempty" json:"max_lines,omitempty"`
+	Emoji             bool   `yaml:"emoji,omitempty" json:"emoji,omitempty"`
+	Monochrome        bool   `yaml:"monochrome,omitempty" json:"monochrome,omitempty"`
+	DisableHyperlinks bool   `yaml:"disable_hyperlinks,omitempty" json:"disable_hyperlinks,omitempty"`
+	HideCopy          bool   `yaml:"hide_copy,omitempty" json:"hide_copy,omitempty"`
+	HideLanguage      bool   `yaml:"hide_language,omitempty" json:"hide_language,omitempty"`
+	PlainTools        bool   `yaml:"plain_tools,omitempty" json:"plain_tools,omitempty"`
+	DetailedTools     bool   `yaml:"detailed_tools,omitempty" json:"detailed_tools,omitempty"`
+	PlainCode         bool   `yaml:"plain_code,omitempty" json:"plain_code,omitempty"`
+	HideStats         bool   `yaml:"hide_stats,omitempty" json:"hide_stats,omitempty"`
+	HideDuration      bool   `yaml:"hide_duration,omitempty" json:"hide_duration,omitempty"`
+	HideInput         bool   `yaml:"hide_input_tokens,omitempty" json:"hide_input_tokens,omitempty"`
+	HideOutput        bool   `yaml:"hide_output_tokens,omitempty" json:"hide_output_tokens,omitempty"`
+	HideFresh         bool   `yaml:"hide_fresh_tokens,omitempty" json:"hide_fresh_tokens,omitempty"`
+	CacheHit          bool   `yaml:"cache_hit,omitempty" json:"cache_hit,omitempty"`
+	HideCost          bool   `yaml:"hide_cost,omitempty" json:"hide_cost,omitempty"`
+	HideCacheAlerts   bool   `yaml:"hide_cache_alerts,omitempty" json:"hide_cache_alerts,omitempty"`
+	HideRefresh       bool   `yaml:"hide_refresh,omitempty" json:"hide_refresh,omitempty"`
+	HideResume        bool   `yaml:"hide_resume,omitempty" json:"hide_resume,omitempty"`
+	HideDraft         bool   `yaml:"hide_draft_notice,omitempty" json:"hide_draft_notice,omitempty"`
+	HideToolTime      bool   `yaml:"hide_tool_time,omitempty" json:"hide_tool_time,omitempty"`
+	HideLiveTokens    bool   `yaml:"hide_live_tokens,omitempty" json:"hide_live_tokens,omitempty"`
+	HidePhrases       bool   `yaml:"hide_phrases,omitempty" json:"hide_phrases,omitempty"`
+	Static            bool   `yaml:"static,omitempty" json:"static,omitempty"`
+	HideStatus        bool   `yaml:"hide_status,omitempty" json:"hide_status,omitempty"`
 }
 
 var (
