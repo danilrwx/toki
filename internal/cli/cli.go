@@ -33,6 +33,7 @@ import (
 
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/config"
+	"github.com/danilrwx/toki/internal/diag"
 
 	"github.com/danilrwx/toki/internal/skills"
 	"github.com/danilrwx/toki/internal/terminal"
@@ -264,6 +265,12 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 	a, err := session.StartWithPolicy(model, alias, emit, instructions, cfg.OpenPolicy())
 	if err != nil {
 		return err
+	}
+
+	if logFile := diag.OpenFileLog(paths.Cache); logFile != nil {
+		defer logFile.Close()
+
+		a.OnDiagnostic(logFile.Write)
 	}
 
 	a.Configure(cfg.AgentSettings(alias))

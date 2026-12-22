@@ -18,6 +18,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/danilrwx/toki/internal/diag"
+
 	"github.com/danilrwx/toki/internal/mcp"
 )
 
@@ -45,6 +47,10 @@ func (r completion) reported() bool {
 }
 
 type modelRequest struct {
+	diagMode                       diag.Mode
+	diagTurn                       int
+	diagRequest                    int
+	onDiag                         func(diag.Event)
 	onRetry                        func(RetryWait)
 	preview                        func(string)
 	model                          generation
@@ -103,15 +109,42 @@ func (a *Agent) complete(ctx context.Context, history []message, mode requestMod
 }
 
 func (a *Agent) requestTemplate(history []message) modelRequest {
-	return modelRequest{mode: textOnly, model: a.model, history: a.portableHistory(history), retention: a.Retention(), cacheKey: a.session.cacheKey, promptKey: a.session.promptKey(), prefix: a.prefix}
+	return modelRequest{mode: textOnly, diagTurn: int(a.diagTurn.Load()), model: a.model, history: a.portableHistory(history), retention: a.Retention(), cacheKey: a.session.cacheKey, promptKey: a.session.promptKey(), prefix: a.prefix}
 }
 
 func (a *Agent) sendRequest(ctx context.Context, req modelRequest) (completion, error) {
+	mode := req.diagMode
+	if mode == diag.NoMode {
+		mode = diagMode(req.mode)
+	}
+
+	req.diagMode = mode
+
 	if req.mode == summarizing {
 		req.mode = textOnly
 	}
 
+	req.diagRequest = a.nextDiag()
+
+	turn := req.diagTurn
+	if mode == diag.AsideMode || mode == diag.HandoffMode {
+		turn = 0
+	}
+
+	req.onDiag = a.emitDiag
+	protocol := a.diagProtocol()
+	a.emitDiag(diag.Event{Code: diag.RequestStart, Turn: turn, Request: req.diagRequest, Mode: mode, Protocol: protocol, Tools: len(req.tools)})
+
 	reply, err := a.backend.Complete(ctx, req)
+
+	outcome, reason := diagFailure(err)
+
+	cached := 0
+	if reply.cached != nil {
+		cached = *reply.cached
+	}
+
+	a.emitDiag(diag.Event{Code: diag.RequestDone, Turn: turn, Request: req.diagRequest, Mode: mode, Protocol: protocol, Outcome: outcome, Reason: reason, Count: len(reply.Calls), Input: reply.promptTokens, Output: reply.completionTokens, Cached: cached})
 
 	reply.refresh = req.mode == cacheRefresh
 	if reply.limits != (Limits{}) {

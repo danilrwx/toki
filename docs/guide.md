@@ -317,6 +317,27 @@ Esc removes the last attachment before it cancels a turn. Ctrl+C cancels directl
 - **Clipboard:** Linux and OpenBSD need `wl-paste` or `xclip`. Remote shells need a clipboard bridge. macOS uses the system pasteboard.
 - **Privacy:** sent images go to the provider and stay in the local chat for replay. `@@` includes only text.
 
+### Diagnostics in development builds
+
+Diagnostic events are a JSONL contract. Each line is one complete JSON object with fixed lowercase fields: `at`, `event`, `session`, `turn`, `request`, `item`, `mode`, `outcome`, `reason`, `tool`, `point`, `protocol`, `tools`, `count`, `attempt`, `status`, `input`, `output`, `cached`, `elapsed_ms`. Zero fields are omitted.
+
+Events never contain prompts, model answers, Bash commands or output, HTTP bodies, headers, credentials, server error text, or arbitrary message strings. Errors are recorded as bounded `reason` values such as `cancelled`, `timeout`, `rate_limited`, `checkpoint`, `tool_failed`, or `transport`.
+
+Development builds include the `tokidebug` tag and append events to `$XDG_CACHE_HOME/toki/diag.jsonl` (or `~/.cache/toki/diag.jsonl`). The file rotates at 4 MiB, keeping one previous file as `diag.jsonl.1`. Logging drops records on writer failure and never changes a request, tool result, journal, or interface state. Release builds and plain `go build` / `go install` binaries compile diagnostics out: they create no file, write no records, and ignore diagnostic observers.
+
+In an interactive development build, press `F12` or run `/diag` to inspect the same JSONL records. `Esc` closes, arrows and `PageUp`/`PageDown` scroll, and the draft stays intact. In print mode, read the file after the run.
+
+Example jq checks:
+
+```sh
+jq -c 'select(.event == "request.done" and .outcome != "ok")' ~/.cache/toki/diag.jsonl
+jq -c 'select(.event == "tool.done" and .outcome == "failed")' ~/.cache/toki/diag.jsonl
+jq -c 'select(.outcome == "cancelled" or .reason == "checkpoint")' ~/.cache/toki/diag.jsonl
+jq -c 'select(.event == "turn.done" and .outcome != "ok")' ~/.cache/toki/diag.jsonl
+```
+
+A successful tool has `tool.start` followed by `tool.done` with `"outcome":"ok"`. A checkpoint failure has `checkpoint.failed` and `tool.skipped` with `"reason":"checkpoint"` and no `tool.start`. A cancellation has `outcome: "cancelled"` on the affected request, tool, and turn, without an `ok` outcome for the same operation.
+
 ### Steer or queue a message
 
 Use `/btw QUESTION` while Toki is answering to ask one side question at a time. It uses the conversation as of the latest model request, not the unfinished reply. Esc or Ctrl+C cancels the side question first. You can still steer or queue messages for the main task. If the main answer finishes first, queued work waits for the side question.

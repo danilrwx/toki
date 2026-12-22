@@ -88,6 +88,17 @@ func (c *chat) execute(text string) tea.Cmd {
 		return c.settings(arg)
 	}
 
+	if name == "/diag" {
+		if c.diag == nil {
+			c.add("Diagnostics are enabled only in development builds")
+			return nil
+		}
+
+		c.diagOpen, c.diagOffset = true, 0
+
+		return nil
+	}
+
 	if name == "/mcp" {
 		return c.mcpMenu(arg)
 	}

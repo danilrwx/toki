@@ -23,6 +23,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/danilrwx/toki/internal/diag"
 	"github.com/danilrwx/toki/internal/terminal"
 )
 
@@ -69,6 +70,12 @@ var commands = []choice{
 	{"/copy", "Copy the last answer as Markdown · Alt+C"},
 	{"/exit", "Quit"},
 	{"/q", "Quit · same as /exit"},
+}
+
+func init() {
+	if diag.Available {
+		commands = append(commands, choice{"/diag", "Diagnostics · JSONL events · F12"})
+	}
 }
 
 // IsSlashCommand checks only the first word. A second slash marks a path,

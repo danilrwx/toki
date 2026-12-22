@@ -27,6 +27,7 @@ type overlay uint8
 
 const (
 	noOverlay overlay = iota
+	diagOverlay
 	asideOverlay
 	appearanceOverlay
 	galleryOverlay
@@ -39,6 +40,8 @@ const (
 // Rendering and input must agree on which screen owns the next event.
 func (c *chat) activeOverlay() overlay {
 	switch {
+	case c.diagOpen:
+		return diagOverlay
 	case c.btw.expanded:
 		return asideOverlay
 	case c.look != nil && c.statuslineEdit == nil:
@@ -95,7 +98,15 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	case asideOverlay:
 		c.btw.key(k, c.height)
 		return nil
+	case diagOverlay:
+		c.diagKey(k)
+		return nil
 	case noOverlay:
+		if !k.Paste && k.Type == tea.KeyF12 && c.diag != nil {
+			c.diagOpen, c.diagOffset = true, 0
+			return nil
+		}
+
 		if !k.Paste && k.Type == tea.KeyF4 && len(c.btw.entries) > 0 {
 			c.btw.expanded, c.btw.hidden = true, false
 			return nil

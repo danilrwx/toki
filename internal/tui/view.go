@@ -115,6 +115,8 @@ func (c *chat) viewScreen() string {
 	}
 
 	switch c.activeOverlay() {
+	case diagOverlay:
+		return c.diagView()
 	case asideOverlay:
 		return c.btw.view(c.width, c.height)
 	case appearanceOverlay:

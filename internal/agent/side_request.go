@@ -20,6 +20,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/danilrwx/toki/internal/diag"
 )
 
 // SideQuestions publishes only complete projections, never the live journal or
@@ -58,6 +60,8 @@ func (q *SideQuestions) Ask(ctx context.Context, question string) (string, Usage
 	}
 
 	req.history = append(slices.Clip(req.history), message{Role: "user", Content: question})
+	req.diagMode = diag.AsideMode
+	req.diagTurn = 0
 
 	policy := q.agent.contextPolicy
 	if policy.StandardLimit > 0 && !policy.AllowsExtended() {
@@ -74,6 +78,9 @@ func (q *SideQuestions) Ask(ctx context.Context, question string) (string, Usage
 		q.pending.add(usage)
 		q.mu.Unlock()
 	}
+
+	outcome, reason := diagFailure(err)
+	q.agent.emitDiag(diag.Event{Code: diag.SideRun, Mode: diag.AsideMode, Outcome: outcome, Reason: reason, Count: len(reply.Calls), Input: usage.Input, Output: usage.Output, Cached: usage.Cached})
 
 	return sideAnswer(reply, usage, err)
 }

@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/danilrwx/toki/internal/auth"
+	"github.com/danilrwx/toki/internal/diag"
 )
 
 const (
@@ -241,6 +242,10 @@ func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]
 				return completion{}, err
 			}
 
+			if input.onDiag != nil {
+				input.onDiag(diag.Event{Code: diag.RequestRetry, Turn: input.diagTurn, Request: input.diagRequest, Mode: input.diagMode, Outcome: diag.Retried, Reason: diag.TransportReason, Attempt: attempt + 2})
+			}
+
 			req, err = waitRetry(req, input, 0, attempt, time.Second<<attempt)
 			if err != nil {
 				return completion{}, err
@@ -265,6 +270,10 @@ func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]
 			delay, ok := retryDelay(res, attempt, time.Now())
 			if !ok || mode == cacheRefresh || out.reported() || out.permanent {
 				return out, err
+			}
+
+			if input.onDiag != nil {
+				input.onDiag(diag.Event{Code: diag.RequestRetry, Turn: input.diagTurn, Request: input.diagRequest, Mode: input.diagMode, Outcome: diag.Retried, Reason: diag.HTTPReason, Status: res.StatusCode, Attempt: attempt + 2})
 			}
 
 			req, err = waitRetry(req, input, res.StatusCode, attempt, delay)
@@ -292,6 +301,10 @@ func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]
 		}
 
 		if err != nil && (m.Responses || sse) && mode != cacheRefresh && attempt < 2 && retryStreamError(err) {
+			if input.onDiag != nil {
+				input.onDiag(diag.Event{Code: diag.RequestRetry, Turn: input.diagTurn, Request: input.diagRequest, Mode: input.diagMode, Outcome: diag.Retried, Reason: diag.StreamReason, Attempt: attempt + 2})
+			}
+
 			prior = append(prior, out)
 			out = completion{}
 

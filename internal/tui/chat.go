@@ -32,6 +32,7 @@ import (
 
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/config"
+	"github.com/danilrwx/toki/internal/diag"
 	"github.com/danilrwx/toki/internal/skills"
 	"github.com/danilrwx/toki/internal/terminal"
 	"github.com/danilrwx/toki/internal/theme"
@@ -113,6 +114,10 @@ type chat struct {
 	terminalActions
 	runState
 	btw              asidePanel
+	diag             *diag.Recorder
+	diagOpen         bool
+	diagOffset       int
+	onDiag           diag.Observer
 	aside            *runState
 	questions        *agent.SideQuestions
 	resumeAfterAside bool
@@ -189,7 +194,23 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 
 	c.onToolFinished = func(done agent.ToolFinished) { p.Send(done) }
 	c.onRetry = func(wait agent.RetryWait) { p.Send(wait) }
+
 	c.emit = func(event agent.ToolEvent) { p.Send(event) }
+	if diag.Available {
+		c.diag = diag.NewRecorder(500)
+		logFile := diag.OpenFileLog(cfg.Paths.Cache)
+		c.onDiag = func(event diag.Event) {
+			if logFile != nil {
+				logFile.Write(event)
+			}
+
+			p.Send(event)
+		}
+
+		if logFile != nil {
+			defer logFile.Close()
+		}
+	}
 
 	a, err := c.startAgent(s, model, alias, names)
 	if err != nil {
@@ -197,6 +218,10 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 	}
 
 	c.agent = a
+	if c.onDiag != nil {
+		a.OnDiagnostic(c.onDiag)
+	}
+
 	a.Configure(cfg.AgentSettings(alias))
 
 	defer func() { c.agent.Session().Close() }()
@@ -588,6 +613,14 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.setInput(m.text)
 			c.pos = len(c.history)
 		}
+	case diag.Event:
+		if c.diag != nil {
+			c.diag.Add(m)
+
+			if c.diagOpen {
+				c.diagOffset = 0
+			}
+		}
 	case agent.RetryWait:
 		c.retryWait = m
 	case agent.ToolFinished:
@@ -634,6 +667,15 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		c.lastActive = time.Now()
 		switch c.activeOverlay() {
+		case diagOverlay:
+			if c.view.MouseWheelEnabled {
+				switch m.Button {
+				case tea.MouseButtonWheelDown:
+					c.diagOffset--
+				case tea.MouseButtonWheelUp:
+					c.diagOffset++
+				}
+			}
 		case appearanceOverlay:
 			c.appearanceMouse(m)
 		case asideOverlay:

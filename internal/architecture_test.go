@@ -30,20 +30,21 @@ import (
 // Integration tests may import other packages, but must never swap global HTTP state.
 func TestPackageBoundaries(t *testing.T) {
 	allowed := map[string][]string{
-		"cli":          {"agent", "config", "mcp", "skills", "terminal", "tui", "update"},
+		"cli":          {"agent", "config", "diag", "mcp", "skills", "terminal", "tui", "update"},
 		"config":       {"agent", "auth", "mcp", "theme"},
-		"tui":          {"agent", "codex", "config", "mcp", "skills", "terminal", "theme", "update"},
+		"tui":          {"agent", "codex", "config", "diag", "diag", "mcp", "skills", "terminal", "theme", "update"},
 		"terminal":     {"agent", "mcp", "theme", "update"},
 		"codex":        {"agent", "proxyenv"},
-		"agent":        {"agent/output", "auth", "filelock", "mcp", "proxyenv"},
+		"agent":        {"agent/output", "diag", "auth", "filelock", "mcp", "proxyenv"},
 		"agent/output": {},
-		"mcp":          {"auth", "proxyenv"},
+		"mcp":          {"auth", "diag", "proxyenv"},
 		"proxyenv":     {},
 		"theme":        {},
 		"skills":       {},
-		"auth":         {"filelock"},
+		"auth":         {"filelock", "diag"},
 		"filelock":     {},
-		"update":       {},
+		"update":       {"diag"},
+		"diag":         {},
 	}
 
 	var files []string

@@ -21,8 +21,10 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/danilrwx/toki/internal/diag"
 	"github.com/danilrwx/toki/internal/mcp"
 )
 
@@ -105,6 +107,10 @@ type Agent struct {
 	provider      provider
 	alerts        []CacheAlert
 	usageMu       sync.Mutex
+	diag          diag.Observer
+	diagEnabled   atomic.Bool
+	diagSeq       atomic.Uint64
+	diagTurn      atomic.Int64
 	asides        *SideQuestions
 	projected     int
 	prefix        prefixState
@@ -198,6 +204,18 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 		counted = 0
 	}
 
+	turnID := a.nextDiag()
+
+	a.diagTurn.Store(int64(turnID))
+	defer a.diagTurn.Store(0)
+
+	a.emitDiag(diag.Event{Code: diag.TurnStart, Turn: turnID, Mode: diag.MainMode})
+
+	defer func() {
+		outcome, reason := diagFailure(turnErr)
+		a.emitDiag(diag.Event{Code: diag.TurnDone, Turn: turnID, Mode: diag.MainMode, Outcome: outcome, Reason: reason, Count: s.Total.Requests - priorRequests})
+	}()
+
 	defer func() {
 		a.collectSideUsage()
 
@@ -264,8 +282,11 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 		a.pendingSkills = nil
 
 		if err := s.saveTurn(); err != nil {
+			a.emitDiag(diag.Event{Code: diag.JournalCommit, Turn: turnID, Mode: diag.MainMode, Outcome: diag.Failed, Reason: diag.InternalReason, Count: len(s.Messages) - before})
 			a.idle = idleBudget{}
 			turnErr = errors.Join(turnErr, fmt.Errorf("save session: %w", err))
+		} else {
+			a.emitDiag(diag.Event{Code: diag.JournalCommit, Turn: turnID, Mode: diag.MainMode, Outcome: diag.OK, Count: len(s.Messages) - before})
 		}
 	}()
 
@@ -375,18 +396,23 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 		}
 
 		if final {
+			a.emitDiag(diag.Event{Code: diag.ToolRejected, Turn: turnID, Mode: diag.MainMode, Outcome: diag.Failed, Reason: diag.FinalToolsReason, Count: len(reply.Calls)})
 			return "", errors.New("unexpected tool calls on final request")
 		}
 
 		if len(reply.Calls) > maxBatch {
+			a.emitDiag(diag.Event{Code: diag.ToolRejected, Turn: turnID, Mode: diag.MainMode, Outcome: diag.Failed, Reason: diag.BatchLimitReason, Count: len(reply.Calls)})
 			return "", fmt.Errorf("rejected batch of %d tool calls (maximum %d); none of this batch ran", len(reply.Calls), maxBatch)
 		}
 
 		batch, err := commands(reply.Calls, remote)
 		if (errors.Is(err, errArguments) || errors.Is(err, errRemote)) && repairs < maxRepairs {
+			_, reason := diagFailure(err)
+			a.emitDiag(diag.Event{Code: diag.ToolRejected, Turn: turnID, Mode: diag.MainMode, Outcome: diag.None, Reason: reason, Count: len(reply.Calls)})
+
 			repairs++
 
-			if err := s.checkpoint(""); err != nil {
+			if err := a.diagCheckpoint(diag.Repair, ""); err != nil {
 				return "", err
 			}
 
@@ -419,6 +445,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 			}
 
 			if updates := takeSteering(); len(updates) > 0 {
+				a.emitDiag(diag.Event{Code: diag.ToolSkipped, Turn: turnID, Item: i + 1, Mode: diag.MainMode, Outcome: diag.Skipped, Reason: diag.SteeringReason, Count: len(reply.Calls) - i})
 				// Complete the protocol exchange without executing stale commands.
 				for _, pending := range reply.Calls[i:] {
 					s.Messages = append(s.Messages, message{Role: "tool", CallID: pending.ID, Content: "Skipped: user changed instructions."})
@@ -431,7 +458,8 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 				break
 			}
 
-			if err := s.checkpoint(tool.ID); err != nil {
+			if err := a.diagCheckpoint(diag.BeforeTool, tool.ID); err != nil {
+				a.emitDiag(diag.Event{Code: diag.ToolSkipped, Turn: turnID, Item: i + 1, Mode: diag.MainMode, Outcome: diag.Skipped, Reason: diag.CheckpointReason})
 				return "", err
 			}
 
@@ -452,6 +480,17 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 				name = tool.remote.Name
 			}
 
+			kind := diag.MCPTool
+
+			switch tool.Function.Name {
+			case "bash":
+				kind = diag.BashTool
+			case "tool_search":
+				kind = diag.SearchTool
+			}
+
+			a.emitDiag(diag.Event{Code: diag.ToolStart, Turn: turnID, Item: i + 1, Mode: diag.MainMode, Tool: kind})
+
 			if a.emit != nil {
 				a.emit(ToolEvent{Name: name, Command: tool.command, Arguments: tool.Function.Arguments})
 			}
@@ -459,6 +498,9 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 			if tool.Function.Name == "bash" {
 				out, err := a.bash(ctx, tool.command)
 				if err != nil {
+					outcome, reason := diagFailure(err)
+					a.emitDiag(diag.Event{Code: diag.ToolDone, Turn: turnID, Item: i + 1, Mode: diag.MainMode, Tool: kind, Outcome: outcome, Reason: reason, Elapsed: time.Since(started)})
+
 					return "", err
 				}
 
@@ -473,6 +515,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 				mcpOK = success && tool.Function.Name != "tool_search"
 
 				if ctx.Err() != nil {
+					a.emitDiag(diag.Event{Code: diag.ToolDone, Turn: turnID, Item: i + 1, Mode: diag.MainMode, Tool: kind, Outcome: diag.Cancelled, Reason: diag.CancelReason, Elapsed: time.Since(started)})
 					return "", ctx.Err()
 				}
 
@@ -484,13 +527,26 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 				result = a.mcpPreview(result)
 			}
 
+			outcome, reason := diag.OK, diag.NoReason
+			if ctx.Err() != nil {
+				outcome, reason = diag.Cancelled, diag.CancelReason
+			} else if !success {
+				outcome, reason = diag.Failed, diag.RemoteReason
+				if kind == diag.BashTool {
+					reason = diag.ToolFailedReason
+				}
+			}
+
+			a.emitDiag(diag.Event{Code: diag.ToolDone, Turn: turnID, Item: i + 1, Mode: diag.MainMode, Tool: kind, Outcome: outcome, Reason: reason, Elapsed: time.Since(started)})
+
 			done := ToolFinished{Name: name, Elapsed: time.Since(started), Success: success}
 			if a.toolFinished != nil {
 				a.toolFinished(done)
 			}
 
 			s.Messages = append(s.Messages, message{Role: "tool", CallID: tool.ID, Content: result, Finished: &done, OriginalBytes: &original, Command: tool.command, BashOK: bashOK, MCPOK: mcpOK})
-			if err := s.checkpoint(""); err != nil {
+
+			if err := a.diagCheckpoint(diag.AfterTool, ""); err != nil {
 				return "", err
 			}
 		}

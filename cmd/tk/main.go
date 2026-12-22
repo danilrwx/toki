@@ -17,6 +17,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -29,19 +30,25 @@ import (
 
 var version = "dev"
 
+// exitProcess is swappable in tests so main never terminates the test process.
+var exitProcess = os.Exit
+
 func main() {
+	if err := run(context.Background(), os.Args[1:], version, os.Stdin, os.Stdout, os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, "tk:", err)
+		exitProcess(1)
+	}
+}
+
+func run(parent context.Context, args []string, version string, in *os.File, out, errOut io.Writer) error {
 	if info, ok := debug.ReadBuildInfo(); ok && version == "dev" && semver.IsValid(info.Main.Version) && semver.Prerelease(info.Main.Version) == "" && semver.Build(info.Main.Version) == "" {
 		version = info.Main.Version
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	context.AfterFunc(ctx, func() { _ = os.Stdin.Close() })
-	err := cli.Run(ctx, os.Args[1:], version, os.Stdin, os.Stdout, os.Stderr)
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	stop()
+	context.AfterFunc(ctx, func() { _ = in.Close() })
 
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "tk:", err)
-		os.Exit(1)
-	}
+	return cli.Run(ctx, args, version, in, out, errOut)
 }

@@ -17,11 +17,12 @@ GOLANGCI_LINT ?= golangci-lint
 OUTPUT ?= tk
 VERSION ?= dev
 RELEASE_KEY :=
+TAGS ?= $(if $(filter dev,$(VERSION)),tokidebug,)
 
 all: build
 
 build:
-	CGO_ENABLED=0 $(GO) build -mod=readonly -trimpath -ldflags='-s -w -X main.version=$(VERSION) -X github.com/danilrwx/toki/internal/update.releaseKey=$(RELEASE_KEY)' -o "$(OUTPUT).new" ./cmd/tk
+	CGO_ENABLED=0 $(GO) build $(if $(TAGS),-tags '$(TAGS)') -mod=readonly -trimpath -ldflags='-s -w -X main.version=$(VERSION) -X github.com/danilrwx/toki/internal/update.releaseKey=$(RELEASE_KEY)' -o "$(OUTPUT).new" ./cmd/tk
 	mv -f "$(OUTPUT).new" "$(OUTPUT)"
 
 install: build
@@ -31,6 +32,7 @@ install: build
 
 check:
 	$(GO) test -race -mod=readonly ./...
+	$(GO) test -race -mod=readonly -tags tokidebug ./internal/diag ./internal/agent ./internal/cli ./internal/tui
 	$(GO) vet -mod=readonly ./...
 
 fuzz:
