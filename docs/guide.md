@@ -613,11 +613,11 @@ The context bar counts the last input, including cached tokens once, plus output
 
 ### Subscription limits
 
-For ChatGPT, `5h 76% · 7d 38% left` shows the **remaining** subscription allowance when supplied in response headers or stream events. The footer shows remaining percentages on the right. `/status` also shows observation and reset times when available. Toki does not poll a usage endpoint or infer subscription limits from tokens. These samples stay in memory only. They disappear at reset, or after 15 minutes without a known reset time.
+For ChatGPT, `5h 76% · 7d 38% left` shows the **remaining** subscription allowance when supplied in response headers or stream events. The footer shows remaining percentages on the right. `/status` also shows observation and reset times when available. Toki never infers subscription limits from token counts. These samples stay in memory only. They disappear at reset, or after 15 minutes without a known reset time.
 
-If ChatGPT omits limits, Toki checks the signed-in Codex CLI at startup and every five minutes. After a successful turn it can check sooner, at most once per minute. `/status` names the source because Codex may use another account.
+With direct ChatGPT login (`openai`), Toki uses only the limits returned with your model requests. If neither window is available, `/status` reports that the profile has not supplied current limits.
 
-The `account/rateLimits/read` call may contact Codex. It sends neither your Toki chat nor your credentials and generates no model response. Other providers skip this check.
+With `openai-codex`, Toki can also read limits from `https://chatgpt.com/backend-api/wham/usage` using that profile’s own Toki login. The check sends no chat content and runs no model. Toki checks at startup and every five minutes if the model response omitted limits. After a successful turn it can check sooner, at most once per minute. Toki does not launch Codex CLI or use its credentials.
 
 Turn off **Subscription refresh** in `/settings` or set `ui: {subscription_refresh: false}`. `/status` still checks on demand.
 

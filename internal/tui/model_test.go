@@ -47,6 +47,25 @@ func TestDiscoveredModelPicker(t *testing.T) {
 	}
 }
 
+func TestAuthPickersUseFlatRows(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	c := testChat(t)
+	if err := c.cfg.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, prefix := range []string{"/login ", "/logout "} {
+		for _, query := range []string{"", "openai"} {
+			c.setInput(prefix + query)
+
+			if len(c.grouped) != 0 || len(c.menu) < 3 {
+				t.Fatal(c.View())
+			}
+		}
+	}
+}
+
 func TestLoginPicker(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

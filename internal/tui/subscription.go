@@ -18,14 +18,12 @@ import (
 	"context"
 	"time"
 
-	"github.com/danilrwx/toki/internal/codex"
-
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/danilrwx/toki/internal/agent"
 )
 
-// A Codex login may belong to another account, so never merge the two sources.
+// Results are accepted only while the original profile check is active.
 type subscriptionResult struct {
 	cancel context.CancelFunc
 	card   *statusCard
@@ -47,6 +45,20 @@ func (c *chat) pollLimits(now time.Time, interval time.Duration) tea.Cmd {
 }
 
 func (c *chat) startLimits(now time.Time, card *statusCard) tea.Cmd {
+	read := c.readLimits
+	if read == nil {
+		model := c.cfg.Models[c.agent.Session().Alias]
+		read = model.SubscriptionReader(c.cfg.Providers[model.Provider].Profile(model.Provider))
+	}
+
+	if read == nil {
+		if card != nil {
+			card.notice = "No current limits reported by this profile"
+		}
+
+		return nil
+	}
+
 	msg := c.checkingLimits
 	if msg == nil {
 		msg = &subscriptionResult{}
@@ -54,7 +66,7 @@ func (c *chat) startLimits(now time.Time, card *statusCard) tea.Cmd {
 	// A manual /status during a background check joins the same request.
 	if card != nil {
 		msg.card = card
-		card.source = "Codex CLI"
+		card.source = "OpenAI Codex"
 		card.notice = "Checking limits…"
 	}
 
@@ -65,12 +77,6 @@ func (c *chat) startLimits(now time.Time, card *statusCard) tea.Cmd {
 	ctx, cancel := context.WithCancel(c.ctx)
 	msg.cancel = cancel
 	c.checkingLimits = msg
-
-	read := c.readLimits
-	if read == nil {
-		home, proxy := c.cfg.Paths.Home, c.cfg.HTTPProxy
-		read = func(ctx context.Context) (agent.Limits, error) { return codex.Limits(ctx, home, proxy) }
-	}
 
 	c.lastLimits = now
 
@@ -114,7 +120,7 @@ func (c *chat) showSubscription(msg *subscriptionResult) {
 	card := msg.card
 	card.at = time.Now()
 	card.limits = msg.limits
-	card.source = "Codex CLI · account may differ"
+	card.source = "OpenAI Codex"
 
 	card.notice = ""
 	if msg.err != nil {

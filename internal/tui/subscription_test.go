@@ -15,8 +15,7 @@
 package tui
 
 import (
-	"os"
-	"path/filepath"
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -30,32 +29,15 @@ import (
 )
 
 func TestCodexSubscription(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("PATH", home)
-	t.Setenv("OPENAI_API_KEY", "not-for-codex")
-	t.Setenv("http_proxy", "http://parent.invalid:3128")
-	t.Setenv("no_proxy", "localhost,127.0.0.1")
-
-	script := `#!/bin/sh
-[ "$1" = app-server ] && [ -z "$OPENAI_API_KEY" ] || exit 1
-[ "$http_proxy" = http://proxy.invalid:3128 ] && [ "$no_proxy" = localhost,127.0.0.1 ] || exit 1
-read -r init
-case "$init" in *initialize*) ;; *) exit 1;; esac
-echo '{"id":1,"result":{}}'
-read -r notification
-read -r query
-case "$query" in *account/rateLimits/read*) ;; *) exit 1;; esac
-echo '{"method":"notification"}'
-echo '{"id":2,"result":{"accountId":"private-fixture","rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":25,"windowDurationMins":300},"secondary":{"usedPercent":100,"windowDurationMins":10080}}}}}'
-`
-	if err := os.WriteFile(filepath.Join(home, "codex"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-
 	c := testChat(t)
-	c.cfg.HTTPProxy = "http://proxy.invalid:3128"
-	c.cfg.Models["main"] = agent.Model{ID: "gpt-6.3-astra", Provider: "openai", ChatGPT: true}
+	c.cfg.Models["main"] = agent.Model{Provider: "openai-codex", ChatGPT: true}
+	c.readLimits = func(context.Context) (agent.Limits, error) {
+		var q agent.Limits
+		q.Observe(300, 25, 0)
+		q.Observe(10080, 100, 0)
+
+		return q, nil
+	}
 	c.setInput("/status")
 
 	cmd := c.key(tea.KeyMsg{Type: tea.KeyEnter})
@@ -86,21 +68,6 @@ func TestUsageWithoutSubscription(t *testing.T) {
 }
 
 func TestAutoSubscription(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("PATH", home)
-
-	const stub = `#!/bin/sh
-read -r init
-echo '{"id":1,"result":{}}'
-read -r notification
-read -r query
-echo '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":8,"windowDurationMins":10080}}}}'
-`
-	if err := os.WriteFile(filepath.Join(home, "codex"), []byte(stub), 0o700); err != nil {
-		t.Fatal(err)
-	}
-
 	c := testChat(t)
 
 	now := time.Now()
@@ -109,6 +76,18 @@ echo '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":8,"windowDuration
 	}
 
 	c.cfg.Models["main"] = agent.Model{ID: "gpt-6.3-astra", Provider: "openai", ChatGPT: true}
+
+	if c.pollLimits(now, time.Minute) != nil || c.openStatus("") != nil || !strings.Contains(c.View(), "No current limits reported") {
+		t.Fatal("direct profile attempted an external lookup or hid the reason")
+	}
+
+	c.statsPanel = nil
+	c.readLimits = func(context.Context) (agent.Limits, error) {
+		var q agent.Limits
+		q.Observe(10080, 8, 0)
+
+		return q, nil
+	}
 
 	cmd := c.pollLimits(now, 5*time.Minute)
 	if cmd == nil || c.pollLimits(now.Add(time.Hour), time.Minute) != nil {

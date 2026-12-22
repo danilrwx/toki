@@ -238,11 +238,6 @@ func (c *chat) commandChoices(name, q, prefix string) {
 			choices = append(choices, choice{"tools " + id, s.Source})
 		}
 	case "/login", "/logout":
-		group = func(value string) string {
-			id := strings.TrimPrefix(value, prefix)
-			return c.cfg.Providers[id].DisplayName(id)
-		}
-
 		for id, p := range c.cfg.Providers {
 			if p.Auth != "none" {
 				choices = append(choices, choice{id, p.LoginLabel(id)})
@@ -336,7 +331,10 @@ func (c *chat) commandChoices(name, q, prefix string) {
 		priority := func(value string) int {
 			switch name {
 			case "/login", "/logout":
-				if value == "openai" {
+				switch value {
+				case "openai", "openai-codex":
+					return -2
+				case "openai-api":
 					return -1
 				}
 			case "/model":

@@ -32,9 +32,8 @@ func TestPackageBoundaries(t *testing.T) {
 	allowed := map[string][]string{
 		"cli":          {"agent", "config", "diag", "mcp", "skills", "terminal", "tui", "update"},
 		"config":       {"agent", "auth", "mcp", "theme"},
-		"tui":          {"agent", "codex", "config", "diag", "diag", "mcp", "skills", "terminal", "theme", "update"},
+		"tui":          {"agent", "config", "diag", "diag", "mcp", "skills", "terminal", "theme", "update"},
 		"terminal":     {"agent", "mcp", "theme", "update"},
-		"codex":        {"agent", "proxyenv"},
 		"agent":        {"agent/output", "diag", "auth", "filelock", "mcp", "proxyenv"},
 		"agent/output": {},
 		"mcp":          {"auth", "diag", "proxyenv"},

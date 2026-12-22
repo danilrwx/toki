@@ -147,7 +147,7 @@ var settingInfo = map[string]struct{ group, help string }{
 	"after":                  {"Cache", "Delay before a refresh. Auto follows the retention policy."},
 	"environment":            {"General", "Choose variables passed to Bash. Inheriting all may expose secrets."},
 	"updates":                {"General", "Check for new versions automatically."},
-	"quota":                  {"General", "Refresh subscription limits through the local Codex CLI."},
+	"quota":                  {"General", "Refresh OpenAI Codex limits using the active Toki login."},
 	"budget":                 {"Context", "Input token budget. Auto follows the context window."},
 	"action":                 {"Context", "Choose what happens when the budget fills. Summaries use quota."},
 	"extended":               {"Context", "Allow larger contexts that may cost more per token."},

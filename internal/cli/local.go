@@ -109,7 +109,7 @@ func (paths appPaths) configCommand(ctx context.Context, action, path string, in
 func (paths appPaths) doctor(version string, out io.Writer) error {
 	fmt.Fprintf(out, "Toki %s · %s/%s\n", version, runtime.GOOS, runtime.GOARCH)
 
-	for _, tool := range []string{"bash", "git", "ssh-add", "codex"} {
+	for _, tool := range []string{"bash", "git", "ssh-add"} {
 		_, err := exec.LookPath(tool)
 		fmt.Fprintf(out, "%-12s %s\n", tool, availability(err == nil))
 	}
