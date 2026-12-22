@@ -31,8 +31,13 @@ import (
 func TestOAuthRoundTrip(t *testing.T) {
 	t.Setenv("TOKI_MCP_CALLBACK_PORT", "")
 
-	for _, challenge := range []string{"initialize", "tools/list"} {
-		t.Run(challenge, func(t *testing.T) {
+	for _, tc := range []struct{ challenge, path string }{
+		{"initialize", "/auth/callback"},
+		{"tools/list", "/auth/callback"},
+		{"initialize", "/callback"},
+		{"tools/list", "/callback"},
+	} {
+		t.Run(tc.challenge+tc.path, func(t *testing.T) {
 			const endpoint = "/plugins/fixture/mcp-server/mcp"
 
 			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +61,7 @@ func TestOAuthRoundTrip(t *testing.T) {
 						return
 					}
 
-					if r.Header.Get("Authorization") != "Bearer fixture" && (req.Method == challenge || req.Method == "tools/list") {
+					if r.Header.Get("Authorization") != "Bearer fixture" && (req.Method == tc.challenge || req.Method == "tools/list") {
 						w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+base+`/.well-known/oauth-protected-resource`+endpoint+`"`)
 						w.WriteHeader(401)
 
@@ -81,10 +86,28 @@ func TestOAuthRoundTrip(t *testing.T) {
 				case "/plugins/fixture/mcp-server/.well-known/oauth-authorization-server":
 					fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":"%s/auth","token_endpoint":"%s/token","registration_endpoint":"%s/register","response_types_supported":["code"],"code_challenge_methods_supported":["S256"]}`, base, base, base, base)
 				case "/register":
+					var meta struct {
+						Redirects []string `json:"redirect_uris"`
+					}
+					if json.NewDecoder(r.Body).Decode(&meta) != nil || len(meta.Redirects) != 1 {
+						t.Error("invalid registration")
+						w.WriteHeader(400)
+
+						return
+					}
+
+					redirect, err := url.Parse(meta.Redirects[0])
+					if err != nil || redirect.Path != tc.path {
+						w.WriteHeader(400)
+						_, _ = fmt.Fprint(w, `{"error":"invalid_redirect_uri","error_description":"private-fixture"}`)
+
+						return
+					}
+
 					w.WriteHeader(201)
 					_, _ = fmt.Fprint(w, `{"client_id":"registered","token_endpoint_auth_method":"none"}`)
 				case "/token":
-					if r.FormValue("code_verifier") == "" || r.FormValue("resource") != base+endpoint {
+					if !strings.HasSuffix(r.FormValue("redirect_uri"), tc.path) || r.FormValue("code_verifier") == "" || r.FormValue("resource") != base+endpoint {
 						t.Error("invalid token exchange")
 					}
 
@@ -119,11 +142,33 @@ func TestOAuthRoundTrip(t *testing.T) {
 			}
 
 			q := link.Query()
-			if !strings.HasPrefix(q.Get("redirect_uri"), "http://127.0.0.1:") || q.Get("code_challenge_method") != "S256" {
+
+			redirect, err := url.Parse(q.Get("redirect_uri"))
+			if err != nil || redirect.Path != tc.path || !strings.HasPrefix(q.Get("redirect_uri"), "http://127.0.0.1:") || q.Get("code_challenge_method") != "S256" {
 				t.Fatal("bad redirect or PKCE")
 			}
 
-			res, err := http.Get(q.Get("redirect_uri") + "?code=mock&state=" + url.QueryEscape(q.Get("state")))
+			query := "?code=mock&state=" + url.QueryEscape(q.Get("state"))
+			if tc.path == "/callback" {
+				wrong, err := http.Get("http://" + redirect.Host + "/auth/callback" + query)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				// Drain the response so the valid callback can reuse the connection.
+				_, readErr := io.Copy(io.Discard, wrong.Body)
+				_ = wrong.Body.Close()
+
+				if readErr != nil {
+					t.Fatal(readErr)
+				}
+
+				if wrong.StatusCode != http.StatusBadRequest {
+					t.Fatal("accepted unregistered callback path")
+				}
+			}
+
+			res, err := http.Get(q.Get("redirect_uri") + query)
 			if err != nil {
 				t.Fatal("callback failed")
 			}

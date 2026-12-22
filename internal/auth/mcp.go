@@ -124,14 +124,21 @@ func (p Profile) MCPLogin(out io.Writer, connect func(sdk.OAuthHandler) error) e
 
 	defer func() { _ = l.Close() }()
 
-	redirect := "http://" + l.Addr().String() + callbackPath
+	return p.mcpLogin(l, out, connect, callbackPath)
+}
+
+func (p Profile) mcpLogin(l net.Listener, out io.Writer, connect func(sdk.OAuthHandler) error, path string) error {
+	redirect := "http://" + l.Addr().String() + path
 	meta := &oauthex.ClientRegistrationMetadata{ClientName: "Toki", RedirectURIs: []string{redirect}, GrantTypes: []string{"authorization_code", "refresh_token"}, TokenEndpointAuthMethod: "none"}
 
 	var saved *grant
 
 	stage := "MCP sign-in"
 
-	var callbackErr error
+	var (
+		callbackErr   error
+		browserOpened bool
+	)
 
 	discovery := p.oauthClient()
 	discovery.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -148,6 +155,7 @@ func (p Profile) MCPLogin(out io.Writer, connect func(sdk.OAuthHandler) error) e
 	h, err := sdk.NewAuthorizationCodeHandler(&sdk.AuthorizationCodeHandlerConfig{
 		Client: discovery, RedirectURL: redirect, DynamicClientRegistrationConfig: &sdk.DynamicClientRegistrationConfig{Metadata: meta}, RequestRefreshToken: true, AcceptUnadvertisedIss: true,
 		AuthorizationCodeFetcher: func(ctx context.Context, args *sdk.AuthorizationArgs) (*sdk.AuthorizationResult, error) {
+			browserOpened = true
 			stage = "OAuth browser callback"
 
 			u, err := url.Parse(args.URL)
@@ -157,7 +165,7 @@ func (p Profile) MCPLogin(out io.Writer, connect func(sdk.OAuthHandler) error) e
 
 			fmt.Fprintf(out, "MCP callback: %s\n", l.Addr())
 
-			q, err := p.callback(ctx, l, out, args.URL, u.Query().Get("state"))
+			q, err := p.callback(ctx, l, out, args.URL, u.Query().Get("state"), path)
 			if err != nil {
 				callbackErr = fmt.Errorf("MCP callback on %s: %w", l.Addr(), err)
 				return nil, err
@@ -186,6 +194,13 @@ func (p Profile) MCPLogin(out io.Writer, connect func(sdk.OAuthHandler) error) e
 	if err := connect(h); err != nil {
 		if callbackErr != nil {
 			return callbackErr
+		}
+
+		// Some servers only register /callback. Retry once on the same
+		// listener, never after the browser flow has started.
+		var registration *oauthex.ClientRegistrationError
+		if !browserOpened && path == callbackPath && errors.As(err, &registration) && registration.ErrorCode == "invalid_redirect_uri" {
+			return p.mcpLogin(l, out, connect, "/callback")
 		}
 
 		return fmt.Errorf("%s: %w", stage, err)

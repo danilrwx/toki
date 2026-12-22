@@ -29,6 +29,7 @@ import (
 	"github.com/danilrwx/toki/internal/proxyenv"
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
 )
 
 type headers struct {
@@ -123,13 +124,23 @@ func (s Server) connect(ctx context.Context, name string, login sdkauth.OAuthHan
 		}
 
 		if login != nil {
-			return nil, errors.New("initialize failed")
+			return nil, loginError(err, "initialize failed")
 		}
 
 		return nil, fmt.Errorf("MCP %s: connection failed; check endpoint or run tk mcp login %s", name, name)
 	}
 
 	return session, nil
+}
+
+// Preserve only the registration code needed for retry, never server text.
+func loginError(err error, message string) error {
+	var registration *oauthex.ClientRegistrationError
+	if errors.As(err, &registration) && registration.ErrorCode == "invalid_redirect_uri" {
+		return &oauthex.ClientRegistrationError{ErrorCode: registration.ErrorCode}
+	}
+
+	return errors.New(message)
 }
 
 func (s Server) Login(ctx context.Context, name string, out io.Writer, openURL func(context.Context, string)) error {
@@ -164,7 +175,7 @@ func (s Server) Login(ctx context.Context, name string, out io.Writer, openURL f
 		// Some servers accept initialize anonymously and challenge only tools/list.
 		// Do not call a tool or persist a grant until listing actually succeeds.
 		if _, err := cs.ListTools(ctx, nil); err != nil {
-			return errors.New("MCP tools/list failed during sign-in")
+			return loginError(err, "MCP tools/list failed during sign-in")
 		}
 
 		return nil

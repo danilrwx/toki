@@ -27,6 +27,7 @@ import (
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/auth"
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
 )
 
 func TestMCPLogin(t *testing.T) {
@@ -126,6 +127,36 @@ func TestMCPLogin(t *testing.T) {
 
 	if key, err := p.MCPToken(ctx); err != nil || key != "" {
 		t.Fatal("logout failed")
+	}
+}
+
+func TestMCPRegistrationRetry(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TOKI_MCP_CALLBACK_PORT", "")
+
+	for _, tc := range []struct {
+		code string
+		want int
+	}{
+		{"invalid_redirect_uri", 2},
+		{"invalid_client_metadata", 1},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			p := MCP("fixture", "https://fixture.invalid/mcp")
+			attempts := 0
+
+			err := p.MCPLogin(io.Discard, func(sdk.OAuthHandler) error {
+				attempts++
+				if attempts > tc.want {
+					t.Fatal("unexpected registration retry")
+				}
+
+				return &oauthex.ClientRegistrationError{ErrorCode: tc.code}
+			})
+			if err == nil || attempts != tc.want || p.Saved() {
+				t.Fatalf("got %d attempts, error %v", attempts, err)
+			}
+		})
 	}
 }
 
