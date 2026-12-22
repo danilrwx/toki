@@ -297,3 +297,64 @@ func TestBashCallerDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBashWaitDelayContinuesTurn(t *testing.T) {
+	t.Parallel()
+
+	a := persistedAgent(t, t.TempDir())
+	requests := 0
+	a.backend = modelFunc(func(_ context.Context, r modelRequest) (completion, error) {
+		requests++
+		if requests == 1 {
+			// Only stdout stays open after Bash exits.
+			tool := invocationFor("bg", "bash", `{"command":"sleep 4 2>/dev/null & printf started"}`)
+			return completion{message: message{Role: "assistant", Calls: []call{tool}}}, nil
+		}
+
+		last := r.history[len(r.history)-1]
+		if last.CallID != "bg" || last.BashOK || !strings.HasPrefix(last.Content, "exit 0") ||
+			!strings.Contains(last.Content, "output may be incomplete") || !strings.HasSuffix(last.Content, "started") {
+			t.Fatalf("unexpected Bash result: %q", last.Content)
+		}
+
+		return completion{message: message{Role: "assistant", Content: "finished"}}, nil
+	})
+
+	if answer, err := a.Turn(t.Context(), "task"); err != nil || answer != "finished" || requests != 2 {
+		t.Fatal(answer, err, requests)
+	}
+}
+
+func TestBashWaitDelayKeepsCapturedLog(t *testing.T) {
+	t.Parallel()
+
+	a := &Agent{outputDir: t.TempDir()}
+	// Only stderr stays open. The saved log cannot promise the full output.
+	const cmd = `head -c 50000 /dev/zero; printf END >&2; sleep 4 >/dev/null &`
+
+	text, err := a.RunLocal(t.Context(), cmd, false)
+	if err != nil || !strings.Contains(text, "output may be incomplete") || !strings.HasSuffix(text, "END") ||
+		!strings.Contains(text, "$TOKI_OUTPUT/") || strings.Contains(text, "full output:") {
+		t.Fatal("missing or mislabeled partial output", err)
+	}
+
+	files, err := os.ReadDir(a.outputDir)
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(a.outputDir, files[0].Name()))
+	if err != nil || len(data) != 50003 || string(data[50000:]) != "END" {
+		t.Fatal("lost captured output", err)
+	}
+}
+
+func TestBashRedirectedBackgroundOutput(t *testing.T) {
+	a := &Agent{}
+	for _, code := range []string{"0", "7"} {
+		text, err := a.RunLocal(t.Context(), `sleep 0.1 >/dev/null 2>&1 & printf done; exit `+code, true)
+		if err != nil || text != "exit "+code+"\ndone" {
+			t.Fatal(text, err)
+		}
+	}
+}

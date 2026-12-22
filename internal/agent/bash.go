@@ -37,11 +37,12 @@ const (
 // Keep the first half and a rolling last half. Spill only on the first
 // overflow; a full disk must not change the command's exit status.
 type limitedOutput struct {
-	dir     string
-	buf     []byte
-	total   int64
-	file    *os.File
-	fileErr error
+	dir        string
+	buf        []byte
+	total      int64
+	file       *os.File
+	fileErr    error
+	incomplete bool
 }
 
 func (o *limitedOutput) save(p []byte, offset int64) {
@@ -124,6 +125,8 @@ func (o *limitedOutput) result() (string, bool) {
 		path := `"$TOKI_OUTPUT/` + filepath.Base(o.file.Name()) + `"`
 		if o.total > outputFileLimit {
 			note += "; saved output truncated at 16 MiB: " + path
+		} else if o.incomplete {
+			note += "; captured output: " + path
 		} else {
 			note += "; full output: " + path
 		}
@@ -188,8 +191,11 @@ func (sh systemShell) Run(parent context.Context, command string, env []string) 
 		return shellOutput{}, parent.Err()
 	}
 
+	// Bash can exit successfully while a background process still holds a pipe open.
+	out.incomplete = errors.Is(err, exec.ErrWaitDelay)
+
 	var exit *exec.ExitError
-	if cmd.ProcessState == nil || (err != nil && !errors.As(err, &exit)) {
+	if cmd.ProcessState == nil || (err != nil && !out.incomplete && !errors.As(err, &exit)) {
 		out.discard()
 		return shellOutput{}, err
 	}
@@ -201,6 +207,11 @@ func (sh systemShell) Run(parent context.Context, command string, env []string) 
 	if limited {
 		// Leave room for the exit status when counting bytes on 32-bit builds.
 		result.filteredBytes = int(min(out.total, int64(math.MaxInt-128))) - len(text)
+	}
+
+	if out.incomplete {
+		result.Limited = true
+		result.Text = "[Bash exited before the output streams closed; output may be incomplete. Background processes may still be running.]\n" + result.Text
 	}
 
 	return result, nil
