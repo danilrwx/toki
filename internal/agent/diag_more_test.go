@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -258,31 +259,30 @@ func TestDiagnosticToolKindsAndOutcomes(t *testing.T) {
 func TestDiagnosticRejectedBatchesAndRepair(t *testing.T) {
 	t.Parallel()
 
-	t.Run("batch limit", func(t *testing.T) {
+	t.Run("large batch", func(t *testing.T) {
 		t.Parallel()
 
 		a := New(Model{ID: "test"}, nil, "")
+		a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) { return shellOutput{Text: "ok"}, nil })
+
+		calls := 0
+
 		a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) {
-			calls := make([]call, maxBatch+1)
-			for i := range calls {
-				calls[i] = invocationFor("id-"+strings.Repeat("x", i+1), "bash", `{"command":"echo hi"}`)
+			calls++
+			if calls == 1 {
+				batch := make([]call, 20)
+				for i := range batch {
+					batch[i] = invocationFor(fmt.Sprintf("id-%d", i), "bash", `{"command":"echo hi"}`)
+				}
+
+				return completion{message: message{Role: "assistant", Calls: batch}}, nil
 			}
 
-			return completion{message: message{Role: "assistant", Calls: calls}}, nil
+			return completion{message: message{Role: "assistant", Content: "done"}}, nil
 		})
-		events := collectDiag(t, a)
 
-		if _, err := a.Turn(t.Context(), "task"); err == nil {
-			t.Fatal("expected batch rejection")
-		}
-
-		records := events()
-		if !recordsContain(records, "tool.rejected", "reason", "batch_limit") || !recordsContain(records, "tool.rejected", "count", float64(maxBatch+1)) {
-			t.Fatalf("missing batch limit evidence: %v", records)
-		}
-
-		if recordsContain(records, "tool.start", "", "") {
-			t.Fatalf("rejected batch started a tool: %v", records)
+		if answer, err := a.Turn(t.Context(), "task"); err != nil || answer != "done" {
+			t.Fatal(answer, err)
 		}
 	})
 

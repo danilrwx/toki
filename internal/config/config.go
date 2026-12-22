@@ -64,7 +64,7 @@ func (cfg File) AgentSettings(alias string) agent.Settings {
 		dir = filepath.Join(cfg.Paths.Config, "auth")
 	}
 
-	return agent.Settings{AuthDir: dir, Transport: cfg.Transport, Servers: cfg.Servers, Bash: cfg.Bash, Cache: cfg.Cache, Context: cfg.ContextPolicy(cfg.Models[alias])}
+	return agent.Settings{AuthDir: dir, Transport: cfg.Transport, Servers: cfg.Servers, Bash: cfg.Bash, Cache: cfg.Cache, Context: cfg.ContextPolicy(cfg.Models[alias]), Limits: cfg.Limits}
 }
 
 type File struct {
@@ -100,6 +100,7 @@ type File struct {
 	} `yaml:"update"`
 	Version   string                 `yaml:"-"`
 	Cache     agent.CachePolicy      `yaml:"cache"`
+	Limits    agent.TurnLimits       `yaml:"limits"`
 	Bash      agent.BashEnv          `yaml:"bash"`
 	Servers   mcp.Servers            `yaml:"-"`
 	Providers map[string]Provider    `yaml:"providers"`
@@ -159,6 +160,10 @@ func (cfg File) decode(config string, data []byte) (File, error) {
 	}
 
 	if err := cfg.Bash.Validate(); err != nil {
+		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
+
+	if err := cfg.Limits.Validate(); err != nil {
 		return cfg, fmt.Errorf("%s: %w", config, err)
 	}
 

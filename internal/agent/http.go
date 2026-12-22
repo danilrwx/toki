@@ -66,7 +66,7 @@ func newHTTPModel(m provider, home string) *httpModel {
 
 	return &httpModel{
 		provider: m,
-		client:   &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		client:   &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		auth:     auth.Profile{Dir: authDir, Name: m.Provider, Base: base, Env: m.KeyEnv, ChatGPT: m.ChatGPT},
 	}
 }

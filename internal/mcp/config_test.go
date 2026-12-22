@@ -16,8 +16,11 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -66,6 +69,19 @@ func TestStdio(t *testing.T) {
 			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "pong"}}}, nil
 		})
 
+		for i := range 21 {
+			s.AddTool(&sdk.Tool{Name: fmt.Sprintf("basename%02d", i), InputSchema: map[string]any{"type": "object"}}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+				return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "ok"}}}, nil
+			})
+		}
+
+		s.AddTool(&sdk.Tool{Name: strings.Repeat("x", 80) + ".tool", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "ok"}}}, nil
+		})
+		s.AddTool(&sdk.Tool{Name: "huge", Description: strings.Repeat("d", 40000), InputSchema: map[string]any{"type": "object", "properties": map[string]any{"blob": map[string]string{"type": "string"}}}}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "ok"}}}, nil
+		})
+
 		if err := s.Run(context.Background(), &sdk.StdioTransport{}); err != nil {
 			os.Exit(3)
 		}
@@ -98,7 +114,7 @@ func TestStdio(t *testing.T) {
 		t.Fatal("called undiscovered tool")
 	}
 
-	if _, err := run("tool_search", `{"server":"test"}`); err != nil {
+	if _, err := run("tool_search", `{"server":"test","query":"ping"}`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -109,6 +125,72 @@ func TestStdio(t *testing.T) {
 	}
 
 	if got, err := run("tool_call", `{"name":"mcp__test__ping","arguments":{}}`); err != nil || got.Text != "pong" {
+		t.Fatal(got, err)
+	}
+
+	result, err := run("tool_search", `{"server":"test","query":"basename"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got searchResult
+	if err := json.Unmarshal([]byte(result.Text), &got); err != nil || len(got.Matches) == 0 || got.Found != 21 {
+		t.Fatalf("got %d of %d matches: %v", len(got.Matches), got.Found, err)
+	}
+
+	// Names omitted from a broad response are already loaded and callable.
+	if _, err := run("tool_search", `{"server":"test","query":"mcp__test__basename20"}`); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := run("tool_call", `{"name":"mcp__test__basename00","arguments":{}}`); err != nil || got.Text != "ok" {
+		t.Fatal(got, err)
+	}
+
+	// An exact name reloads a tool whose schema was omitted from a broad search.
+	result, err = run("tool_search", `{"server":"test","query":"mcp__test__basename20"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got = searchResult{}
+	if err := json.Unmarshal([]byte(result.Text), &got); err != nil || len(got.Matches) != 1 || got.Omitted != nil {
+		t.Fatalf("exact search: %+v, %v", got, err)
+	}
+
+	// A large schema does not crowd out or truncate a broad response.
+	result, err = run("tool_search", `{"server":"test","query":"huge"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got = searchResult{}
+	if err := json.Unmarshal([]byte(result.Text), &got); err != nil || len(got.Matches) != 0 || len(got.Omitted) != 1 {
+		t.Fatalf("large schema broad search: %+v, %v", got, err)
+	}
+
+	// Asking for it by exact name returns the whole schema.
+	result, err = run("tool_search", `{"server":"test","query":"mcp__test__huge"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got = searchResult{}
+	if err := json.Unmarshal([]byte(result.Text), &got); err != nil || len(got.Matches) != 1 || len(got.Matches[0].Description) != 40000 {
+		t.Fatalf("large schema exact search: %+v, %v", got, err)
+	}
+
+	if got, err := run("tool_call", `{"name":"mcp__test__ping","arguments":{}}`); err != nil || got.Text != "pong" {
+		t.Fatal(got, err)
+	}
+
+	// Oversized names and schemas load and call without being silently skipped.
+	long := "mcp__test__" + strings.Repeat("x", 80) + ".tool"
+	if _, err := run("tool_search", `{"server":"test","query":"`+long+`"}`); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := run("tool_call", `{"name":"`+long+`","arguments":{"blob":"ok"}}`); err != nil || got.Text != "ok" {
 		t.Fatal(got, err)
 	}
 }

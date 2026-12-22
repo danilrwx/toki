@@ -81,3 +81,25 @@ func TestPreviewBypass(t *testing.T) {
 		t.Fatal("lost output on save failure")
 	}
 }
+
+func TestMCPPreviewKeepsBothEnds(t *testing.T) {
+	a := New(Model{}, nil, "")
+	a.outputDir = t.TempDir()
+
+	text := "HEAD:" + strings.Repeat("я", 50000) + ":TAIL"
+
+	got := a.mcpPreview(text)
+	if !strings.HasPrefix(got, "HEAD:") || !strings.Contains(got, ":TAIL\n[Original: \"$TOKI_OUTPUT/") {
+		t.Fatalf("%d %d %q %q", len(got), len(text), got[:10], got[len(got)-10:])
+	}
+
+	files, err := os.ReadDir(a.outputDir)
+	if err != nil || len(files) != 1 {
+		t.Fatal(err, files)
+	}
+
+	data, err := os.ReadFile(filepath.Join(a.outputDir, files[0].Name()))
+	if err != nil || string(data) != text {
+		t.Fatal("saved MCP result changed", err)
+	}
+}

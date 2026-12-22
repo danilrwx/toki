@@ -653,6 +653,10 @@ OpenAI Responses uses a stable `prompt_cache_key` across resume, forks and edits
 For inputs of at least 4,000 tokens, Toki warns if reuse goes from nonzero to zero, or drops by at least 35 percentage points to below 50%. Comparisons use consecutive requests, not turn averages. The global `cache` section in `~/.config/toki/config.yaml` controls retention and idle refreshes:
 
 ```yaml
+limits:
+  requests: 128        # model requests per interactive turn; 0 disables the limit
+  print_requests: 24   # model requests per print-mode turn; 0 disables the limit
+
 cache:
   retention: auto      # default: omit the field; optional: in-memory or 24h
   keepalive: true      # default: smart refresh; false disables background model requests
@@ -754,7 +758,7 @@ Then run `TOKI_MCP_CALLBACK_PORT=18765 tk mcp login loop` on the VM. The default
 
 ### Tool discovery
 
-Without MCP, the model sees Bash only. With MCP, it also sees `tool_search` and `tool_call`. Search returns descriptions and input schemas for up to five tools at a time, with a limit of 20 distinct tools per chat.
+Without MCP, the model sees Bash only. With MCP, it also sees `tool_search` and `tool_call`. Search loads all matching tools and keeps them available for the chat. A response includes as many schemas as fit in 40,000 bytes. Other names are listed under `omitted`; search again by exact name to get one schema in full. Failed schemas are reported under `failed`.
 
 Toki validates the entire batch before running any tool. Servers start on demand and disconnect after the turn. Use `/mcp tools NAME` to inspect a server without calling the model.
 
@@ -840,11 +844,11 @@ Toki applies content-aware folding only to complete, successful output. See [How
 
 Read the original file linked from the preview for exact JSON, YAML or patches. A trailing ` # raw` bypasses folding, not hard limits. If compaction removes the original file read, Toki rebuilds the preview from visible results. `/status savings` separates file diffs from exact repeats.
 
-Commands run in separate Bash processes. Toki sets no time limit on Bash commands. Press Esc to stop a running command in the TUI. Toki allows 12 calls per model response and 128 model requests per turn in the interactive TUI (24 in print mode and plain text fallback). The last request is reserved for a text answer or progress report.
+Commands run in separate Bash processes. Toki sets no time limit on Bash commands. Press Esc to stop a running command in the TUI. Toki allows any number of calls per model response. The interactive TUI allows 128 model requests per turn; print mode and plain text fallback allow 24. Configure `limits.requests` and `limits.print_requests`; `0` removes the limit and the last request is then reserved only when a limit is set.
 
-If Bash arguments or an MCP call fail validation, Toki rejects the entire batch before execution. It asks the model to correct the batch up to three times in a row within the turn’s request limit. A valid batch resets the counter. Toki does not automatically rerun commands that exit with an error.
+If Bash arguments or an MCP call fail validation, Toki rejects the entire batch before execution. It asks the model to correct the batch up to three times in a row within the turn’s request limit. A valid batch resets the counter. If the corrections fail, the error says how many were tried. Toki does not automatically rerun commands that exit with an error.
 
-Large output does not stop a command. Above 48,000 bytes of combined stdout and stderr, Toki shows the first and last 24,000 bytes and the number of bytes omitted. It saves the first 16 MiB in a private session file and reports truncation or a save failure. Use the quoted `$TOKI_OUTPUT` path from the result with `grep` or `sed` to inspect the log without rerunning the command. Logs may contain secrets and persist until you delete the session. Toki does not save output files for `!!` commands.
+Large output does not stop a command. Above 48,000 bytes of combined stdout and stderr, Toki shows the first and last 24,000 bytes and the number of bytes omitted. MCP results use the same rule and save the full result to `$TOKI_OUTPUT`. It saves the first 16 MiB in a private session file and reports truncation or a save failure. Use the quoted `$TOKI_OUTPUT` path from the result with `grep` or `sed` to inspect the log without rerunning the command. Logs may contain secrets and persist until you delete the session. Toki does not save output files for `!!` commands.
 
 ## Development
 

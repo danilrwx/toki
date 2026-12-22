@@ -15,7 +15,9 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -116,5 +118,28 @@ func TestLastRequestReportsProgress(t *testing.T) {
 		if err != nil || answer != "partial" || a.Usage().Requests != limit || calls != limit-1 || len(a.session.Messages) != 2*limit+1 {
 			t.Fatal(limit, err, answer, a.Usage())
 		}
+	}
+}
+
+func TestUnlimitedTurn(t *testing.T) {
+	a := persistedAgent(t, t.TempDir())
+
+	zero := 0
+	a.Configure(Settings{Limits: TurnLimits{Interactive: &zero, Print: &zero}})
+	a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) { return shellOutput{Text: "ok"}, nil })
+
+	requests := 0
+	a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) {
+		requests++
+		if requests == 131 {
+			return completion{message: message{Role: "assistant", Content: "finished"}}, nil
+		}
+
+		return completion{message: message{Role: "assistant", Calls: []call{invocationFor(fmt.Sprintf("id-%d", requests), "bash", `{"command":"true"}`)}}}, nil
+	})
+
+	answer, err := a.StreamTurn(t.Context(), Input{Text: "task"}, nil, nil)
+	if err != nil || answer != "finished" || requests != 131 {
+		t.Fatal(answer, err, requests)
 	}
 }

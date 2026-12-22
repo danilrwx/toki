@@ -137,8 +137,8 @@ func TestMCPBatchRejectsBeforeBash(t *testing.T) {
 		requests++
 		return completion{message: message{Role: "assistant", Calls: []call{invocationFor("a", "bash", `{"command":"echo test"}`), invocationFor("b", "tool_call", `{"name":"mcp__demo__unknown","arguments":{}}`)}}}, nil
 	})
-	if _, err := a.Turn(t.Context(), "task"); err == nil {
-		t.Fatal("accepted unknown tool")
+	if _, err := a.Turn(t.Context(), "task"); err == nil || !strings.Contains(err.Error(), "3 rejected corrections") {
+		t.Fatal("accepted unknown tool or hid the repair limit", err)
 	}
 
 	if requests != 4 {

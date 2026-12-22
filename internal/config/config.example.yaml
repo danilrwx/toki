@@ -6,6 +6,11 @@
 
 default: work
 
+# Per-turn model request limits. Set to 0 to disable a limit.
+# limits:
+#   requests: 128
+#   print_requests: 24
+
 providers:
   team:
     base_url: https://api.example.invalid/v1

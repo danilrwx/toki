@@ -81,7 +81,7 @@ func readEvents(scan *bufio.Scanner, event func([]byte) (string, bool, error), p
 type chatStream struct {
 	reply chatReply
 	text  strings.Builder
-	args  [maxBatch]strings.Builder
+	args  []strings.Builder
 }
 
 func (s *chatStream) event(data []byte) (string, bool, error) {
@@ -174,13 +174,14 @@ func (s *chatStream) event(data []byte) (string, bool, error) {
 	s.text.WriteString(d.Content)
 
 	for _, part := range d.Calls {
-		if part.Index == nil || *part.Index < 0 || *part.Index > len(msg.Calls) || *part.Index >= maxBatch {
+		if part.Index == nil || *part.Index < 0 || *part.Index > len(msg.Calls) {
 			return "", false, errStream
 		}
 
 		i := *part.Index
 		if i == len(msg.Calls) {
 			msg.Calls = append(msg.Calls, call{})
+			s.args = append(s.args, strings.Builder{})
 		}
 
 		c := &msg.Calls[i]

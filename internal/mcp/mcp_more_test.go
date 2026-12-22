@@ -92,7 +92,6 @@ func TestReadFileAndPluginValidation(t *testing.T) {
 	for _, bad := range []string{
 		"servers: {a: {url: https://x.example/mcp}}\nmcpServers: {b: {url: https://y.example/mcp}}\n",
 		"servers: {}\nmcpServers: {}\n",
-		"servers: {bad name: {url: https://x.example/mcp}}\n",
 		"servers: {a: {url: https://x.example/mcp, env: {A: b}}}\n",
 		"servers: {a: {url: https://x.example/mcp}}\n---\nservers: {}\n",
 		"servers: {a: {unknown: x}}\n",

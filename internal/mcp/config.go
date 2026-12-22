@@ -24,7 +24,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -50,8 +49,6 @@ func (s Server) WithProxy(proxy string, tr http.RoundTripper) Server {
 	s.proxy, s.transport = proxy, tr
 	return s
 }
-
-var validName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$`)
 
 func (s Server) validate() error {
 	if s.Disabled {
@@ -124,10 +121,6 @@ func readFile(path string) (Servers, error) {
 	}
 
 	for name, s := range cfg.Servers {
-		if !validName.MatchString(name) {
-			return nil, fmt.Errorf("%s: invalid server name %q", path, name)
-		}
-
 		if err := s.validate(); err != nil {
 			return nil, fmt.Errorf("%s: %s: %w", path, name, err)
 		}

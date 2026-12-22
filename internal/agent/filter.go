@@ -15,9 +15,11 @@
 package agent
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"unicode/utf8"
 
 	"github.com/danilrwx/toki/internal/agent/output"
 )
@@ -32,12 +34,27 @@ func (a *Agent) preview(command, text string) string {
 	return a.withOriginal(text, folded)
 }
 
+// MCP results keep both ends like Bash output. The full result is saved when possible.
 func (a *Agent) mcpPreview(text string) string {
 	if len(text) <= 48000 {
 		return text
 	}
 
-	return a.withOriginal(text, text[:12000]+"\n[MCP result shortened]")
+	const keep = 24000
+
+	head := keep
+	for head > 0 && !utf8.RuneStart(text[head]) {
+		head--
+	}
+
+	tail := len(text) - keep
+	for tail < len(text) && !utf8.RuneStart(text[tail]) {
+		tail++
+	}
+
+	folded := text[:head] + fmt.Sprintf("\n[%d bytes omitted]\n", tail-head) + text[tail:]
+
+	return a.withOriginal(text, folded)
 }
 
 func (a *Agent) withOriginal(text, folded string) string {

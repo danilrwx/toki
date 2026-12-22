@@ -31,7 +31,6 @@ import (
 const (
 	printRequests = 24
 	chatRequests  = 128
-	maxBatch      = 12
 	maxRepairs    = 3
 )
 
@@ -75,6 +74,40 @@ type Settings struct {
 	Bash      BashEnv
 	Cache     CachePolicy
 	Context   ContextPolicy
+	Limits    TurnLimits
+}
+
+// TurnLimits bounds model requests in one turn. Nil keeps the default.
+// Zero disables the limit. Negative values are invalid.
+type TurnLimits struct {
+	Interactive *int `yaml:"requests"`
+	Print       *int `yaml:"print_requests"`
+}
+
+func (l TurnLimits) Validate() error {
+	for _, n := range []*int{l.Interactive, l.Print} {
+		if n != nil && *n < 0 {
+			return errors.New("limits: expected nonnegative request counts")
+		}
+	}
+
+	return nil
+}
+
+func (l TurnLimits) interactive() int {
+	if l.Interactive == nil {
+		return chatRequests
+	}
+
+	return *l.Interactive
+}
+
+func (l TurnLimits) print() int {
+	if l.Print == nil {
+		return printRequests
+	}
+
+	return *l.Print
 }
 
 func (a *Agent) Configure(settings Settings) {
@@ -87,6 +120,7 @@ func (a *Agent) Configure(settings Settings) {
 	a.SetBashEnv(settings.Bash)
 	a.SetCachePolicy(settings.Cache)
 	a.SetContextPolicy(settings.Context)
+	a.turnLimits = settings.Limits
 }
 
 type Agent struct {
@@ -99,6 +133,7 @@ type Agent struct {
 	shell         shell
 	emit          Emit
 	policy        CachePolicy
+	turnLimits    TurnLimits
 	idle          idleBudget
 	session       *Session
 	remote        tools
@@ -163,14 +198,14 @@ type Input struct {
 }
 
 func (a *Agent) Turn(ctx context.Context, input string) (string, error) {
-	return a.turn(ctx, []Input{{Text: input}}, nil, printRequests, nil)
+	return a.turn(ctx, []Input{{Text: input}}, nil, a.turnLimits.print(), nil)
 }
 
 // StreamTurn previews assistant text without committing partial replies.
 // An empty delta clears the preview at the end of each request. The caller
 // owns the steering queue and any inputs left after the last reply.
 func (a *Agent) StreamTurn(ctx context.Context, input Input, takeSteering func() []Input, preview func(string)) (string, error) {
-	return a.turn(ctx, []Input{input}, takeSteering, chatRequests, preview)
+	return a.turn(ctx, []Input{input}, takeSteering, a.turnLimits.interactive(), preview)
 }
 
 func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []Input, maxRequests int, preview func(string)) (answer string, turnErr error) {
@@ -321,9 +356,10 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 		}
 
 		// Reserve the last request for an answer, not an unexecutable batch.
+		// A nonpositive limit allows the turn to continue until the model answers or is cancelled.
 		mode := withTools
 
-		final := step == maxRequests
+		final := maxRequests > 0 && step == maxRequests
 		if final {
 			mode = textOnly
 			correction = "Last request of this turn. Answer in the user's language using available results. If unfinished, state what was done, what remains and how to continue. Do not claim unverified success."
@@ -402,11 +438,6 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 			return "", errors.New("unexpected tool calls on final request")
 		}
 
-		if len(reply.Calls) > maxBatch {
-			a.emitDiag(diag.Event{Code: diag.ToolRejected, Turn: turnID, Mode: diag.MainMode, Outcome: diag.Failed, Reason: diag.BatchLimitReason, Count: len(reply.Calls)})
-			return "", fmt.Errorf("rejected batch of %d tool calls (maximum %d); none of this batch ran", len(reply.Calls), maxBatch)
-		}
-
 		batch, err := commands(reply.Calls, remote)
 		if (errors.Is(err, errArguments) || errors.Is(err, errRemote)) && repairs < maxRepairs {
 			_, reason := diagFailure(err)
@@ -427,6 +458,10 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 		}
 
 		if err != nil {
+			if errors.Is(err, errArguments) || errors.Is(err, errRemote) {
+				return "", fmt.Errorf("%w (gave up after %d rejected corrections); none of the last batch ran", err, maxRepairs)
+			}
+
 			return "", err
 		}
 

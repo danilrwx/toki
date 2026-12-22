@@ -190,8 +190,9 @@ func TestOAuthRoundTrip(t *testing.T) {
 			hub := New(Servers{"loop": s})
 			defer hub.Close()
 
-			if names, err := hub.Names(ctx, "loop"); err != nil || len(names) != 1 || names[0] != "ping" {
-				t.Fatal("could not reuse grant", err)
+			text, err := hub.search(ctx, searchQuery{Server: "loop"})
+			if err != nil || !strings.Contains(text, `"name":"mcp__loop__ping"`) {
+				t.Fatal("could not reuse grant", err, text)
 			}
 		})
 	}

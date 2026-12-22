@@ -42,7 +42,7 @@ func (a *Agent) retryRequest() *retryPlan {
 		return nil
 	}
 
-	limit := chatRequests
+	limit := a.turnLimits.interactive()
 	if f.RanTool || f.AnswerOnly {
 		limit = 1
 	}

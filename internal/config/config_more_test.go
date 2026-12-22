@@ -88,6 +88,24 @@ func TestConfigReadCreateAndPaths(t *testing.T) {
 	}
 }
 
+func TestRequestLimitConfig(t *testing.T) {
+	zero, two := 0, 2
+
+	cfg, err := (File{}).decode("fixture.yaml", []byte("limits: {requests: 0, print_requests: 2}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := cfg.AgentSettings("").Limits
+	if got.Interactive == nil || *got.Interactive != zero || got.Print == nil || *got.Print != two {
+		t.Fatalf("limits not read: %+v", got)
+	}
+
+	if _, err := (File{}).decode("fixture.yaml", []byte("limits: {requests: -1}\n")); err == nil {
+		t.Fatal("negative request limit accepted")
+	}
+}
+
 func TestConfigFeatureFlags(t *testing.T) {
 	t.Setenv("TOKI_WELCOME", "")
 	t.Setenv("TOKI_AUTO_UPDATE", "")
