@@ -201,7 +201,27 @@ func (e *appearanceEditor) rows() []appearanceRow {
 		next := cycle([]string{"grouped", "brief", "detailed"}, mode, step)
 		u.ShowBash, a.DetailedTools = next != "grouped", next == "detailed"
 	})
+
+	format := "smart"
+	if a.OriginalTools {
+		format = "original"
+	}
+
+	add("Format commands", format, func(step int) { a.OriginalTools = step != 0 && !a.OriginalTools })
 	toggle("Highlight syntax", &a.PlainTools, true)
+
+	number := func(label string, p *int, values []int) {
+		i := max(0, slices.Index(values, *p))
+		add(label, strconv.Itoa(values[i]), func(step int) {
+			*p = values[(i+step+len(values))%len(values)]
+			if step == 0 || *p == values[0] {
+				*p = 0
+			}
+		})
+	}
+	number("Indent size", &a.ToolIndent, []int{2, 4, 8})
+	number("Maximum width", &a.ToolWidth, []int{100, 120, 160, 80})
+	pick("Left marker", &a.ToolMarker, theme.Markers)
 	toggle("Execution time", &a.HideToolTime, true)
 
 	group = "Turn stats"

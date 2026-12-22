@@ -47,6 +47,7 @@ type entry struct {
 	prefix     string
 	text       string
 	calls      []string
+	formatted  []shellView
 	finished   []agent.ToolFinished
 	arguments  string
 	tools      toolSummary

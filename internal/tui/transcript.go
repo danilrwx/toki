@@ -358,6 +358,10 @@ func toolBlock(entries []entry, width int, expanded, details, noColor bool, a th
 
 		if !item.mcp {
 			if details {
+				for len(item.formatted) < len(item.calls) {
+					item.formatted = append(item.formatted, shellView{})
+				}
+
 				for i, call := range item.calls {
 					if i > 0 {
 						lines = append(lines, "")
@@ -367,6 +371,11 @@ func toolBlock(entries []entry, width int, expanded, details, noColor bool, a th
 					label := toolName("Bash")
 					if len(item.calls) > 1 {
 						label += terminal.Dim.Render(fmt.Sprintf("  %d/%d", i+1, len(item.calls)))
+					}
+
+					text, changed := item.formatted[i].render(call, width, noColor, a)
+					if changed {
+						label += terminal.Dim.Render(" · layout")
 					}
 
 					status := toolSummary{}
@@ -381,17 +390,7 @@ func toolBlock(entries []entry, width int, expanded, details, noColor bool, a th
 					lines = append(lines, status.line(label, 1, width, a))
 					row++
 
-					text := strings.TrimPrefix(call, "$ ")
-					if !noColor && !a.Monochrome && !a.PlainTools {
-						text = terminal.HighlightCode("bash", text)
-					}
-
-					if strings.HasPrefix(call, "$ ") {
-						text = "$ " + text
-					}
-
-					text = ansi.Hardwrap(terminal.ExpandTabs(text), max(1, min(width-2, 100)), true)
-					lines = append(lines, "  "+strings.ReplaceAll(text, "\n", "\n  "))
+					lines = append(lines, text)
 					row += 1 + strings.Count(text, "\n")
 				}
 

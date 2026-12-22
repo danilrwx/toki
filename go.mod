@@ -20,6 +20,7 @@ require (
 	golang.org/x/mod v0.38.0
 	golang.org/x/net v0.53.0
 	golang.org/x/oauth2 v0.37.0
+	mvdan.cc/sh/v3 v3.10.0
 )
 
 require (

@@ -33,13 +33,14 @@ func (c *chat) appearancePreview(group string, w, h int) []string {
 		for i := range d.thread {
 			d.thread[i].columns = 0
 			d.thread[i].buttons = nil
+			d.thread[i].formatted = nil
 		}
 
 		focus = len(d.thread) - 1
 	} else {
 		d.thread = []entry{
 			promptEntry("Handle empty input.", 0),
-			{calls: []string{"$ for file in *.go; do\n  go test ./...\ndone"}, tools: toolSummary{done: 1, elapsed: 420 * time.Millisecond}},
+			{calls: []string{"$ for file in *.go; do go test ./...; done"}, tools: toolSummary{done: 1, elapsed: 420 * time.Millisecond}},
 			{text: "The guard passes all 12 tests.\n\n```go\nfunc empty(s string) bool {\n    return len(s) == 0\n}\n```"},
 			replyEntry(sample),
 		}

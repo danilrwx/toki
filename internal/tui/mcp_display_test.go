@@ -284,6 +284,28 @@ func TestDetailedToolSyntaxColors(t *testing.T) {
 	if os.Getenv("TOKI_DETAIL_COLOR_TEST") == "1" {
 		lipgloss.SetColorProfile(termenv.ANSI)
 
+		const (
+			body   = "from pathlib import Path\nprint('`yaml:\"shell_only\"`')\nprint(\"$x\")"
+			script = "python3 - <<'PY'\n" + body + "\nPY\necho 'done'"
+		)
+
+		for _, original := range []bool{false, true} {
+			var view shellView
+
+			colored, _ := view.render("$ "+script, 80, false, theme.Appearance{OriginalTools: original})
+
+			indent := func(s string) string { return strings.ReplaceAll(s, "\n", "\n  ") }
+			if ansi.Strip(colored) != "  $ "+indent(script) || !strings.HasSuffix(colored, terminal.HighlightCode("bash", "echo 'done'")) {
+				t.Fatalf("heredoc changed Bash highlighting: %q", colored)
+			}
+
+			for _, line := range strings.Split(body+"\nPY", "\n") {
+				if !strings.Contains(colored, "\x1b[32m"+line+"\x1b[0m") {
+					t.Fatalf("expected green heredoc line %q in %q", line, colored)
+				}
+			}
+		}
+
 		entries := []entry{{calls: []string{"$ for x in one; do\n  echo \"$x\"\ndone"}}, {mcp: true, calls: []string{"mcp__test__read"}, arguments: "{\n  \"query\": \"hello\"\n}"}}
 		highlighted := toolBlock(entries, 80, true, true, false, theme.Appearance{})
 		plain := toolBlock(entries, 80, true, true, false, theme.Appearance{PlainTools: true})

@@ -256,6 +256,9 @@ func TestAppearanceToolDisplayAndHighlight(t *testing.T) {
 	set("Tool display", 1)
 	set("Tool display", 1)
 	set("Highlight syntax", 1)
+	set("Indent size", 1)
+	set("Maximum width", 1)
+	set("Format commands", 1)
 
 	if c.expanded || c.toolDetails || c.cfg.UI.Appearance.PlainTools {
 		t.Fatal("preview changed live settings")
@@ -271,6 +274,10 @@ func TestAppearanceToolDisplayAndHighlight(t *testing.T) {
 	saved, err := c.cfg.Paths.Inspect(c.cfg.Path)
 	if err != nil || !saved.UI.ShowBash || !saved.UI.Appearance.DetailedTools || !saved.UI.Appearance.PlainTools || !c.expanded || !c.toolDetails {
 		t.Fatal(saved.UI, err)
+	}
+
+	if a := saved.UI.Appearance; !a.OriginalTools || a.ToolIndent != 4 || a.ToolWidth != 120 {
+		t.Fatal(a)
 	}
 
 	c.openAppearance()
