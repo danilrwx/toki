@@ -190,7 +190,12 @@ func (h *httpModel) Complete(ctx context.Context, input modelRequest) (out compl
 	}
 
 	prefix, report := trace(input.prefix, body, history, data)
-	defer func() { out.prefix = prefix; out.report = report }()
+	defer func() {
+		out.prefix, out.report = prefix, report
+		for i := range out.prior {
+			out.prior[i].prefix, out.prior[i].report = prefix, report
+		}
+	}()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.URL, bytes.NewReader(data))
 	if err != nil {
@@ -221,6 +226,10 @@ func (h *httpModel) Complete(ctx context.Context, input modelRequest) (out compl
 
 func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]any) (out completion, err error) {
 	mode, m := input.mode, h.provider
+
+	var prior []completion
+	defer func() { out.prior = prior }()
+
 	for attempt := 0; ; attempt++ {
 		res, err := h.client.Do(req)
 		if err != nil {
@@ -269,6 +278,7 @@ func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]
 		sse := strings.HasPrefix(strings.ToLower(res.Header.Get("Content-Type")), "text/event-stream")
 
 		out, err = decodeHTTP(res.Body, m, mode == withTools, &limits, input.preview, sse)
+		out.streamed = m.Responses || sse
 		_ = res.Body.Close()
 
 		if m.ChatGPT {
@@ -279,6 +289,26 @@ func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]
 		// retry for an answer the caller deliberately stopped.
 		if err != nil && req.Context().Err() != nil {
 			return out, req.Context().Err()
+		}
+
+		if err != nil && (m.Responses || sse) && mode != cacheRefresh && attempt < 2 && retryStreamError(err) {
+			prior = append(prior, out)
+			out = completion{}
+
+			if input.preview != nil {
+				input.preview("")
+			}
+
+			req, err = waitRetry(req, input, 0, attempt, time.Second<<attempt)
+			if err != nil {
+				// No additional request was sent after the failed stream.
+				out = prior[len(prior)-1]
+				prior = prior[:len(prior)-1]
+
+				return out, err
+			}
+
+			continue
 		}
 
 		return out, err

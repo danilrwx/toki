@@ -154,7 +154,7 @@ func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(str
 		return completion{}, err
 	}
 
-	return completion{}, errors.New("incomplete Responses stream")
+	return completion{}, errStreamDisconnected
 }
 
 type responseItem struct {

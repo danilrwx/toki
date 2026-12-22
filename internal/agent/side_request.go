@@ -68,10 +68,8 @@ func (q *SideQuestions) Ask(ctx context.Context, question string) (string, Usage
 
 	reply, err := q.agent.sendRequest(ctx, req)
 
-	var usage Usage
-	if err == nil || reply.reported() {
-		usage = measure(reply, req.model.Prices)
-
+	usage := completionUsage(reply, req.model.Prices, err == nil)
+	if usage.Requests > 0 {
 		q.mu.Lock()
 		q.pending.add(usage)
 		q.mu.Unlock()
@@ -146,11 +144,10 @@ func (a *Agent) sideRequest(ctx context.Context, question, failureScope string) 
 
 func (a *Agent) sideHistory(ctx context.Context, history []message, failureScope string, mode requestMode) (string, Usage, error) {
 	reply, err := a.complete(ctx, history, mode, nil, nil)
-	save := err == nil || reply.reported()
+	usage := completionUsage(reply, a.model.Prices, err == nil)
 
-	var usage Usage
+	save := usage.Requests > 0
 	if save {
-		usage = measure(reply, a.model.Prices)
 		a.usageMu.Lock()
 		a.track(usage, false)
 		a.usageMu.Unlock()

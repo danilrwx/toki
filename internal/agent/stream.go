@@ -19,11 +19,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 )
 
 var errStream = errors.New("invalid or incomplete model stream")
+
+// A clean EOF before the terminal event is distinct from malformed events.
+var errStreamDisconnected = fmt.Errorf("%w: stream closed before completion", errStream)
 
 // A stop reason alone is not a commit: Chat sends usage before [DONE],
 // and Messages ends with message_stop. Keep counters even on a broken stream.
@@ -71,7 +75,7 @@ func readEvents(scan *bufio.Scanner, event func([]byte) (string, bool, error), p
 		return err
 	}
 
-	return errStream
+	return errStreamDisconnected
 }
 
 type chatStream struct {

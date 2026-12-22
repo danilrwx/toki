@@ -23,6 +23,8 @@ import (
 
 // A rejected completion may still carry billable counters, never executable calls.
 type completion struct {
+	prior      []completion // Failed stream attempts, in wire order.
+	streamed   bool         // A response stream started, even if it reported no usage.
 	permanent  bool
 	cacheWrite int
 	refresh    bool
@@ -125,9 +127,17 @@ func (a *Agent) request(ctx context.Context, history []message, mode requestMode
 	}
 
 	reply, err := a.complete(ctx, history, mode, extra, preview)
+	if len(reply.prior) > 0 {
+		a.usageMu.Lock()
+		for _, attempt := range reply.prior {
+			a.account(attempt)
+		}
+		a.usageMu.Unlock()
+	}
+
 	if err == nil {
 		a.record(reply)
-	} else if reply.reported() {
+	} else if reply.reported() || reply.streamed || len(reply.prior) > 0 {
 		// A rejected reply was billed but never joined the working context.
 		a.usageMu.Lock()
 		a.account(reply)

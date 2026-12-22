@@ -55,3 +55,7 @@ func retryDelay(res *http.Response, attempt int, now time.Time) (time.Duration, 
 func retryTransportError(err error) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EPIPE)
 }
+
+func retryStreamError(err error) bool {
+	return errors.Is(err, errStreamDisconnected) || retryTransportError(err)
+}

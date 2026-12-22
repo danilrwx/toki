@@ -20,6 +20,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -224,6 +225,247 @@ func TestTransportBackoffAfterBash(t *testing.T) {
 		text, err := a.Turn(t.Context(), "test")
 		if err != nil || text != "done" || calls != 3 || runs != 1 {
 			t.Fatal(text, err, calls, runs)
+		}
+	})
+}
+
+func TestStreamRetryProtocols(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		model             Model
+		partial, complete string
+		input, output     int
+	}{
+		{name: "responses", model: Model{Responses: true}, partial: `data: {"type":"response.output_text.delta","delta":"old"}
+
+data: {"type":"response.output_item.done","item":{"type":"function_call","name":"bash","call_id":"bad","arguments":"{\"command\":\"bad\"}"}}
+
+`, complete: `data: {"type":"response.output_text.delta","delta":"new"}
+
+data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"new"}]}],"usage":{"input_tokens":8,"output_tokens":2}}}
+
+`, input: 8, output: 2},
+		{name: "anthropic", model: Model{Anthropic: true}, partial: `data: {"type":"message_start","message":{"role":"assistant","usage":{"input_tokens":5,"cache_read_input_tokens":3}}}
+
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"old"}}
+
+`, complete: `data: {"type":"message_start","message":{"role":"assistant","usage":{"input_tokens":5,"cache_read_input_tokens":3}}}
+
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"new"}}
+
+data: {"type":"content_block_stop","index":0}
+
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}
+
+data: {"type":"message_stop"}
+
+`, input: 16, output: 2},
+		{name: "chat", partial: `data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"old"}}]}
+
+`, complete: `data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"new"},"finish_reason":"stop"}]}
+
+data: {"choices":[],"usage":{"prompt_tokens":8,"completion_tokens":2}}
+
+data: [DONE]
+
+`, input: 8, output: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				tc.model.ID = "test"
+				tc.model.URL = "http://127.0.0.1"
+				tc.model.NoAuth = true
+				a := New(tc.model, nil, "")
+				calls, runs := 0, 0
+				a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) { runs++; return shellOutput{}, nil })
+				a.backend.(*httpModel).client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					calls++
+					_ = r.Body.Close()
+
+					body := tc.complete
+					if calls == 1 {
+						body = tc.partial
+					}
+
+					return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+				})
+
+				var (
+					preview string
+					events  []string
+				)
+
+				result, err := a.StreamTurn(t.Context(), Input{Text: "test"}, nil, func(text string) {
+					events = append(events, text)
+					if text == "" {
+						preview = ""
+					} else {
+						preview += text
+					}
+				})
+
+				u := a.Usage()
+				if err != nil || result != "new" || calls != 2 || runs != 0 || u.Requests != 2 || u.Complete || u.Input != tc.input || u.Output != tc.output {
+					t.Fatal(result, err, calls, runs, u, events)
+				}
+
+				if !slices.Contains(events, "old") || !slices.Contains(events, "new") || preview != "" {
+					t.Fatal(events, preview)
+				}
+			})
+		})
+	}
+}
+
+func TestStreamRetryTerminalAndCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		name, wire string
+		cancel     bool
+		attempts   int
+	}{
+		{name: "invalid prompt", wire: `data: {"type":"response.failed","response":{"error":{"code":"invalid_prompt"}}}`, attempts: 1},
+		{name: "malformed", wire: `data: {`, attempts: 1},
+		{name: "cancel", wire: `data: {"type":"response.created"}`, cancel: true, attempts: 1},
+		{name: "exhaust", wire: `data: {"type":"response.created"}`, attempts: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a := New(Model{ID: "test", URL: "http://127.0.0.1", NoAuth: true, Responses: true}, nil, "")
+
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+
+				calls := 0
+				a.backend.(*httpModel).client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					calls++
+					_ = r.Body.Close()
+
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(tc.wire))}, nil
+				})
+				a.OnRetry(func(RetryWait) {
+					if tc.cancel {
+						cancel()
+					}
+				})
+
+				_, err := a.Turn(ctx, "test")
+				if err == nil || calls != tc.attempts || tc.cancel && !errors.Is(err, context.Canceled) {
+					t.Fatal(err, calls)
+				}
+
+				if tc.name == "exhaust" || tc.cancel {
+					u := a.Usage()
+					if u.Requests != tc.attempts || u.Complete {
+						t.Fatal(u)
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestStreamRetryAfterBash(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := New(Model{ID: "test", URL: "http://127.0.0.1", NoAuth: true}, nil, "")
+		runs, calls := 0, 0
+		a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) {
+			runs++
+			return shellOutput{Text: "observed"}, nil
+		})
+		a.backend.(*httpModel).client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			data, _ := io.ReadAll(r.Body)
+			_ = r.Body.Close()
+
+			if calls > 1 && !strings.Contains(string(data), "observed") {
+				t.Error("missing recorded tool result")
+			}
+
+			body := `data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}
+
+data: {"choices":[],"usage":{"prompt_tokens":8,"completion_tokens":2}}
+
+data: [DONE]
+
+`
+
+			switch calls {
+			case 1:
+				body = `data: {"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"bash","arguments":"{\"command\":\"pwd\"}"}}]},"finish_reason":"tool_calls"}]}
+
+data: {"choices":[],"usage":{"prompt_tokens":8,"completion_tokens":2}}
+
+data: [DONE]
+
+`
+			case 2:
+				body = `data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"partial"}}]}`
+			}
+
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})
+		text, err := a.Turn(t.Context(), "test")
+
+		u := a.Usage()
+		if err != nil || text != "done" || runs != 1 || calls != 3 || u.Requests != 3 || u.Complete {
+			t.Fatal(text, err, runs, calls, u)
+		}
+	})
+}
+
+func TestStreamRetrySideUsage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := New(Model{ID: "test", URL: "http://127.0.0.1", NoAuth: true, Responses: true}, nil, "")
+		calls := 0
+		a.backend.(*httpModel).client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			_ = r.Body.Close()
+
+			body := `data: {"type":"response.created"}`
+			if calls == 2 {
+				body = `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":8,"output_tokens":2}}}`
+			}
+
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})
+
+		text, u, err := a.sideHistory(t.Context(), []message{{Role: "user", Content: "test"}}, "", textOnly)
+		if err != nil || text != "ok" || calls != 2 || u.Requests != 2 || u.Complete || u.Input != 8 || u.Output != 2 {
+			t.Fatal(text, u, err, calls)
+		}
+	})
+}
+
+type brokenStream struct{ data *strings.Reader }
+
+func (r brokenStream) Read(p []byte) (int, error) {
+	if r.data.Len() > 0 {
+		return r.data.Read(p)
+	}
+
+	return 0, io.ErrUnexpectedEOF
+}
+func (brokenStream) Close() error { return nil }
+
+func TestStreamRetryReadError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHTTPModel(provider{URL: "http://127.0.0.1", NoAuth: true, Responses: true}, "")
+		calls := 0
+		h.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			_ = r.Body.Close()
+
+			var body io.ReadCloser = brokenStream{strings.NewReader("data: {\"type\":\"response.created\"}\n\n")}
+			if calls == 2 {
+				body = io.NopCloser(strings.NewReader(`data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]}}`))
+			}
+
+			return &http.Response{StatusCode: 200, Body: body}, nil
+		})
+
+		reply, err := h.Complete(t.Context(), modelRequest{history: []message{{Role: "user", Content: "test"}}})
+		if err != nil || calls != 2 || reply.Content != "ok" || len(reply.prior) != 1 {
+			t.Fatal(reply, err, calls)
 		}
 	})
 }

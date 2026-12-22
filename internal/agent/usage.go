@@ -107,6 +107,20 @@ func measure(m completion, p *Prices) Usage {
 	return u
 }
 
+// completionUsage includes failed stream attempts without treating missing usage as zero.
+func completionUsage(reply completion, prices *Prices, success bool) Usage {
+	var usage Usage
+	for _, attempt := range reply.prior {
+		usage.add(measure(attempt, prices))
+	}
+
+	if success || reply.reported() || reply.streamed || len(reply.prior) > 0 {
+		usage.add(measure(reply, prices))
+	}
+
+	return usage
+}
+
 func validRate(n float64) bool { return n >= 0 && !math.IsNaN(n) && !math.IsInf(n, 0) }
 
 func (u *Usage) add(v Usage) {
