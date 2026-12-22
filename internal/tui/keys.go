@@ -71,7 +71,17 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return tea.Suspend
 	}
 
+	if c.ibis != nil {
+		switch k.String() {
+		case "pgup", "pgdown", "alt+pgup", "alt+pgdown", "ctrl+home", "ctrl+end":
+			return c.composerKey(k, previousEscape)
+		default:
+			return c.ibisKey(k)
+		}
+	}
+
 	screen := c.activeOverlay()
+
 	if screen == appearanceOverlay {
 		return c.appearanceKey(k)
 	}
@@ -102,6 +112,10 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		c.diagKey(k)
 		return nil
 	case noOverlay:
+		if !k.Paste && !k.Alt && k.Type == tea.KeyDown && c.ibisShortcut() {
+			return c.openIbis()
+		}
+
 		if !k.Paste && k.Type == tea.KeyF12 && c.diag != nil {
 			c.diagOpen, c.diagOffset = true, 0
 			return nil

@@ -181,6 +181,14 @@ The input hint distinguishes shared and private Bash output. During a response, 
 
 **Temporary provider errors.** During automatic backoff, the activity line shows the HTTP status or connection error, countdown and next attempt. Esc cancels the wait. On HTTP 429, 502, 503 or 504, Toki retries the same model request up to twice after 1 and 2 seconds. It also retries a model request after an EOF, connection reset, refused connection or broken pipe. The provider may have processed the failed request, so a retry can incur extra usage. A longer `Retry-After` takes precedence; over 30 seconds, Toki stops instead. Esc cancels the wait. If a streamed response disconnects before its terminal event, Toki retries the model request up to twice for OpenAI Responses, Chat Completions, and Anthropic Messages. It clears partial preview text and never executes an incomplete tool batch or replays tools. Each stream attempt is counted; unreported usage remains unknown. Explicit provider failures, malformed streams and cache refreshes are not retried this way. Reported usage disables HTTP status retries.
 
+### Toki: jump over bugs
+
+While the agent is answering, press **↓** at an empty prompt when **↓ Toki** appears, or enter `/ibis`. The game appears just above the input, so you can still read and scroll the chat. Press **Space** to jump. Each bug you pass earns one point. The track gradually speeds up, but your jump keeps the same timing. Your best score is saved locally between runs.
+
+When the answer is ready, no more bugs appear. Clear the track to return to the chat. A collision ends the run immediately and shows **Game over** and your score in the chat. Press **Esc** at any time to end the run and return to your draft without stopping the agent. The game makes no model requests.
+
+To hide the hint and turn off the shortcut, switch **Toki game shortcut** off under `/settings` → **Interface** (`ui.ibis_shortcut: false`). `/ibis` still works.
+
 ### Settings
 
 The `/model` list groups models by provider. ● marks the active model and ★ marks the default. Type `/skills` and press Enter to browse skills by source. Filter by name or description, then press Enter to attach a skill or Esc to go back. During a response you can browse, but attaching a skill requires an idle chat. `/resume` and `@@` group chats by last activity. Pinned chats appear first in `/resume`. The selected chat’s full ID appears below the list. Search matches titles, model aliases, dates and IDs separately and ranks exact matches first. Filtering keeps the headings and updates the match count for each group, including in `/settings`. The chat tree stays ungrouped.
@@ -422,6 +430,7 @@ tk -c -p 'Which tests are left?'  # latest session, one more turn
 | --- | --- |
 | `/retry` | Retry a failed model request. If tools ran, Toki requests a text answer from the recorded results with tools disabled. A prompt rolled back before the first billable response is available only in the open chat. Toki does not retry cancelled turns or replay commands on resume. |
 | `/search TEXT` | Search this chat, newest matches first. Type to filter, use ↑/↓ to select, Enter to jump or Esc to close. Search includes folded prompts and Bash commands. |
+| `/ibis` | Play Toki while the agent is answering. |
 | `/btw QUESTION` | Ask a tool-free question, even while Toki is answering. Read the answers in a separate panel (F4) until the chat closes. They do not enter future model requests. The session total includes the request. |
 | `/reload` | Read configuration, skills, project instructions and MCP definitions again. Changed instructions apply to future turns, not past messages. If the active alias now points to another model or connection, Toki keeps the previous configuration. |
 | `/rename TITLE` | Change the title shown in `/resume` without changing the session ID or sending a model request. |

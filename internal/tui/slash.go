@@ -221,6 +221,8 @@ func (c *chat) execute(text string) tea.Cmd {
 	}
 
 	switch name {
+	case "/ibis":
+		return c.openIbis()
 	case "/tools":
 		c.openTools()
 	case "/prompts":

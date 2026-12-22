@@ -86,6 +86,7 @@ type File struct {
 		Mouse                 *bool            `yaml:"mouse"`
 		ShowBash              bool             `yaml:"show_bash"`
 		Welcome               *bool            `yaml:"welcome"`
+		IbisShortcut          *bool            `yaml:"ibis_shortcut"`
 		SubscriptionRefresh   *bool            `yaml:"subscription_refresh"`
 		Statusline            Statusline       `yaml:"statusline"`
 		Notifications         struct {
@@ -280,6 +281,10 @@ func (paths Paths) Inspect(config string) (File, error) {
 	}
 
 	return cfg.decode(config, data)
+}
+
+func (cfg File) IbisShortcutEnabled() bool {
+	return cfg.UI.IbisShortcut == nil || *cfg.UI.IbisShortcut
 }
 
 func (cfg File) WelcomeEnabled() bool {

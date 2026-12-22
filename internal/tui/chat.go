@@ -96,6 +96,8 @@ type chat struct {
 	lastActive     time.Time
 	recapShown     bool
 	gallery        galleryState
+	ibis           *ibisRun
+	ibisNotice     *briefNotice
 	notices        notificationState
 	lastEscape     time.Time
 	statsPanel     *statsPanel
@@ -314,6 +316,10 @@ func (c *chat) clearScreen() tea.Cmd {
 }
 
 func (c *chat) inputAreaRows() int {
+	return c.composerRows() + c.ibisRows()
+}
+
+func (c *chat) composerRows() int {
 	return c.editorRows() + c.hintRows() + c.statusRows() + c.activityRows() + c.visible() + c.queueHeight() + c.searchBorders()
 }
 
@@ -415,7 +421,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	c.showDelivered()
 
 	// Let the editor grow before it scrolls the cursor past the first line.
-	if _, mouse := msg.(tea.MouseMsg); !mouse {
+	if _, mouse := msg.(tea.MouseMsg); !mouse && c.ibis == nil {
 		c.editor.SetHeight(c.editorLimit())
 	}
 
@@ -454,6 +460,15 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.welcomeUpdate = welcomeUpdateHint()
 		} else {
 			c.add(terminal.UpdateMessage(string(m)))
+		}
+	case ibisTick:
+		if c.ibis == m.run {
+			m.run.timerPending = false
+			if c.ibisFits() {
+				if outcome := m.run.advance(); outcome != ibisContinue {
+					cmd = c.endIbis(outcome)
+				}
+			}
 		}
 	case blink:
 		if c.frame == m.frame && c.canAnimateMascot() {
@@ -601,6 +616,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		c.notify(m)
+		cmd = tea.Batch(cmd, c.finishIbisTurn())
 
 		if m.err == nil && !quitting {
 			cmd = tea.Batch(cmd, c.pollLimits(time.Now(), time.Minute))
@@ -666,6 +682,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.MouseMsg:
 		c.lastActive = time.Now()
+		if c.ibis != nil && m.Button != tea.MouseButtonWheelUp && m.Button != tea.MouseButtonWheelDown {
+			break
+		}
+
 		switch c.activeOverlay() {
 		case diagOverlay:
 			if c.view.MouseWheelEnabled {
@@ -798,6 +818,15 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	c.refreshQueuePicker()
 	c.layout()
+
+	if c.ibis != nil {
+		if c.ibis.draining && !c.ibisFits() {
+			cmd = tea.Batch(cmd, c.endIbis(ibisComplete))
+			c.layout()
+		} else if tick := c.scheduleIbis(); tick != nil {
+			cmd = tea.Batch(cmd, tick)
+		}
+	}
 
 	return c, cmd
 }

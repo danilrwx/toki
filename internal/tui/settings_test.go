@@ -288,7 +288,7 @@ func TestSettingsGroups(t *testing.T) {
 	c.setInput(settingsPrefix)
 
 	view := c.View()
-	if strings.Count(view, "Interface (9)") != 1 || !strings.Contains(view, "Cache (3)") {
+	if strings.Count(view, "Interface (10)") != 1 || !strings.Contains(view, "Cache (3)") {
 		t.Fatal(view)
 	}
 

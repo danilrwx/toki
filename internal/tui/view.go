@@ -285,8 +285,15 @@ func (c *chat) viewScreen() string {
 	}
 
 	if c.activityRows() > 0 {
-		rows = append(rows, c.activityLabel())
+		label := c.activityLabel()
+		if c.ibisShortcut() {
+			label = columns(label, menuHint("↓ Toki", c.width), c.width)
+		}
+
+		rows = append(rows, label)
 	}
+
+	rows = append(rows, c.ibisView()...)
 
 	hint := c.editorHint()
 	if len(c.images) > 0 && hint != "" {
@@ -490,6 +497,10 @@ func (c *chat) editorView() string {
 }
 
 func (c *chat) editorHint() string {
+	if c.toast != nil && c.toast == c.ibisNotice {
+		return terminal.Accent.Render(ansi.Truncate(c.toast.text, c.width, "…"))
+	}
+
 	spacer := ""
 
 	value := c.editor.Value()

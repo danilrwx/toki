@@ -139,6 +139,7 @@ var settingInfo = map[string]struct{ group, help string }{
 	"input_background":       {"Interface", "Shade the input field and add padding. Choose a non-ANSI theme with /theme."},
 	"prompt_background":      {"Interface", "Shade sent messages and add padding. Choose a non-ANSI theme with /theme."},
 	"code_background":        {"Interface", "Shade code blocks and the Copy footer. Choose a non-ANSI theme with /theme."},
+	"ibis_shortcut":          {"Interface", "Show ↓ Toki while the agent is working. /ibis still works when this shortcut is off."},
 	"welcome":                {"Interface", "Show the animated ibis in new chats."},
 	"appearance":             {"Interface", "Preview layout, icons, colors, code, stats and notifications."},
 	"statusline":             {"Interface", "Choose widgets and preview the layout before saving."},

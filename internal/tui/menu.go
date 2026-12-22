@@ -33,6 +33,7 @@ var commands = []choice{
 	{"/model", "Choose a model"},
 	{"/reasoning", "Choose reasoning effort"},
 	{"/help", "Commands and shortcuts"},
+	{"/ibis", "Jump over bugs while the agent is working"},
 	{"/models", "Choose or mark a default model"},
 	{"/settings", "Model, UI, cache and Bash environment"},
 	{"/theme", "Preview and save a color theme"},

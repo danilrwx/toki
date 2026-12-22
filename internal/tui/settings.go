@@ -29,8 +29,9 @@ import (
 const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
-	"appearance": "Appearance",
-	"resume":     "Resume last viewed", "statusline": "Status line", "model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
+	"appearance":    "Appearance",
+	"ibis_shortcut": "Toki game shortcut",
+	"resume":        "Resume last viewed", "statusline": "Status line", "model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
 	"code_background": "Code background", "prompt_background": "Prompt background", "input_background": "Input background", "transparent_background": "Transparent background", "welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "action": "When context fills", "extended": "Extended context",
 }
 
@@ -94,6 +95,7 @@ func (c *chat) settingsMenu(query string) {
 		{"mouse", onOff(c.view.MouseWheelEnabled)},
 		{"bash", onOff(c.expanded)},
 		{"welcome", onOff(c.cfg.WelcomeEnabled())},
+		{"ibis_shortcut", onOff(c.cfg.IbisShortcutEnabled())},
 		{"code_background", onOff(c.cfg.UI.CodeBackground)},
 		{"prompt_background", onOff(c.cfg.UI.PromptBackground)},
 		{"input_background", onOff(c.cfg.UI.InputBackground)},
@@ -248,6 +250,13 @@ func (c *chat) settings(arg string) tea.Cmd {
 			*enabled = !*enabled
 
 			c.syncBackgrounds()
+		case "ibis_shortcut":
+			on := !c.cfg.IbisShortcutEnabled()
+			if !save("ui", "ibis_shortcut", on) {
+				return nil
+			}
+
+			c.cfg.UI.IbisShortcut = &on
 		case "welcome":
 			if !save("ui", "welcome", !c.cfg.WelcomeEnabled()) {
 				return nil
