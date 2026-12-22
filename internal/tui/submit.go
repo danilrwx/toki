@@ -155,6 +155,14 @@ func (c *chat) submitCommand(value string) tea.Cmd {
 		}
 	}
 
+	if c.operation == answering && name == "/btw" && c.questions != nil {
+		if c.aside != nil {
+			return c.showNotice("A side question is already running")
+		}
+
+		return c.execute(command)
+	}
+
 	if c.cancel != nil && c.operation == answering && name == "/skills" && arg == "" {
 		return c.execute(command)
 	}

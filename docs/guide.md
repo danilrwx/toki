@@ -319,7 +319,11 @@ Esc removes the last attachment before it cancels a turn. Ctrl+C cancels directl
 
 ### Steer or queue a message
 
-During local Bash (`!` or `!!`), `/btw`, `/compact` and `/handoff`, you can edit and paste into the draft. Enter and Ctrl+Q do not submit it. Esc or Ctrl+C cancels the operation without clearing the draft. After a successful handoff, review the generated brief first. Text and images entered while waiting return as a separate draft after you send or skip the brief.
+Use `/btw QUESTION` while Toki is answering to ask one side question at a time. It uses the conversation as of the latest model request, not the unfinished reply. Esc or Ctrl+C cancels the side question first. You can still steer or queue messages for the main task. If the main answer finishes first, queued work waits for the side question.
+
+The `/btw` panel opens above the input without interrupting typing. Press F4 to expand it or reopen it. Use ↑/↓ or the mouse wheel to scroll, and ←/→ to browse earlier questions in this chat. In the expanded panel, F4 returns to the preview and Esc hides it.
+
+During local Bash (`!` or `!!`), a standalone `/btw`, `/compact` and `/handoff`, you can edit and paste into the draft. Enter and Ctrl+Q do not submit it. Esc or Ctrl+C cancels the operation without clearing the draft. After a successful handoff, review the generated brief first. Text and images entered while waiting return as a separate draft after you send or skip the brief.
 
 **While Toki answers**, choose when your next message should take effect:
 
@@ -397,7 +401,7 @@ tk -c -p 'Which tests are left?'  # latest session, one more turn
 | --- | --- |
 | `/retry` | Retry a failed model request. If tools ran, Toki requests a text answer from the recorded results with tools disabled. A prompt rolled back before the first billable response is available only in the open chat. Toki does not retry cancelled turns or replay commands on resume. |
 | `/search TEXT` | Search this chat, newest matches first. Type to filter, use ↑/↓ to select, Enter to jump or Esc to close. Search includes folded prompts and Bash commands. |
-| `/btw QUESTION` | Ask one tool-free question about the current conversation. The question and answer stay on screen until the chat closes. They do not enter future model requests. The session total includes the request. |
+| `/btw QUESTION` | Ask a tool-free question, even while Toki is answering. Read the answers in a separate panel (F4) until the chat closes. They do not enter future model requests. The session total includes the request. |
 | `/reload` | Read configuration, skills, project instructions and MCP definitions again. Changed instructions apply to future turns, not past messages. If the active alias now points to another model or connection, Toki keeps the previous configuration. |
 | `/rename TITLE` | Change the title shown in `/resume` without changing the session ID or sending a model request. |
 

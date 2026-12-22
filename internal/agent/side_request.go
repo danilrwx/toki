@@ -17,8 +17,103 @@ package agent
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
+	"sync"
 )
+
+// SideQuestions publishes only complete projections, never the live journal or
+// a partially streamed tool batch. Only the turn owner writes session usage.
+type SideQuestions struct {
+	agent   *Agent
+	mu      sync.Mutex
+	request modelRequest
+	used    int
+	pending Usage
+}
+
+func (a *Agent) StartSideQuestions() *SideQuestions {
+	a.asides = &SideQuestions{agent: a}
+	a.publishAsideContext(a.requestTemplate(a.context("")))
+
+	return a.asides
+}
+
+func (a *Agent) publishAsideContext(req modelRequest) {
+	req.history = slices.Clone(req.history[:a.session.projectedLen()])
+	used, _ := a.ContextSize()
+	q := a.asides
+	q.mu.Lock()
+	q.request, q.used = req, used
+	q.mu.Unlock()
+}
+
+func (q *SideQuestions) Ask(ctx context.Context, question string) (string, Usage, error) {
+	q.mu.Lock()
+	req, used := q.request, q.used
+	q.mu.Unlock()
+
+	if len(req.history) < 2 || strings.TrimSpace(question) == "" {
+		return "", Usage{}, errors.New("/btw needs an existing conversation and a question")
+	}
+
+	req.history = append(slices.Clip(req.history), message{Role: "user", Content: question})
+
+	policy := q.agent.contextPolicy
+	if policy.StandardLimit > 0 && !policy.AllowsExtended() {
+		if err := policy.checkRequest(used+estimateTokens(req.history[len(req.history)-1:]), req.history); err != nil {
+			return "", Usage{}, err
+		}
+	}
+
+	reply, err := q.agent.sendRequest(ctx, req)
+
+	var usage Usage
+	if err == nil || reply.reported() {
+		usage = measure(reply, req.model.Prices)
+
+		q.mu.Lock()
+		q.pending.add(usage)
+		q.mu.Unlock()
+	}
+
+	return sideAnswer(reply, usage, err)
+}
+
+// Drain billed requests on the journal writer, never from the side worker.
+func (a *Agent) collectSideUsage() bool {
+	q := a.asides
+	if q == nil {
+		return false
+	}
+
+	q.mu.Lock()
+	usage := q.pending
+	q.pending = Usage{}
+	q.mu.Unlock()
+
+	if usage.Requests == 0 {
+		return false
+	}
+
+	a.usageMu.Lock()
+	a.track(usage, false)
+	a.usageMu.Unlock()
+
+	return true
+}
+
+// FinishSideQuestions runs only after both workers have stopped.
+func (a *Agent) FinishSideQuestions() error {
+	pending := a.collectSideUsage()
+
+	a.asides = nil
+	if pending {
+		return a.session.save()
+	}
+
+	return nil
+}
 
 // Handoff makes one text-only request without modifying the source conversation.
 func (a *Agent) Handoff(ctx context.Context, goal string) (string, Usage, error) {
@@ -61,9 +156,7 @@ func (a *Agent) sideHistory(ctx context.Context, history []message, failureScope
 		a.usageMu.Unlock()
 	}
 
-	if err == nil && strings.TrimSpace(reply.Content) == "" {
-		err = errors.New("empty response")
-	}
+	answer, usage, err := sideAnswer(reply, usage, err)
 
 	if failureScope != "" && err != nil && !errors.Is(err, context.Canceled) {
 		a.session.noteFailure(failureScope, err)
@@ -75,6 +168,18 @@ func (a *Agent) sideHistory(ctx context.Context, history []message, failureScope
 	// must commit its usage together with the next complete journal state.
 	if save && (mode != summarizing || len(a.session.Messages) == a.session.stored) {
 		err = errors.Join(err, a.session.save())
+	}
+
+	if err != nil {
+		return "", usage, err
+	}
+
+	return answer, usage, nil
+}
+
+func sideAnswer(reply completion, usage Usage, err error) (string, Usage, error) {
+	if err == nil && strings.TrimSpace(reply.Content) == "" {
+		err = errors.New("empty response")
 	}
 
 	if err != nil {

@@ -112,8 +112,18 @@ type asideResult struct {
 
 func (c *chat) askAside(question string) tea.Cmd {
 	a := c.agent
-	c.message("·", "Side question · "+question)
-	c.view.GotoBottom()
+	c.btw.start(question)
+
+	if c.operation == answering && c.questions != nil {
+		questions := c.questions
+		side, cmd := newRun(c.ctx, askingAside, func(ctx context.Context) tea.Msg {
+			answer, usage, err := questions.Ask(ctx, question)
+			return asideResult{answer, usage, err}
+		})
+		c.aside = &side
+
+		return cmd
+	}
 
 	return c.begin(askingAside, func(ctx context.Context) tea.Msg {
 		answer, usage, err := a.SideQuestion(ctx, question)

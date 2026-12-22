@@ -115,6 +115,8 @@ func (c *chat) viewScreen() string {
 	}
 
 	switch c.activeOverlay() {
+	case asideOverlay:
+		return c.btw.view(c.width, c.height)
 	case appearanceOverlay:
 		return c.appearanceView()
 	case galleryOverlay:
@@ -142,7 +144,8 @@ func (c *chat) viewScreen() string {
 
 	var rows []string
 
-	top := c.inputAreaTop()
+	asideHeight := c.asideRows(c.inputAreaRows())
+	top := c.inputAreaTop() - asideHeight
 
 	switch height := c.visibleRows(); {
 	case c.showMascot():
@@ -162,6 +165,10 @@ func (c *chat) viewScreen() string {
 		}
 	default:
 		rows = make([]string, top)
+	}
+
+	if asideHeight > 0 {
+		rows = append(rows, c.btw.preview(c.width, asideHeight)...)
 	}
 
 	searchFrame := c.searchBorders() > 0

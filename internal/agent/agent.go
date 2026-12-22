@@ -105,6 +105,7 @@ type Agent struct {
 	provider      provider
 	alerts        []CacheAlert
 	usageMu       sync.Mutex
+	asides        *SideQuestions
 	projected     int
 	prefix        prefixState
 	report        PrefixReport
@@ -198,6 +199,8 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 	}
 
 	defer func() {
+		a.collectSideUsage()
+
 		if turnErr == nil {
 			s.Running = false
 			s.Active = ""
@@ -327,6 +330,8 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 		}
 
 		reply, err := a.request(ctx, history, mode, remote.Definitions(), preview)
+		a.collectSideUsage()
+
 		if errors.Is(err, errContextFull) && !retried && !final && ctx.Err() == nil && !s.ContextPaused && a.contextPolicy.Budget != DisabledBudget {
 			used, _ = a.ContextSize()
 

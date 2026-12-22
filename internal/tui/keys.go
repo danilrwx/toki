@@ -27,6 +27,7 @@ type overlay uint8
 
 const (
 	noOverlay overlay = iota
+	asideOverlay
 	appearanceOverlay
 	galleryOverlay
 	browserOverlay
@@ -38,6 +39,8 @@ const (
 // Rendering and input must agree on which screen owns the next event.
 func (c *chat) activeOverlay() overlay {
 	switch {
+	case c.btw.expanded:
+		return asideOverlay
 	case c.look != nil && c.statuslineEdit == nil:
 		return appearanceOverlay
 	case c.gallery.preview != "":
@@ -89,6 +92,14 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	}
 
 	switch screen {
+	case asideOverlay:
+		c.btw.key(k, c.height)
+		return nil
+	case noOverlay:
+		if !k.Paste && k.Type == tea.KeyF4 && len(c.btw.entries) > 0 {
+			c.btw.expanded, c.btw.hidden = true, false
+			return nil
+		}
 	case galleryOverlay:
 		switch k.String() {
 		case " ", "esc", "ctrl+c":
@@ -238,6 +249,13 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 	if key == "esc" && len(c.images) > 0 {
 		c.images[len(c.images)-1] = ""
 		c.images = c.images[:len(c.images)-1]
+
+		return nil
+	}
+
+	if c.aside != nil && !c.aside.stopping && (key == "esc" || key == "ctrl+c") {
+		c.aside.stopping = true
+		c.aside.cancel()
 
 		return nil
 	}

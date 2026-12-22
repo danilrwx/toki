@@ -84,7 +84,15 @@ type runState struct {
 // Bubble Tea can discard a queued Cmd or return before a running Cmd finishes.
 // Once lets shutdown either prevent a late start or wait for the session writer.
 func (c *chat) begin(kind operation, work func(context.Context) tea.Msg) tea.Cmd {
-	ctx, cancel := context.WithCancel(c.ctx)
+	var cmd tea.Cmd
+
+	c.runState, cmd = newRun(c.ctx, kind, work)
+
+	return cmd
+}
+
+func newRun(parent context.Context, kind operation, work func(context.Context) tea.Msg) (runState, tea.Cmd) {
+	ctx, cancel := context.WithCancel(parent)
 
 	var once sync.Once
 
@@ -92,9 +100,8 @@ func (c *chat) begin(kind operation, work func(context.Context) tea.Msg) tea.Cmd
 		once.Do(func() { dropped = true })
 		return dropped
 	}
-	c.runState = runState{operation: kind, cancel: cancel, started: time.Now(), join: join}
 
-	return func() tea.Msg {
+	return runState{operation: kind, cancel: cancel, started: time.Now(), join: join}, func() tea.Msg {
 		var msg tea.Msg
 
 		once.Do(func() { msg = work(ctx) })
@@ -103,7 +110,15 @@ func (c *chat) begin(kind operation, work func(context.Context) tea.Msg) tea.Cmd
 	}
 }
 
-func (c *chat) finish() { c.finishRun(false) }
+func (c *chat) finish() {
+	if c.aside != nil {
+		c.aside.cancel()
+		c.aside.join()
+		c.aside = nil
+	}
+
+	c.finishRun(false)
+}
 
 func (c *chat) finishRun(success bool) {
 	r := &c.runState
@@ -118,6 +133,14 @@ func (c *chat) finishRun(success bool) {
 		c.steer.finish(r.committed(), r.submitted, rolledBack, !success && (dropped || !c.agent.CanRetry()))
 		r.committed = nil
 		r.submitted = nil
+	}
+
+	if c.aside == nil && c.questions != nil {
+		if err := c.agent.FinishSideQuestions(); err != nil {
+			c.add("! Save side question usage: " + err.Error())
+		}
+
+		c.questions = nil
 	}
 
 	r.cancel = nil
@@ -140,6 +163,7 @@ func (c *chat) runTurn(input agent.Input) tea.Cmd {
 
 func (c *chat) startAnswer(work func(context.Context, func() []agent.Input, func(string)) (string, error)) tea.Cmd {
 	a, retry, finished := c.agent, c.onRetry, c.onToolFinished
+	c.questions = a.StartSideQuestions()
 	stream := new(replyPreview)
 	cmd := c.begin(answering, func(ctx context.Context) tea.Msg {
 		start := time.Now()

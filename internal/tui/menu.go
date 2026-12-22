@@ -48,7 +48,7 @@ var commands = []choice{
 	{"/retry", "Retry a failed request · no tools after execution"},
 	{"/tools", "Inspect individual tool results in this chat"},
 	{"/search", "Find messages in this chat"},
-	{"/btw", "Ask a side question · 1 request, no tools"},
+	{"/btw", "Ask even while Toki answers · 1 request, no tools"},
 	{"/reload", "Reload config, skills and MCP"},
 	{"/rename", "Name this chat"},
 	{"/bash", "Cycle tool detail · Ctrl+O"},

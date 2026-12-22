@@ -57,6 +57,7 @@ func (c *chat) branch(fork bool) error {
 func (c *chat) open(a *agent.Agent) {
 	c.agent.Session().Close()
 	c.agent = a
+	c.btw = asidePanel{}
 	c.nextModel = nil
 	c.stopLimits()
 	c.codexLimits = agent.Limits{}

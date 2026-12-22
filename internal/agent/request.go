@@ -66,6 +66,14 @@ const (
 	summarizing
 )
 
+func (p ContextPolicy) checkRequest(used int, history []message) error {
+	if p.exceedsStandard(max(used, estimateTokens(history))) {
+		return diagnosticError{RequestIssue{Kind: ExtendedDisabled, Detail: fmt.Sprintf("extended context disabled · near %d input tokens", p.StandardLimit)}}
+	}
+
+	return nil
+}
+
 func (a *Agent) complete(ctx context.Context, history []message, mode requestMode, defs []mcp.Definition, preview func(string)) (completion, error) {
 	if a.contextPolicy.StandardLimit > 0 && !a.contextPolicy.AllowsExtended() {
 		used, _ := a.ContextSize()
@@ -76,20 +84,34 @@ func (a *Agent) complete(ctx context.Context, history []message, mode requestMod
 			used += estimateTokens(history[n:])
 		}
 
-		if a.contextPolicy.exceedsStandard(max(used, estimateTokens(history))) {
-			return completion{}, diagnosticError{RequestIssue{Kind: ExtendedDisabled, Detail: fmt.Sprintf("extended context disabled · near %d input tokens", a.contextPolicy.StandardLimit)}}
+		if err := a.contextPolicy.checkRequest(used, history); err != nil {
+			return completion{}, err
 		}
 	}
 
-	if mode == summarizing {
-		mode = textOnly
+	req := a.requestTemplate(history)
+	if a.asides != nil && preview != nil {
+		// Keep request-only corrections and the streaming callback out of /btw.
+		a.publishAsideContext(req)
 	}
 
-	req := modelRequest{onRetry: a.onRetry, preview: preview, model: a.model, history: a.portableHistory(history), mode: mode, tools: defs, retention: a.Retention(), cacheKey: a.session.cacheKey, promptKey: a.session.promptKey(), prefix: a.prefix}
+	req.onRetry, req.preview, req.mode, req.tools = a.onRetry, preview, mode, defs
+
+	return a.sendRequest(ctx, req)
+}
+
+func (a *Agent) requestTemplate(history []message) modelRequest {
+	return modelRequest{mode: textOnly, model: a.model, history: a.portableHistory(history), retention: a.Retention(), cacheKey: a.session.cacheKey, promptKey: a.session.promptKey(), prefix: a.prefix}
+}
+
+func (a *Agent) sendRequest(ctx context.Context, req modelRequest) (completion, error) {
+	if req.mode == summarizing {
+		req.mode = textOnly
+	}
 
 	reply, err := a.backend.Complete(ctx, req)
 
-	reply.refresh = mode == cacheRefresh
+	reply.refresh = req.mode == cacheRefresh
 	if reply.limits != (Limits{}) {
 		a.mergeLimits(reply.limits)
 	}

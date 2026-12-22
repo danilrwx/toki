@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -193,7 +194,7 @@ func TestSideCommandStaysOutOfNextRequest(t *testing.T) {
 
 	c.Update(cmd())
 
-	if !strings.Contains(c.content, "temporary answer") || c.cancel != nil || len(c.history) > 0 {
+	if strings.Contains(c.content, "temporary answer") || !strings.Contains(c.View(), "temporary answer") || c.cancel != nil || len(c.history) > 0 {
 		t.Fatal(c.View())
 	}
 
@@ -271,5 +272,202 @@ func TestCompactWithFocus(t *testing.T) {
 
 	if a.ContextSummary() != "" || calls.Load() != 3 {
 		t.Fatal("restore", calls.Load())
+	}
+}
+
+func TestSideQuestionDuringAnswer(t *testing.T) {
+	for _, order := range []string{"side first", "main first", "cancel side", "shutdown"} {
+		t.Run(order, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+
+			mainStarted, sideStarted := make(chan struct{}), make(chan struct{})
+			releaseMain, releaseSide := make(chan struct{}), make(chan struct{})
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Tools    json.RawMessage
+					Messages []struct{ Content string }
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Messages) < 2 {
+					t.Error("invalid request", err)
+					return
+				}
+
+				switch body.Messages[len(body.Messages)-1].Content {
+				case "main":
+					close(mainStarted)
+
+					select {
+					case <-releaseMain:
+					case <-r.Context().Done():
+						return
+					}
+				case "question":
+					if len(body.Messages) != 3 || body.Messages[1].Content != "main" || body.Tools != nil {
+						t.Error("wrong side context")
+					}
+
+					close(sideStarted)
+
+					select {
+					case <-releaseSide:
+					case <-r.Context().Done():
+						return
+					}
+
+					_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"temporary answer"},"finish_reason":"stop"}]}`)
+
+					return
+				case "continue":
+					if len(body.Messages) != 4 || body.Messages[2].Content != "main answer" {
+						t.Error("side conversation leaked")
+					}
+				default:
+					t.Error("unexpected request")
+					return
+				}
+
+				_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"main answer"},"finish_reason":"stop"}]}`)
+			}))
+			defer server.Close()
+
+			c := testChat(t)
+
+			c.agent = agent.New(agent.Model{ID: "test", NoAuth: true, URL: server.URL}, nil, "")
+			defer c.finish()
+
+			run := func(cmd tea.Cmd) <-chan tea.Msg {
+				t.Helper()
+
+				if cmd == nil {
+					t.Fatal("request not started")
+				}
+
+				done := make(chan tea.Msg, 1)
+				go func() { done <- cmd() }()
+
+				return done
+			}
+			wait := func(ch <-chan struct{}) {
+				t.Helper()
+
+				select {
+				case <-ch:
+				case <-time.After(3 * time.Second):
+					t.Fatal("request did not start")
+				}
+			}
+			main := run(c.runTurn(agent.Input{Text: "main"}))
+
+			wait(mainStarted)
+			c.setInput("/btw question")
+			side := run(c.key(tea.KeyMsg{Type: tea.KeyEnter}))
+
+			wait(sideStarted)
+			c.setInput("/btw another")
+			c.submit(c.editor.Value())
+
+			if c.editor.Value() != "/btw another" {
+				t.Fatal("lost draft")
+			}
+
+			c.setInput("draft")
+
+			if order == "shutdown" {
+				c.finish()
+				return
+			}
+
+			if order == "main first" {
+				close(releaseMain)
+				c.Update(<-main)
+
+				if c.operation != askingAside {
+					t.Fatal("lost pending side question")
+				}
+			}
+
+			want := 2
+
+			if order == "cancel side" {
+				c.key(tea.KeyMsg{Type: tea.KeyEsc})
+
+				want = 1
+			} else {
+				close(releaseSide)
+			}
+
+			c.Update(<-side)
+
+			if order != "main first" {
+				if c.operation != answering || c.cancel == nil {
+					t.Fatal("side question stopped the main turn")
+				}
+
+				close(releaseMain)
+				c.Update(<-main)
+			}
+
+			if c.lastAnswer != "main answer" || c.cancel != nil || c.editor.Value() != "draft" || c.agent.Stats().Total.Requests != want || c.agent.Usage().Requests != 1 || strings.Contains(c.content, "temporary answer") || strings.Contains(c.View(), "temporary answer") != (want == 2) {
+				t.Fatal(c.content, c.agent.Stats().Total.Requests, c.editor.Value())
+			}
+
+			if _, err := c.agent.Turn(t.Context(), "continue"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestAsidePanel(t *testing.T) {
+	c := testChat(t)
+	c.cfg.NoColor = true
+	c.setInput("draft")
+	c.btw.start("Which cluster?")
+	c.Update(asideResult{answer: "Test cluster"})
+	c.btw.start("What did you run?")
+	c.Update(asideResult{answer: "First line\n\n" + strings.Repeat("details\n\n", 25) + "Last line"})
+	c.add(strings.Repeat("main response\n", 30))
+
+	key := func(k tea.KeyType) { c.Update(tea.KeyMsg{Type: k}) }
+	check := func(want string) {
+		t.Helper()
+
+		view := c.View()
+		if !strings.Contains(view, want) || strings.Count(view, "\n") != c.height-1 || c.editor.Value() != "draft" {
+			t.Fatal(view)
+		}
+	}
+	check("First line")
+	check("What did you run?")
+	check("main response")
+
+	if strings.Contains(c.content, "First line") || strings.Contains(c.View(), "Last line") {
+		t.Fatal("side answer leaked or overflowed")
+	}
+
+	key(tea.KeyF4)
+	check("/btw · 2/2")
+	key(tea.KeyEnd)
+	check("Last line")
+	key(tea.KeyLeft)
+	check("Test cluster")
+	key(tea.KeyEsc)
+
+	if strings.Contains(c.View(), "Test cluster") {
+		t.Fatal("panel still visible")
+	}
+
+	key(tea.KeyF4)
+	key(tea.KeyRight)
+	c.Update(tea.WindowSizeMsg{Width: 32, Height: 8})
+	check("First line")
+	key(tea.KeyF4)
+	check("/btw")
+	c.open(agent.New(agent.Model{ID: "other"}, nil, ""))
+	key(tea.KeyF4)
+
+	if len(c.btw.entries) != 0 || c.btw.expanded {
+		t.Fatal("side questions carried over to a different chat")
 	}
 }

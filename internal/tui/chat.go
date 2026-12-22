@@ -112,6 +112,11 @@ type chat struct {
 	themeInputBackground  bool
 	terminalActions
 	runState
+	btw              asidePanel
+	aside            *runState
+	questions        *agent.SideQuestions
+	resumeAfterAside bool
+
 	git            gitStatus
 	checkingGit    *config.Statusline
 	lastLimits     time.Time
@@ -273,6 +278,7 @@ func (c *chat) activityRows() int {
 
 func (c *chat) clearScreen() tea.Cmd {
 	c.frame = 0
+	c.btw.hidden = true
 	c.cleared = len(c.thread)
 	c.expanded = false
 	c.toolDetails = false
@@ -319,7 +325,9 @@ func (c *chat) layout() {
 	lines := c.editor.LineCount() + c.editor.LineInfo().Height - 1
 	c.editor.SetHeight(min(lines, c.editorLimit()))
 
-	h := max(1, c.height-c.inputAreaRows()-1)
+	base := c.inputAreaRows()
+
+	h := max(1, c.height-base-c.asideRows(base)-1)
 	if c.view.Height != h {
 		bottom := c.view.AtBottom()
 
@@ -457,15 +465,23 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case shellResult:
 		c.finishShell(m)
 	case asideResult:
-		c.finish()
+		stopped := c.stopping
 
-		if c.stopping || errors.Is(m.err, context.Canceled) {
-			c.add("Side question cancelled")
-		} else if m.err != nil {
-			c.add("! " + terminal.RequestError(m.err).Error())
+		resume := c.operation == askingAside && c.questions != nil
+		if c.aside != nil {
+			stopped = c.aside.stopping
+			c.aside.cancel()
+			c.aside.join()
+			c.aside = nil
 		} else {
-			c.message("", m.answer)
-			c.message("stats", "Side answer · not in context"+tokenStats(m.usage))
+			c.finish()
+		}
+
+		c.btw.finish(m, stopped || errors.Is(m.err, context.Canceled))
+
+		if resume {
+			c.stopping = false
+			cmd = c.continueWork(c.resumeAfterAside)
 		}
 	case summaryResult:
 		c.finish()
@@ -551,6 +567,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if quitting {
 			c.quitAfterTurn = false
 			cmd = tea.Quit
+		} else if c.aside != nil {
+			c.resumeAfterAside = m.err == nil && !c.stopping
+			c.runState = *c.aside
+			c.aside = nil
 		} else {
 			cmd = c.continueWork(m.err == nil)
 		}
@@ -616,6 +636,15 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch c.activeOverlay() {
 		case appearanceOverlay:
 			c.appearanceMouse(m)
+		case asideOverlay:
+			if c.view.MouseWheelEnabled {
+				switch m.Button {
+				case tea.MouseButtonWheelDown:
+					c.btw.offset += 3
+				case tea.MouseButtonWheelUp:
+					c.btw.offset -= 3
+				}
+			}
 		case galleryOverlay, queueOverlay:
 			break
 		case statsOverlay:
