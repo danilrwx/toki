@@ -110,9 +110,9 @@ tk logout openai                 # optional: forget the local login
 
 Open the URL on the same machine and sign in within five minutes. Toki listens on `127.0.0.1:1455` and needs ChatGPT direct access. It uses OpenAI Responses, not another CLI's login.
 
-Signing in does not switch models or share chat history. In an empty chat, the model picker opens automatically. Otherwise, press Ctrl+P and search for `openai/`.
+Signing in does not switch models or share chat history. In an empty chat, the model picker opens automatically. Otherwise, press Ctrl+P and search for `openai/`. Toki refreshes expiring ChatGPT credentials automatically. If OpenAI rejects an ordinary model request because the token expired, Toki refreshes it and retries the request once; it does not rerun tools. Background cache refresh requests are not retried. If refresh fails, sign in again with `/login`.
 
-**`openai-api/` uses separate, paid API credentials.**
+**`openai-api/` uses separate, paid API credentials.** To use the Codex backend, sign in with `tk login openai-codex` and choose an `openai-codex/MODEL_ID` model. [OpenAI Codex uses a separate login](providers.md#openai-codex).
 
 ### API keys
 

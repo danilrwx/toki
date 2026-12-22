@@ -69,14 +69,30 @@ func (p Profile) hostID(ctx context.Context) (string, error) {
 	return id, err
 }
 
+func (p Profile) validOpenAIBase() bool { return p.Base == OpenAI || p.Base == Codex }
+
+func (p Profile) tokenEndpoint() string {
+	if p.Base == Codex {
+		return codexTokenURL
+	}
+
+	return tokenURL
+}
+
 func (p Profile) Login(ctx context.Context, out io.Writer) error {
-	if !p.ChatGPT || p.Base != OpenAI {
+	if !p.ChatGPT || !p.validOpenAIBase() {
 		return errors.New("invalid ChatGPT profile")
 	}
 
-	id, err := p.hostID(ctx)
-	if err != nil {
-		return err
+	var id string
+
+	if p.Base != Codex {
+		var err error
+
+		id, err = p.hostID(ctx)
+		if err != nil {
+			return err
+		}
 	}
 
 	listener, err := net.Listen("tcp4", callbackAddr)
@@ -89,7 +105,7 @@ func (p Profile) Login(ctx context.Context, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
-	c, err := p.authorize(ctx, listener, out, id, tokenURL)
+	c, err := p.authorize(ctx, listener, out, id, p.tokenEndpoint())
 	if err != nil {
 		return err
 	}
@@ -99,6 +115,10 @@ func (p Profile) Login(ctx context.Context, out io.Writer) error {
 
 func (p Profile) authorize(ctx context.Context, l net.Listener, out io.Writer, id, endpoint string) (credential, error) {
 	state, verifier := oauth2.GenerateVerifier(), oauth2.GenerateVerifier()
+	if p.Base == Codex {
+		return p.authorizeCodex(ctx, l, out, endpoint, state, verifier)
+	}
+
 	cfg := oauth2.Config{ClientID: "dynamic_agent_client", RedirectURL: redirectURI, Endpoint: oauth2.Endpoint{AuthURL: authorizeURL}, Scopes: []string{"openid", "profile", "email", "offline_access", "resource.invoke", directScope}}
 	link := cfg.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("resource", OpenAI), oauth2.SetAuthURLParam("agent_name_hint", "Toki"), oauth2.SetAuthURLParam("ext_agent_host_id", id), oauth2.SetAuthURLParam("nonce", oauth2.GenerateVerifier()))
 
@@ -117,12 +137,22 @@ func (p Profile) authorize(ctx context.Context, l net.Listener, out io.Writer, i
 func (p Profile) callback(ctx context.Context, l net.Listener, out io.Writer, link, state, path string) (url.Values, error) {
 	result := make(chan url.Values, 1)
 
+	host := l.Addr().String()
+	if p.Base == Codex {
+		_, port, err := net.SplitHostPort(host)
+		if err != nil {
+			return nil, err
+		}
+
+		host = net.JoinHostPort("localhost", port)
+	}
+
 	srv := http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 
 		q := r.URL.Query()
-		if r.Method != "GET" || r.Host != l.Addr().String() || r.URL.Path != path || q.Get("state") != state {
+		if r.Method != "GET" || r.Host != host || r.URL.Path != path || q.Get("state") != state {
 			http.Error(w, "Invalid callback", 400)
 			return
 		}
@@ -161,7 +191,9 @@ func (p Profile) callback(ctx context.Context, l net.Listener, out io.Writer, li
 }
 
 func (p Profile) exchange(ctx context.Context, endpoint string, form url.Values) (credential, error) {
-	form.Set("resource", OpenAI)
+	if p.Base != Codex {
+		form.Set("resource", OpenAI)
+	}
 
 	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -190,7 +222,33 @@ func (p Profile) exchange(ctx context.Context, endpoint string, form url.Values)
 		Scope   string
 		Expires int64 `json:"expires_in"`
 	}
-	if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&t) != nil || t.Access == "" || t.Refresh == "" || t.Expires <= 0 || !slices.Contains(strings.Fields(t.Scope), directScope) || form.Get("grant_type") == "authorization_code" && t.ID == "" {
+	if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&t) != nil || t.Access == "" {
+		return credential{}, errors.New("invalid OpenAI token response")
+	}
+
+	if p.Base == Codex {
+		if t.Refresh == "" {
+			t.Refresh = form.Get("refresh_token")
+		}
+
+		claims, err := codexClaims(t.Access)
+		if err != nil || t.Refresh == "" {
+			return credential{}, errors.New("incomplete OpenAI Codex credentials")
+		}
+
+		expires := claims.Exp
+		if t.Expires > 0 {
+			expires = p.clock().Unix() + t.Expires
+		}
+
+		if expires <= p.clock().Unix() {
+			return credential{}, errors.New("OpenAI Codex returned an expired token")
+		}
+
+		return credential{Access: t.Access, Refresh: t.Refresh, Client: codexClientID, Expires: expires}, nil
+	}
+
+	if t.Refresh == "" || t.Expires <= 0 || !slices.Contains(strings.Fields(t.Scope), directScope) || form.Get("grant_type") == "authorization_code" && t.ID == "" {
 		return credential{}, errors.New("invalid OpenAI token or missing ChatGPT direct access grant")
 	}
 

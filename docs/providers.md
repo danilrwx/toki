@@ -30,6 +30,7 @@ Run `tk providers` to see effective profiles. No YAML is needed for these connec
 |---|---|---|
 | `openai` | ChatGPT browser login | Responses, offline model suggestions |
 | `openai-api` | `OPENAI_API_KEY` | Responses, separately billed API |
+| `openai-codex` | Separate ChatGPT browser login | Codex Responses (SSE), offline model suggestions |
 | `anthropic-native` | `ANTHROPIC_API_KEY` | Native Anthropic Messages and Models API |
 | `anthropic`, `gemini` | `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | OpenAI compatibility endpoints, not native Messages or GenerateContent |
 | `openrouter`, `deepseek`, `xai` | `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `XAI_API_KEY` | Chat Completions |
@@ -108,7 +109,13 @@ The model ID is an example, not a guarantee of access. `openai: {auth: chatgpt}`
 2. Open the link printed by Toki. Use a browser that can reach the same machine's `127.0.0.1:1455`. If another CLI is signing in on that port, finish or stop its login first. There is no device-code or manual callback fallback.
 3. Choose a model by ID or alias. No model is selected automatically, and OAuth catalog discovery is disabled. Login itself runs no generations. Subsequent requests can consume subscription quota.
 
-### ChatGPT credentials
+### OpenAI Codex
+
+Run `tk login openai-codex`, then choose an `openai-codex/MODEL_ID` model. In the TUI, `/login` and the model picker show **OpenAI Codex** separately from **OpenAI**. **OpenAI** still offers both the ChatGPT direct login (`openai`) and the paid API (`openai-api`).
+
+Codex uses a separate OAuth grant and sends model requests only to `https://chatgpt.com/backend-api/codex/responses`. It uses a browser callback on `localhost:1455`. Toki does not import Pi or Codex CLI credentials, share tokens across OpenAI profiles, or fall back to another profile. On an HTTP 401 without reported usage, Toki can refresh the credential and retry the request once. Tools that already ran do not run again.
+
+### ChatGPT direct credentials
 
 Toki uses OAuth with PKCE (S256), a per-installation device ID and a public client. The callback provides the client ID. The grant must include `chatgpt.tokens.use.direct`.
 

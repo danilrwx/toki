@@ -33,6 +33,7 @@ func compatible(base, key, ids string) Provider {
 // Connection presets only. The agent loop does not depend on vendor names.
 var builtins = map[string]Provider{
 	"openai":           {Auth: "chatgpt"},
+	"openai-codex":     {Auth: "codex"},
 	"openai-api":       {API: responsesAPI, BaseURL: auth.OpenAI, KeyEnv: "OPENAI_API_KEY", Discovery: true, Starters: strings.Fields(openAIModels)},
 	"anthropic":        compatible("https://api.anthropic.com/v1", "ANTHROPIC_API_KEY", "claude-sonnet-5-5 claude-opus-5-5 claude-haiku-5-5 claude-sonnet-4-6"),
 	"anthropic-native": {API: anthropicAPI, BaseURL: "https://api.anthropic.com/v1", KeyEnv: "ANTHROPIC_API_KEY", Discovery: true, Starters: strings.Fields("claude-sonnet-5-5 claude-opus-5-5 claude-haiku-5-5 claude-sonnet-4-6")},
@@ -110,9 +111,25 @@ func (p Provider) LoginLabel(name string) string {
 		prefix = "● " + status + " · "
 	}
 
-	if p.Auth == "chatgpt" {
-		return prefix + "OpenAI · Sign in with ChatGPT"
+	if p.subscription() {
+		return prefix + p.DisplayName(name) + " · Sign in with ChatGPT"
+	}
+
+	if p.DisplayName(name) == "OpenAI" {
+		return prefix + "OpenAI · API key"
 	}
 
 	return prefix + "API key · " + p.BaseURL
+}
+
+// DisplayName groups the official OpenAI profiles without changing model references.
+func (p Provider) DisplayName(name string) string {
+	switch {
+	case p.Auth == "codex":
+		return "OpenAI Codex"
+	case p.Auth == "chatgpt", name == "openai-api" && p.BaseURL == auth.OpenAI:
+		return "OpenAI"
+	default:
+		return name
+	}
 }

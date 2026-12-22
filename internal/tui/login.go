@@ -83,7 +83,7 @@ func (c *chat) login(name, arg string) tea.Cmd {
 		}
 
 		note := "API key saved locally · " + arg
-		if p.Auth == "chatgpt" {
+		if p.Profile(arg).ChatGPT {
 			note = "Signed in with ChatGPT"
 		}
 

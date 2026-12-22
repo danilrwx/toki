@@ -55,10 +55,10 @@ func validModelID(id string) bool {
 }
 
 func (p *Provider) validate() error {
-	if p.Auth == "chatgpt" {
+	if p.subscription() {
 		p.Starters = strings.Fields(openAIModels)
 		if p.BaseURL == "" {
-			p.BaseURL = auth.OpenAI
+			p.BaseURL = p.subscriptionBase()
 		}
 
 		if p.API == "" {
@@ -89,10 +89,14 @@ func (p *Provider) validate() error {
 		}
 	}
 
+	if p.BaseURL == auth.Codex && p.Auth != "codex" {
+		return fmt.Errorf("OpenAI Codex requires auth: codex")
+	}
+
 	switch p.Auth {
-	case "chatgpt":
-		if p.BaseURL != auth.OpenAI || p.API != responsesAPI || p.KeyEnv != "" || p.Discovery {
-			return fmt.Errorf("ChatGPT requires OpenAI Responses without key_env or discovery")
+	case "chatgpt", "codex":
+		if p.BaseURL != p.subscriptionBase() || p.API != responsesAPI || p.KeyEnv != "" || p.Discovery {
+			return fmt.Errorf("%s requires its OpenAI Responses endpoint without key_env or discovery", p.Auth)
 		}
 	case "none":
 		if p.KeyEnv != "" || u.Hostname() != "127.0.0.1" {
@@ -154,7 +158,7 @@ func (p Provider) model(name, id string) agent.Model {
 		m.URL = p.BaseURL + "/messages"
 	}
 
-	m.ChatGPT = p.Auth == "chatgpt"
+	m.ChatGPT = p.subscription()
 	m.KeyEnv = p.KeyEnv
 	m.NoAuth = p.Auth == "none"
 
@@ -244,5 +248,15 @@ func (cfg *File) Prepare() error {
 }
 
 func (p Provider) Profile(name string) auth.Profile {
-	return auth.Profile{Dir: p.authDir, Transport: p.transport, Name: name, Base: p.BaseURL, Env: p.KeyEnv, ChatGPT: p.Auth == "chatgpt"}
+	return auth.Profile{Dir: p.authDir, Transport: p.transport, Name: name, Base: p.BaseURL, Env: p.KeyEnv, ChatGPT: p.subscription()}
+}
+
+func (p Provider) subscription() bool { return p.Auth == "chatgpt" || p.Auth == "codex" }
+
+func (p Provider) subscriptionBase() string {
+	if p.Auth == "codex" {
+		return auth.Codex
+	}
+
+	return auth.OpenAI
 }

@@ -69,6 +69,7 @@ func (a *Agent) OnRetry(fn func(RetryWait)) { a.onRetry = fn }
 
 // Settings contains the policies that may be reapplied between turns.
 type Settings struct {
+	AuthDir   string
 	Transport http.RoundTripper
 	Servers   mcp.Servers
 	Bash      BashEnv
@@ -77,9 +78,9 @@ type Settings struct {
 }
 
 func (a *Agent) Configure(settings Settings) {
-	a.transport = settings.Transport
+	a.transport, a.authDir = settings.Transport, settings.AuthDir
 	if h, ok := a.backend.(*httpModel); ok {
-		h.setTransport(a.transport)
+		h.configure(a.transport, a.authDir)
 	}
 
 	a.SetServers(settings.Servers)
@@ -89,6 +90,7 @@ func (a *Agent) Configure(settings Settings) {
 }
 
 type Agent struct {
+	authDir       string
 	transport     http.RoundTripper
 	onRetry       func(RetryWait)
 	toolFinished  func(ToolFinished)

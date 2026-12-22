@@ -59,7 +59,12 @@ func (cfg File) OpenPolicy() agent.OpenPolicy {
 }
 
 func (cfg File) AgentSettings(alias string) agent.Settings {
-	return agent.Settings{Transport: cfg.Transport, Servers: cfg.Servers, Bash: cfg.Bash, Cache: cfg.Cache, Context: cfg.ContextPolicy(cfg.Models[alias])}
+	var dir string
+	if cfg.Paths.Config != "" {
+		dir = filepath.Join(cfg.Paths.Config, "auth")
+	}
+
+	return agent.Settings{AuthDir: dir, Transport: cfg.Transport, Servers: cfg.Servers, Bash: cfg.Bash, Cache: cfg.Cache, Context: cfg.ContextPolicy(cfg.Models[alias])}
 }
 
 type File struct {

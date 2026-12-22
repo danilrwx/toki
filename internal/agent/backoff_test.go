@@ -469,3 +469,139 @@ func TestStreamRetryReadError(t *testing.T) {
 		}
 	})
 }
+
+type expiredFixture struct {
+	refreshes int
+	err       error
+}
+
+func (f *expiredFixture) Token(context.Context) (string, error) { return "old", nil }
+func (f *expiredFixture) RefreshRejected(ctx context.Context, rejected string) (string, error) {
+	f.refreshes++
+
+	if rejected != "old" {
+		return "", errors.New("wrong rejected token")
+	}
+
+	if f.err != nil {
+		return "", f.err
+	}
+
+	return "new", ctx.Err()
+}
+
+func TestExpiredChatGPTTokenRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name, body                           string
+		chatGPT, billed, repeat, failRefresh bool
+		mode                                 requestMode
+		wantCalls, wantRefresh               int
+	}{
+		{name: "expired", body: `{"error":{"code":"token_expired"}}`, chatGPT: true, wantCalls: 2, wantRefresh: 1},
+		{name: "repeated", body: `{"error":{"code":"token_expired"}}`, chatGPT: true, repeat: true, wantCalls: 2, wantRefresh: 1},
+		{name: "refresh fails", body: `{"error":{"code":"token_expired"}}`, chatGPT: true, failRefresh: true, wantCalls: 1, wantRefresh: 1},
+		{name: "billed", body: `{"error":{"code":"token_expired"},"usage":{"input_tokens":4}}`, chatGPT: true, wantCalls: 1},
+		{name: "other auth", body: `{"error":{"code":"invalid_api_key"}}`, chatGPT: true, wantCalls: 1},
+		{name: "api key", body: `{"error":{"code":"token_expired"}}`, wantCalls: 1},
+		{name: "keepalive", body: `{"error":{"code":"token_expired"}}`, chatGPT: true, mode: cacheRefresh, wantCalls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := &expiredFixture{}
+			if tc.failRefresh {
+				src.err = errors.New("refresh failed")
+			}
+
+			h := &httpModel{provider: provider{ChatGPT: tc.chatGPT}, auth: src, client: &http.Client{}}
+			calls := 0
+			h.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				data, _ := io.ReadAll(r.Body)
+				_ = r.Body.Close()
+
+				if string(data) != `{"input":"fixture"}` {
+					t.Error("request changed")
+				}
+
+				want := "Bearer old"
+				if calls == 2 {
+					want = "Bearer new"
+				}
+
+				if r.Header.Get("Authorization") != want {
+					t.Error("wrong authorization")
+				}
+
+				status, body := 401, tc.body
+				if calls == 2 && !tc.repeat {
+					status, body = 200, `{"choices":[{"message":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}`
+				}
+
+				return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://example.test", strings.NewReader(`{"input":"fixture"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			req.Header.Set("Authorization", "Bearer old")
+
+			out, err := h.send(req, modelRequest{mode: tc.mode}, nil)
+			if calls != tc.wantCalls || src.refreshes != tc.wantRefresh {
+				t.Fatalf("calls %d refreshes %d", calls, src.refreshes)
+			}
+
+			if tc.name == "expired" && (err != nil || out.Content != "done") {
+				t.Fatalf("retry failed: %v", err)
+			}
+
+			if tc.name != "expired" && err == nil {
+				t.Fatal("expected failure")
+			}
+
+			if tc.name == "billed" && out.promptTokens != 4 {
+				t.Fatal("lost usage")
+			}
+		})
+	}
+}
+
+func TestExpiredTokenAfterBashDoesNotReplayTool(t *testing.T) {
+	a := New(Model{ID: "test", URL: "https://api.openai.com/v1/responses", Responses: true, ChatGPT: true}, nil, "")
+	src := &expiredFixture{}
+	h := a.backend.(*httpModel)
+	h.auth = src
+	runs, calls := 0, 0
+	a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) {
+		runs++
+		return shellOutput{Text: "observed"}, nil
+	})
+	h.client.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		_, _ = io.Copy(io.Discard, req.Body)
+		_ = req.Body.Close()
+		status := 200
+
+		var body string
+
+		switch calls {
+		case 1:
+			body = `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"function_call","call_id":"a","name":"bash","arguments":"{\"command\":\"pwd\"}"}]}}` + "\n\n"
+		case 2:
+			status, body = 401, `{"error":{"code":"token_expired"}}`
+		default:
+			if req.Header.Get("Authorization") != "Bearer new" {
+				t.Error("refreshed token missing")
+			}
+
+			body = `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"done"}]}]}}` + "\n\n"
+		}
+
+		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+
+	text, err := a.Turn(t.Context(), "test")
+	if err != nil || text != "done" || calls != 3 || runs != 1 || src.refreshes != 1 {
+		t.Fatalf("turn failed: %v, calls=%d runs=%d refreshes=%d", err, calls, runs, src.refreshes)
+	}
+}

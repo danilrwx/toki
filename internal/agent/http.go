@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +39,10 @@ const (
 
 type tokenSource interface {
 	Token(context.Context) (string, error)
+}
+
+type rejectedTokenRefresher interface {
+	RefreshRejected(context.Context, string) (string, error)
 }
 
 type httpModel struct {
@@ -66,13 +71,19 @@ func newHTTPModel(m provider, home string) *httpModel {
 	}
 }
 
-func (h *httpModel) setTransport(tr http.RoundTripper) {
+func (h *httpModel) configure(tr http.RoundTripper, authDir string) {
 	h.client.Transport = tr
 	if p, ok := h.auth.(auth.Profile); ok {
 		p.Transport = tr
+		if authDir != "" {
+			p.Dir = authDir
+		}
+
 		h.auth = p
 	}
 }
+
+func (m provider) codex() bool { return m.ChatGPT && m.URL == auth.Codex+"/responses" }
 
 func (h *httpModel) token(ctx context.Context) (string, error) {
 	m := h.provider
@@ -82,7 +93,7 @@ func (h *httpModel) token(ctx context.Context) (string, error) {
 		return "", errors.New("expected HTTPS endpoint or loopback HTTP")
 	}
 
-	if m.ChatGPT && (m.Anthropic || !m.Responses || m.URL != auth.OpenAI+"/responses") {
+	if m.ChatGPT && (m.Anthropic || !m.Responses || (m.URL != auth.OpenAI+"/responses" && !m.codex())) {
 		return "", errors.New("invalid ChatGPT endpoint")
 	}
 
@@ -125,8 +136,25 @@ func (input modelRequest) body(m provider) map[string]any {
 	retention := input.retention
 
 	useAffinity := retention != "" && input.cacheKey != ""
+
 	if m.Responses {
+		if m.codex() {
+			history = slices.Clone(history)
+			for i := range history {
+				if history[i].Role == "system" {
+					history[i].Role = "developer"
+				}
+			}
+		}
+
 		body = input.model.responsesBody(history)
+		if m.codex() {
+			body["parallel_tool_calls"] = true
+			if input.promptKey != "" {
+				body["prompt_cache_key"] = input.promptKey
+			}
+		}
+
 		if retention != "" && retention != "auto" {
 			body["prompt_cache_retention"] = retention
 		}
@@ -205,13 +233,25 @@ func (h *httpModel) Complete(ctx context.Context, input modelRequest) (out compl
 
 	req.Header.Set("Content-Type", "application/json")
 
-	if input.retention != "" && input.cacheKey != "" {
+	if (m.codex() || input.retention != "") && input.cacheKey != "" {
 		req.Header.Set("Session-Id", input.cacheKey)
 		req.Header.Set("X-Client-Request-Id", input.cacheKey)
 	}
 
 	if m.Anthropic {
 		req.Header.Set("Anthropic-Version", AnthropicVersion)
+	}
+
+	if m.codex() {
+		account, err := auth.CodexAccountID(key)
+		if err != nil {
+			return completion{}, RequestIssue{Kind: LoginRequired, Detail: "invalid OpenAI Codex credential", Provider: m.Provider}
+		}
+
+		req.Header.Set("ChatGPT-Account-Id", account)
+		req.Header.Set("Originator", "toki")
+		req.Header.Set("OpenAI-Beta", "responses=experimental")
+		req.Header.Set("Accept", "text/event-stream")
 	}
 
 	if !m.NoAuth {
@@ -229,6 +269,9 @@ func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]
 	mode, m := input.mode, h.provider
 
 	var prior []completion
+
+	refreshed := false
+
 	defer func() { out.prior = prior }()
 
 	for attempt := 0; ; attempt++ {
@@ -265,6 +308,38 @@ func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]
 
 			if m.ChatGPT {
 				out.limits = limits
+			}
+
+			// Codex can send a bare 401; direct access uses an explicit expiry code.
+			var issue RequestIssue
+			if m.ChatGPT && mode != cacheRefresh && res.StatusCode == http.StatusUnauthorized && !refreshed && !out.reported() && !out.permanent && (m.codex() || errors.As(err, &issue) && issue.Kind == LoginRequired && issue.Detail == "token_expired") {
+				if source, ok := h.auth.(rejectedTokenRefresher); ok {
+					refreshed = true
+
+					key, refreshErr := source.RefreshRejected(req.Context(), strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "))
+					if refreshErr != nil {
+						return out, refreshErr
+					}
+
+					if m.codex() {
+						account, err := auth.CodexAccountID(key)
+						if err != nil || account != req.Header.Get("ChatGPT-Account-Id") {
+							return out, RequestIssue{Kind: LoginRequired, Detail: "OpenAI Codex account changed; retry explicitly", Provider: m.Provider}
+						}
+					}
+
+					next := req.Clone(req.Context())
+
+					next.Body, refreshErr = req.GetBody()
+					if refreshErr != nil {
+						return out, refreshErr
+					}
+
+					next.Header.Set("Authorization", "Bearer "+key)
+					req = next
+
+					continue
+				}
 			}
 
 			delay, ok := retryDelay(res, attempt, time.Now())

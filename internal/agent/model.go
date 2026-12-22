@@ -195,7 +195,7 @@ func (a *Agent) switchModel(alias string, model Model, approved bool) error {
 	if changed {
 		a.provider = model.provider()
 		h := newHTTPModel(a.provider, s.paths.home)
-		h.setTransport(a.transport)
+		h.configure(a.transport, a.authDir)
 		a.backend = h
 		a.ClearLimits()
 	}

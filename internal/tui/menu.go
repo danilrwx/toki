@@ -238,6 +238,11 @@ func (c *chat) commandChoices(name, q, prefix string) {
 			choices = append(choices, choice{"tools " + id, s.Source})
 		}
 	case "/login", "/logout":
+		group = func(value string) string {
+			id := strings.TrimPrefix(value, prefix)
+			return c.cfg.Providers[id].DisplayName(id)
+		}
+
 		for id, p := range c.cfg.Providers {
 			if p.Auth != "none" {
 				choices = append(choices, choice{id, p.LoginLabel(id)})
@@ -260,7 +265,8 @@ func (c *chat) commandChoices(name, q, prefix string) {
 
 		if prefix == "/model " {
 			group = func(value string) string {
-				return cmp.Or(c.cfg.Models[strings.TrimPrefix(value, prefix)].Provider, "Other")
+				id := c.cfg.Models[strings.TrimPrefix(value, prefix)].Provider
+				return cmp.Or(c.cfg.Providers[id].DisplayName(id), "Other")
 			}
 		}
 

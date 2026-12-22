@@ -172,3 +172,30 @@ func TestRuntimeFieldsAreNotConfigurable(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenAIProfilesStaySeparate(t *testing.T) {
+	cfg := File{Paths: Paths{Config: t.TempDir()}}
+	if err := cfg.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		profile, endpoint, label string
+		chatGPT                  bool
+	}{
+		{"openai", "https://api.openai.com/v1/responses", "OpenAI", true},
+		{"openai-api", "https://api.openai.com/v1/responses", "OpenAI", false},
+		{"openai-codex", "https://chatgpt.com/backend-api/codex/responses", "OpenAI Codex", true},
+	} {
+		m, _, err := cfg.SelectModel(tc.profile + "/gpt-6.3-astra")
+		if err != nil || m.URL != tc.endpoint || m.ChatGPT != tc.chatGPT || !m.Responses || cfg.Providers[tc.profile].DisplayName(tc.profile) != tc.label {
+			t.Fatal(m, err)
+		}
+	}
+
+	for _, p := range []Provider{{Auth: "codex", BaseURL: "https://example.test"}, {Auth: "codex", KeyEnv: "KEY"}, {Auth: "codex", Discovery: true}, {BaseURL: "https://chatgpt.com/backend-api/codex", KeyEnv: "KEY"}} {
+		if p.validate() == nil {
+			t.Fatal("accepted unsafe Codex profile")
+		}
+	}
+}

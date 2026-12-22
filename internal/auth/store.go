@@ -30,7 +30,10 @@ import (
 	"github.com/danilrwx/toki/internal/filelock"
 )
 
-const OpenAI = "https://api.openai.com/v1"
+const (
+	OpenAI = "https://api.openai.com/v1"
+	Codex  = "https://chatgpt.com/backend-api/codex"
+)
 
 type credential struct {
 	Access  string `json:"access"`
@@ -142,7 +145,7 @@ func (p Profile) SaveKey(key string) error {
 }
 
 func (p Profile) Token(ctx context.Context) (string, error) {
-	return p.token(ctx, tokenURL)
+	return p.token(ctx, p.tokenEndpoint())
 }
 
 func (p Profile) token(ctx context.Context, endpoint string) (string, error) {
@@ -150,7 +153,7 @@ func (p Profile) token(ctx context.Context, endpoint string) (string, error) {
 		if key := os.Getenv(p.Env); key != "" || p.Name == "" {
 			return key, nil
 		}
-	} else if p.Base != OpenAI {
+	} else if !p.validOpenAIBase() {
 		return "", errors.New("ChatGPT requires the OpenAI API endpoint")
 	}
 
@@ -172,13 +175,29 @@ func (p Profile) token(ctx context.Context, endpoint string) (string, error) {
 		return c.Access, nil
 	}
 
-	err = p.lockedContext(ctx, func(path string) error {
+	return p.refresh(ctx, endpoint, "")
+}
+
+// RefreshRejected rotates only the ChatGPT credential rejected by the server.
+// A different stored access token means another session already refreshed it.
+func (p Profile) RefreshRejected(ctx context.Context, rejected string) (string, error) {
+	if !p.ChatGPT || !p.validOpenAIBase() || rejected == "" {
+		return "", errors.New("invalid ChatGPT refresh request")
+	}
+
+	return p.refresh(ctx, p.tokenEndpoint(), rejected)
+}
+
+func (p Profile) refresh(ctx context.Context, endpoint, rejected string) (string, error) {
+	var c credential
+
+	err := p.lockedContext(ctx, func(path string) error {
 		current, err := read(path)
 		if err != nil {
 			return err
 		}
 
-		if current.Expires > p.clock().Add(3*time.Minute).Unix() {
+		if (rejected == "" || current.Access != rejected) && current.Expires > p.clock().Add(3*time.Minute).Unix() {
 			c = current
 			return nil
 		}
@@ -190,6 +209,15 @@ func (p Profile) token(ctx context.Context, endpoint string) (string, error) {
 		c, err = p.exchange(ctx, endpoint, url.Values{"grant_type": {"refresh_token"}, "client_id": {current.Client}, "refresh_token": {current.Refresh}})
 		if err != nil {
 			return err
+		}
+
+		if p.Base == Codex {
+			oldID, oldErr := CodexAccountID(current.Access)
+
+			newID, newErr := CodexAccountID(c.Access)
+			if oldErr != nil || newErr != nil || oldID != newID {
+				return errors.New("OpenAI Codex account changed; log in again")
+			}
 		}
 
 		return save(path, c)
