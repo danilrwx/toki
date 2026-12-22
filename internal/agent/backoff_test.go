@@ -134,3 +134,96 @@ func TestBackoffAfterBash(t *testing.T) {
 		}
 	})
 }
+
+func TestTransportBackoff(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		failure error
+		want    int
+		cancel  bool
+	}{
+		{"unexpected EOF", io.ErrUnexpectedEOF, 3, false},
+		{"EOF", io.EOF, 3, false},
+		{"other", errors.New("bad request"), 1, false},
+		{"cancel", io.ErrUnexpectedEOF, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHTTPModel(provider{URL: "http://127.0.0.1", NoAuth: true}, "")
+
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+
+				count := 0
+
+				var first []byte
+
+				h.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					count++
+					b, err := io.ReadAll(r.Body)
+					_ = r.Body.Close()
+
+					if err != nil {
+						t.Fatal(err)
+					}
+
+					if count == 1 {
+						first = b
+					} else if !bytes.Equal(first, b) {
+						t.Fatal("request changed")
+					}
+
+					return nil, tc.failure
+				})
+
+				var waits []RetryWait
+
+				_, err := h.Complete(ctx, modelRequest{history: []message{{Role: "user", Content: "test"}}, onRetry: func(w RetryWait) {
+					waits = append(waits, w)
+
+					if tc.cancel {
+						cancel()
+					}
+				}})
+				if count != tc.want || err == nil || tc.cancel && !errors.Is(err, context.Canceled) {
+					t.Fatal(count, err)
+				}
+
+				if tc.want == 3 && (len(waits) != 2 || waits[0].Status != 0 || waits[0].Attempt != 2) {
+					t.Fatal(waits)
+				}
+			})
+		})
+	}
+}
+
+func TestTransportBackoffAfterBash(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := New(Model{ID: "test", URL: "http://127.0.0.1", NoAuth: true}, nil, "")
+		runs, calls := 0, 0
+		a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) {
+			runs++
+			return shellOutput{Text: "observed"}, nil
+		})
+		a.backend.(*httpModel).client.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			calls++
+			_ = req.Body.Close()
+
+			if calls == 2 {
+				return nil, io.ErrUnexpectedEOF
+			}
+
+			body := `{"choices":[{"message":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}`
+			if calls == 1 {
+				body = `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"bash","arguments":"{\"command\":\"pwd\"}"}}]},"finish_reason":"tool_calls"}]}`
+			}
+
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})
+
+		text, err := a.Turn(t.Context(), "test")
+		if err != nil || text != "done" || calls != 3 || runs != 1 {
+			t.Fatal(text, err, calls, runs)
+		}
+	})
+}

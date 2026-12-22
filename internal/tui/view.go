@@ -450,7 +450,12 @@ func (c *chat) activityLabel() string {
 		if c.stopping {
 			working = "Stopping…"
 		} else if left := time.Until(c.retryWait.Until); left > 0 {
-			working = fmt.Sprintf("HTTP %d · Retry in %ds · Attempt %d/3 · Esc Cancel", c.retryWait.Status, int(math.Ceil(left.Seconds())), c.retryWait.Attempt)
+			reason := "Connection error"
+			if c.retryWait.Status != 0 {
+				reason = fmt.Sprintf("HTTP %d", c.retryWait.Status)
+			}
+
+			working = fmt.Sprintf("%s · Retry in %ds · Attempt %d/3 · Esc Cancel", reason, int(math.Ceil(left.Seconds())), c.retryWait.Attempt)
 		} else {
 			elapsed := time.Since(c.started)
 

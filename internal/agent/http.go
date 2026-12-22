@@ -224,7 +224,20 @@ func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]
 	for attempt := 0; ; attempt++ {
 		res, err := h.client.Do(req)
 		if err != nil {
-			return completion{}, err
+			if req.Context().Err() != nil {
+				return completion{}, req.Context().Err()
+			}
+
+			if mode == cacheRefresh || attempt >= 2 || !retryTransportError(err) {
+				return completion{}, err
+			}
+
+			req, err = waitRetry(req, input, 0, attempt, time.Second<<attempt)
+			if err != nil {
+				return completion{}, err
+			}
+
+			continue
 		}
 
 		var limits Limits
@@ -245,24 +258,10 @@ func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]
 				return out, err
 			}
 
-			if input.onRetry != nil {
-				input.onRetry(RetryWait{Status: res.StatusCode, Attempt: attempt + 2, Until: time.Now().Add(delay)})
-			}
-
-			select {
-			case <-req.Context().Done():
-				return out, req.Context().Err()
-			case <-time.After(delay):
-			}
-
-			next := req.Clone(req.Context())
-
-			next.Body, err = req.GetBody()
+			req, err = waitRetry(req, input, res.StatusCode, attempt, delay)
 			if err != nil {
 				return out, err
 			}
-
-			req = next
 
 			continue
 		}
@@ -284,6 +283,30 @@ func (h *httpModel) send(req *http.Request, input modelRequest, body map[string]
 
 		return out, err
 	}
+}
+
+// waitRetry repeats only the model request; tool execution remains owned by the agent.
+func waitRetry(req *http.Request, input modelRequest, status, attempt int, delay time.Duration) (*http.Request, error) {
+	if input.onRetry != nil {
+		input.onRetry(RetryWait{Status: status, Attempt: attempt + 2, Until: time.Now().Add(delay)})
+	}
+
+	select {
+	case <-req.Context().Done():
+		return nil, req.Context().Err()
+	case <-time.After(delay):
+	}
+
+	next := req.Clone(req.Context())
+
+	body, err := req.GetBody()
+	if err != nil {
+		return nil, err
+	}
+
+	next.Body = body
+
+	return next, nil
 }
 
 func rejectedHTTP(res *http.Response, body map[string]any, anthropic bool) (completion, error) {

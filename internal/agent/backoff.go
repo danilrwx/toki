@@ -15,12 +15,15 @@
 package agent
 
 import (
+	"errors"
+	"io"
 	"net/http"
 	"strconv"
+	"syscall"
 	"time"
 )
 
-// Only retry an explicit rejection, never an ambiguous transport or stream failure.
+// HTTP backoff applies only to explicit transient rejections.
 func retryDelay(res *http.Response, attempt int, now time.Time) (time.Duration, bool) {
 	if attempt >= 2 {
 		return 0, false
@@ -45,4 +48,10 @@ func retryDelay(res *http.Response, attempt int, now time.Time) (time.Duration, 
 	}
 
 	return wait, wait <= 30*time.Second
+}
+
+// Transport failures can occur after the provider received the request. Retrying
+// can incur extra usage, but must never replay local tool execution.
+func retryTransportError(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EPIPE)
 }
