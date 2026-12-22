@@ -24,6 +24,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -39,6 +40,8 @@ func TestOAuthRoundTrip(t *testing.T) {
 	} {
 		t.Run(tc.challenge+tc.path, func(t *testing.T) {
 			const endpoint = "/plugins/fixture/mcp-server/mcp"
+
+			var registeredURI atomic.Value
 
 			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				base := "https://" + r.Host
@@ -104,10 +107,11 @@ func TestOAuthRoundTrip(t *testing.T) {
 						return
 					}
 
+					registeredURI.Store(meta.Redirects[0])
 					w.WriteHeader(201)
 					_, _ = fmt.Fprint(w, `{"client_id":"registered","token_endpoint_auth_method":"none"}`)
 				case "/token":
-					if !strings.HasSuffix(r.FormValue("redirect_uri"), tc.path) || r.FormValue("code_verifier") == "" || r.FormValue("resource") != base+endpoint {
+					if r.FormValue("redirect_uri") != registeredURI.Load() || r.FormValue("code_verifier") == "" || r.FormValue("resource") != base+endpoint {
 						t.Error("invalid token exchange")
 					}
 
@@ -144,7 +148,7 @@ func TestOAuthRoundTrip(t *testing.T) {
 			q := link.Query()
 
 			redirect, err := url.Parse(q.Get("redirect_uri"))
-			if err != nil || redirect.Path != tc.path || !strings.HasPrefix(q.Get("redirect_uri"), "http://127.0.0.1:") || q.Get("code_challenge_method") != "S256" {
+			if err != nil || q.Get("redirect_uri") != registeredURI.Load() || !strings.HasPrefix(q.Get("redirect_uri"), "http://127.0.0.1:") || q.Get("code_challenge_method") != "S256" {
 				t.Fatal("bad redirect or PKCE")
 			}
 
