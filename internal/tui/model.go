@@ -230,6 +230,42 @@ func (c *chat) cycleEffort(step int) {
 	c.effortAlias, c.effortValue = alias, levels[(i+step+len(levels))%len(levels)]
 }
 
+func modelPrices(m agent.Model) *agent.Prices {
+	if m.Prices != nil {
+		return m.Prices
+	}
+
+	return config.ReferencePrices(m)
+}
+
+// Only known rates. Subscription profiles show them as API equivalents so a
+// list row never reads as a charge to the plan.
+func modelPriceLabel(m agent.Model) string {
+	prices := modelPrices(m)
+
+	if prices == nil || prices.Input <= 0 || prices.Output <= 0 {
+		return ""
+	}
+
+	label := fmt.Sprintf("$%g in · $%g out per 1M", prices.Input, prices.Output)
+	if m.ChatGPT {
+		label = "API equiv. " + label
+	}
+
+	return label
+}
+
+// Right side of a model row: known rates, then the active and default marks.
+// A long ID truncates the left column, never the price.
+func (c *chat) modelRate(alias string) string {
+	rate := modelPriceLabel(c.cfg.Models[alias])
+	if rate != "" {
+		rate = terminal.Dim.Render(rate)
+	}
+
+	return strings.TrimSpace(rate + "  " + c.modelMarks(alias))
+}
+
 func (c *chat) modelMarks(alias string) string {
 	marks := ""
 	if alias == c.agent.Session().Alias {
@@ -281,13 +317,11 @@ func (c *chat) modelView() string {
 			details[0] += " · Context " + terminal.TokenCount(window)
 		}
 
-		prices := m.Prices
-		if prices == nil {
-			prices = config.ReferencePrices(m)
-		}
-
-		if prices != nil && prices.Input > 0 && prices.Output > 0 {
+		if prices := modelPrices(m); prices != nil && prices.Input > 0 && prices.Output > 0 {
 			details[1] = fmt.Sprintf("API rates per 1M · $%g input · $%g output", prices.Input, prices.Output)
+			if prices.Cached != nil {
+				details[1] = fmt.Sprintf("API rates per 1M · $%g input · $%g cached · $%g output", prices.Input, *prices.Cached, prices.Output)
+			}
 		}
 
 		levels := effortLevels(m)
@@ -333,7 +367,7 @@ func (c *chat) modelView() string {
 			left += strings.Repeat(" ", padding+2) + terminal.Dim.Render(item.detail)
 		}
 
-		return columns(left, c.modelMarks(alias), inner-3)
+		return columns(left, c.modelRate(alias), inner-selectionWidth)
 	})
 }
 

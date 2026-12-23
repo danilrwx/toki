@@ -237,7 +237,7 @@ func (c *chat) viewScreen() string {
 				}
 
 				if c.modelMenu() {
-					name = columns(name, c.modelMarks(label), c.width)
+					name = columns(name, c.modelRate(label), c.width)
 				}
 
 				rows = append(rows, ansi.Truncate(name, c.width, "…"))

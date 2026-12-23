@@ -288,12 +288,18 @@ func (c *chat) settingsView() string {
 		help = c.panelNotice
 	}
 
-	return c.choicePanel(title, query, "↑↓ Select · Space Toggle · Enter Choose · Esc Back", []string{help}, settingLabel)
+	return c.choicePanel(title, query, "↑↓ Select · Space Toggle · Enter Choose · Esc Back", []string{help}, c.settingLabel)
 }
 
-func settingLabel(item choice) string {
+func (c *chat) settingLabel(item choice) string {
 	name, option, ok := strings.Cut(strings.TrimPrefix(item.value, settingsPrefix), " ")
 	if ok {
+		if name == "model" {
+			if price := modelPriceLabel(c.cfg.Models[option]); price != "" {
+				return singleLine(option) + "  " + item.detail + " · " + price
+			}
+		}
+
 		return singleLine(option) + "  " + item.detail
 	}
 

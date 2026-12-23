@@ -24,6 +24,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/config"
@@ -382,4 +383,50 @@ func TestSessionSearchDoesNotCombineTitleAndID(t *testing.T) {
 	if got := sessionChoices(list, "history 1", false, false); len(got) != 2 || got[0].value != "chat-99777" {
 		t.Fatal(got)
 	}
+}
+
+func TestModelListShowsKnownPrices(t *testing.T) {
+	cached := 0.4
+	c := testChat(t)
+	c.cfg.Models = map[string]agent.Model{
+		"api":  {ID: "vendor/paid", Provider: "work", Prices: &agent.Prices{Input: 1.25, Output: 5, Cached: &cached}},
+		"sub":  {ID: "gpt-6.2-sol", Provider: "openai", ChatGPT: true},
+		"free": {ID: "vendor/unpriced", Provider: "work"},
+	}
+	c.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
+	c.setInput("/model ")
+
+	view := ansi.Strip(c.View())
+	for _, want := range []string{"work/vendor/paid", "$1.25 in · $5 out per 1M", "openai/gpt-6.2-sol", "API equiv. $2 in · $10 out per 1M"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("missing %q: %s", want, view)
+		}
+	}
+
+	if row := modelRow(view, "free"); strings.Contains(row, "per 1M") {
+		t.Fatal("unknown price rendered a rate:", row)
+	}
+
+	// A price must not turn into a filter match for every paid model.
+	c.setInput("/model 1M")
+
+	if len(c.menu) != 0 {
+		t.Fatal("filter matched prices:", c.menu)
+	}
+
+	c.setInput("/settings model ")
+
+	if !strings.Contains(ansi.Strip(c.View()), "work/vendor/paid · $1.25 in · $5 out per 1M") {
+		t.Fatal("default model list has no price:", ansi.Strip(c.View()))
+	}
+}
+
+func modelRow(view, alias string) string {
+	for _, row := range strings.Split(view, "\n") {
+		if strings.Contains(row, " "+alias+"  ") {
+			return row
+		}
+	}
+
+	return ""
 }

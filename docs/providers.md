@@ -215,4 +215,4 @@ Toki checks `prices` in YAML first, then a fresh `/models` catalog. Run `tk mode
 
 For ChatGPT and the official OpenAI API, Toki can fall back to reference rates from Pi 1.10.0 for exact model IDs. Where applicable, requests above 272,000 input tokens use the long-context rate. Third-party gateways never use this fallback.
 
-These are **API cost estimates**, not subscription charges. They exclude other fees. New rates do not change past estimates.
+These are **API cost estimates**, not subscription charges. They exclude other fees. New rates do not change past estimates. The `/model` list and `/settings model` show the known rates beside each model ID; models without known rates show no amount.
