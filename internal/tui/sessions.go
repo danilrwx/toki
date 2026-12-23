@@ -101,7 +101,8 @@ func (c *chat) showHistory() {
 			c.history = append(c.history, agent.Input{Text: item.Text, Images: item.Images})
 			c.thread = append(c.thread, promptEntry(item.Text, len(item.Images)))
 		case agent.AnswerEntry:
-			c.thread = append(c.thread, entry{text: strings.Map(terminal.Clean, item.Text)})
+			c.appendReply(item.Text)
+
 			if item.Reply != nil {
 				c.thread = append(c.thread, replyEntry(*item.Reply))
 			}

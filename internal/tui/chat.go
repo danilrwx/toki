@@ -664,7 +664,9 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case agent.ToolEvent:
 		c.preview = ""
 		if m.Commentary != "" {
-			c.message("", m.Commentary)
+			c.appendReply(m.Commentary)
+			c.reflow()
+
 			break
 		}
 

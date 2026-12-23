@@ -84,9 +84,17 @@ func TestStreamCommentarySurvivesToolsAndResume(t *testing.T) {
 
 		w.Header().Set("Content-Type", "text/event-stream")
 
-		if requests.Add(1) == 1 {
+		switch requests.Add(1) {
+		case 1:
 			_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"role":"assistant","content":"Checking files"}}]}
-data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"bash","arguments":"{\"command\":\"pwd\"}"}},{"index":1,"id":"b","type":"function","function":{"name":"bash","arguments":"{\"command\":\"true\"}"}}]},"finish_reason":"tool_calls"}]}
+data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"bash","arguments":"{\"command\":\"pwd\"}"}}]},"finish_reason":"tool_calls"}]}
+data: [DONE]
+`)
+
+			return
+		case 2:
+			_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"role":"assistant","content":" \n"}}]}
+data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"b","type":"function","function":{"name":"bash","arguments":"{\"command\":\"true\"}"}}]},"finish_reason":"tool_calls"}]}
 data: [DONE]
 `)
 
@@ -145,7 +153,7 @@ data: [DONE]
 	check()
 	c.resumeRecap(time.Now().Add(time.Hour))
 
-	if !strings.Contains(c.content, "Recap · ") || !strings.Contains(c.content, "2 tool calls") || requests.Load() != 2 {
+	if !strings.Contains(c.content, "Recap · ") || !strings.Contains(c.content, "2 tool calls") || requests.Load() != 3 {
 		t.Fatal(c.content)
 	}
 }

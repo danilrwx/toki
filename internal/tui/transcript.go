@@ -64,6 +64,13 @@ func replyEntry(reply agent.ReplyStats) entry {
 	return entry{prefix: "stats", reply: &reply, text: ansi.Strip(replyStatsLabel(reply))}
 }
 
+func (c *transcript) appendReply(text string) {
+	text = strings.Map(terminal.Clean, text)
+	if strings.TrimSpace(text) != "" {
+		c.thread = append(c.thread, entry{text: text})
+	}
+}
+
 func (c *transcript) message(prefix, text string) {
 	c.thread = append(c.thread, entry{prefix: prefix, text: strings.Map(terminal.Clean, text)})
 	c.reflow()
@@ -242,7 +249,7 @@ func (c *transcript) reflow() {
 		row += strings.Count(text, "\n") + 2
 	}
 
-	if c.preview != "" {
+	if strings.TrimSpace(c.preview) != "" {
 		// Render the current snapshot without committing it to the transcript.
 		text := c.layoutReply(&entry{text: strings.Map(terminal.Clean, c.preview)}, row)
 		blocks = append(blocks, text)
