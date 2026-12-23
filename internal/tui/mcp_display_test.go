@@ -33,19 +33,24 @@ func TestMCPDisplay(t *testing.T) {
 		call("mcp__loop__read_post")
 	}
 
-	const want = "  •        │ ×1 MCP tool_search\n  •        │ ×4 Loop search_posts\n  •        │ ×6 Loop read_post"
+	const want = "  •        │ ×1 Lookup\n  •        │ ×4 Loop search_posts\n  •        │ ×6 Loop read_post"
 	if got := ansi.Strip(c.content); got != want {
 		t.Fatalf("compact view:\n%s", got)
 	}
 
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 
-	full := "  •        │ tool_search" + strings.Repeat("\n  •        │ mcp__loop__search_posts", 4) + strings.Repeat("\n  •        │ mcp__loop__read_post", 6)
+	full := "  •        │ Lookup" + strings.Repeat("\n  •        │ mcp__loop__search_posts", 4) + strings.Repeat("\n  •        │ mcp__loop__read_post", 6)
 	if got := ansi.Strip(c.content); got != full {
 		t.Fatalf("expanded view:\n%s", got)
 	}
 
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+
+	if got := ansi.Strip(c.content); got != full {
+		t.Fatalf("detailed view:\n%s", got)
+	}
+
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	call("mcp__loop__search_posts")
 
@@ -148,7 +153,7 @@ func TestMixedToolList(t *testing.T) {
 	call("mcp__loop__search_posts", 6)
 
 	const want = `  •        │ ×2 Bash
-  •        │ ×3 MCP tool_search
+  •        │ ×3 Lookup
   •        │ ×1 Bash
   •        │ ×4 Loop search_posts
   •        │ ×1 Bash
@@ -172,7 +177,7 @@ func TestToolColumnWidth(t *testing.T) {
 	}
 
 	const want = `  •        │ Bash
-  •        │ MCP tool_search
+  •        │ Lookup
   •        │ Kaiten get_card`
 	if got := ansi.Strip(c.content); got != want {
 		t.Fatal(got)
@@ -181,7 +186,7 @@ func TestToolColumnWidth(t *testing.T) {
 	c.view.Width = 15
 	c.Update(agent.ToolEvent{Name: "mcp__very_long_server__search"})
 
-	if got := ansi.Strip(c.content); !strings.HasPrefix(got, "• Bash\n• MCP tool") {
+	if got := ansi.Strip(c.content); !strings.HasPrefix(got, "• Bash\n• Lookup") {
 		t.Fatal(got)
 	}
 }
@@ -235,28 +240,30 @@ func TestToolLabelsShareColor(t *testing.T) {
 			t.Fatalf("got %d lines: %q", len(lines), c.content)
 		}
 
-		for i, label := range []string{"Bash", "MCP", "Kaiten"} {
+		for i, label := range []string{"Bash", "Lookup", "Kaiten"} {
 			if !strings.Contains(lines[i], ink(blue, label)) || !strings.Contains(lines[i], ink(green, "✓")) {
 				t.Fatalf("unexpected styling: %q", lines[i])
 			}
 		}
 
-		for i, action := range []string{"tool_search", "create_comment"} {
-			if !strings.Contains(lines[i+1], terminal.Dim.Render(action)) {
-				t.Fatalf("tool call is not dim: %q", lines[i+1])
-			}
+		if !strings.Contains(lines[2], terminal.Dim.Render("create_comment")) {
+			t.Fatalf("tool call is not dim: %q", lines[2])
 		}
 
 		for _, name := range []string{"bash", "tool_search", "mcp__kaiten__create_comment"} {
 			line := toolLabel(agent.ToolRecord{Name: name, Command: "pwd", Finished: &agent.ToolFinished{Success: true}}, 80)
 
 			label := "MCP"
-			if name == "bash" {
+
+			switch name {
+			case "bash":
 				label = "Bash"
+			case "tool_search":
+				label = "Lookup"
 			}
 
-			detail := map[string]string{"bash": "pwd", "tool_search": "tool_search", "mcp__kaiten__create_comment": "kaiten · create_comment"}[name]
-			if !strings.Contains(line, terminal.Dim.Render(detail)) || !strings.Contains(line, ink(blue, label)) || !strings.Contains(line, ink(green, "✓")) {
+			detail := map[string]string{"bash": "pwd", "mcp__kaiten__create_comment": "kaiten · create_comment"}[name]
+			if (detail != "" && !strings.Contains(line, terminal.Dim.Render(detail))) || !strings.Contains(line, ink(blue, label)) || !strings.Contains(line, ink(green, "✓")) || strings.Contains(line, "tool_search") {
 				t.Fatalf("unexpected panel styling: %q", line)
 			}
 		}
@@ -448,20 +455,20 @@ func TestToolCountColumnGrowsWithinBlock(t *testing.T) {
 
 	call("tool_search")
 
-	const single = "  •        │ MCP tool_search"
+	const single = "  •        │ Lookup"
 	check(single)
 
 	call("mcp__loop__search")
-	check("  •        │ MCP tool_search\n  •        │ Loop search")
+	check("  •        │ Lookup\n  •        │ Loop search")
 
 	call("mcp__loop__search")
-	check("  •        │ ×1 MCP tool_search\n  •        │ ×2 Loop search")
+	check("  •        │ ×1 Lookup\n  •        │ ×2 Loop search")
 
 	for range 8 {
 		call("mcp__loop__search")
 	}
 
-	check("  •        │ ×1  MCP tool_search\n  •        │ ×10 Loop search")
+	check("  •        │ ×1  Lookup\n  •        │ ×10 Loop search")
 
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
 	call("tool_search")
@@ -482,9 +489,9 @@ func TestToolCountAndNameAppearance(t *testing.T) {
 		appearance theme.Appearance
 		first      string
 	}{
-		{theme.Appearance{}, "×1 MCP tool_search"},
-		{theme.Appearance{HideSingleToolCount: true}, "   MCP tool_search"},
-		{theme.Appearance{ToolColumn: 1}, "×1 MCP    tool_search"},
+		{theme.Appearance{}, "×1 Lookup"},
+		{theme.Appearance{HideSingleToolCount: true}, "   Lookup"},
+		{theme.Appearance{ToolColumn: 1}, "×1 Lookup"},
 	} {
 		want := "  •        │ " + tc.first + "\n  •        │ ×2 Kaiten get_card"
 		if got := ansi.Strip(toolBlock(entries, 80, false, false, true, tc.appearance)); got != want {

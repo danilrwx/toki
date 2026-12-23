@@ -125,6 +125,8 @@ func toolLabel(call agent.ToolRecord, width int) string {
 		if call.Command != "" && !agent.PossibleSecret(call.Command) {
 			label += "  " + terminal.Dim.Render(singleLine(call.Command))
 		}
+	} else if call.Name == "tool_search" {
+		label = toolName(toolLookupLabel)
 	} else if call.Name == "background" {
 		label = toolName("Monitor")
 	} else if call.Name == "agent" {

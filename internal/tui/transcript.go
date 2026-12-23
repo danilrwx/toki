@@ -372,8 +372,13 @@ func (c *transcript) finishTool(done agent.ToolFinished) {
 	item.tools.failed = item.tools.failed || !done.Success
 }
 
+const toolLookupLabel = "Lookup"
+
 func toolParts(name string) (string, string) {
-	if name == "background" {
+	switch name {
+	case "tool_search":
+		return toolLookupLabel, ""
+	case "background":
 		return "Monitor", ""
 	}
 
@@ -705,7 +710,10 @@ func toolBlock(entries []entry, width int, expanded, details, noColor bool, a th
 		}
 
 		name := item.calls[0]
-		if name == "background" {
+		switch name {
+		case "tool_search":
+			name = toolLookupLabel
+		case "background":
 			name = "Monitor"
 		}
 
