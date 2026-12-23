@@ -142,7 +142,10 @@ type shell interface {
 	Run(context.Context, string, []string) (shellOutput, error)
 }
 type (
-	systemShell struct{ dir, outputDir string }
+	systemShell struct {
+		dir, outputDir string
+		watch          *task
+	}
 	shellOutput struct {
 		filteredBytes int
 		Text          string
@@ -183,8 +186,19 @@ func (sh systemShell) Run(parent context.Context, command string, env []string) 
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
 	out := &limitedOutput{dir: sh.outputDir}
+
 	cmd.Stdout, cmd.Stderr = out, out
-	err := cmd.Run()
+	if sh.watch != nil {
+		cmd.Stdout, cmd.Stderr = sh.watch, sh.watch
+	}
+
+	err := cmd.Start()
+	if err == nil {
+		err = cmd.Wait()
+		if sh.watch != nil {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+	}
 
 	if parent.Err() != nil {
 		out.discard()
@@ -232,11 +246,19 @@ func (a *Agent) runShell(ctx context.Context, command string, private bool) (she
 		executor = sh
 	}
 
+	if sh, ok := executor.(systemShell); ok && a.tasks != nil && !private {
+		return a.tasks.foreground(ctx, sh, command, a.shellEnvironment())
+	}
+
+	return executor.Run(ctx, command, a.shellEnvironment())
+}
+
+func (a *Agent) shellEnvironment() []string {
 	parent := os.Environ()
 	if a.session != nil && a.session.paths.home != "" {
 		parent = slices.DeleteFunc(parent, func(pair string) bool { return strings.HasPrefix(pair, "HOME=") })
 		parent = append(parent, "HOME="+a.session.paths.home)
 	}
 
-	return executor.Run(ctx, command, a.bashEnv.build(parent, a.outputDir))
+	return a.bashEnv.build(parent, a.outputDir)
 }

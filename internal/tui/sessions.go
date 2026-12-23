@@ -57,6 +57,10 @@ func (c *chat) branch(fork bool) error {
 func (c *chat) open(a *agent.Agent) {
 	c.endRecap()
 
+	if c.tasks != nil {
+		c.resetTasks(a)
+	}
+
 	c.agent.Session().Close()
 
 	c.agent = a

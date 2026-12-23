@@ -235,6 +235,8 @@ func (c *chat) execute(text string) tea.Cmd {
 		return c.openIbis()
 	case "/tools":
 		c.openTools()
+	case "/tasks":
+		return c.openTasks()
 	case "/prompts":
 		c.openGallery()
 	case "/appearance":

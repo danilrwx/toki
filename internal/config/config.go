@@ -88,6 +88,7 @@ type File struct {
 		ShowBash              bool             `yaml:"show_bash"`
 		Welcome               *bool            `yaml:"welcome"`
 		IbisShortcut          *bool            `yaml:"ibis_shortcut"`
+		BackgroundTasks       *bool            `yaml:"background_tasks"`
 		SubscriptionRefresh   *bool            `yaml:"subscription_refresh"`
 		Statusline            Statusline       `yaml:"statusline"`
 		Notifications         struct {
@@ -290,6 +291,10 @@ func (paths Paths) Inspect(config string) (File, error) {
 	}
 
 	return cfg.decode(config, data)
+}
+
+func (cfg File) BackgroundTasksEnabled() bool {
+	return cfg.UI.BackgroundTasks == nil || *cfg.UI.BackgroundTasks
 }
 
 func (cfg File) IbisShortcutEnabled() bool {

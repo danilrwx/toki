@@ -124,6 +124,7 @@ func (a *Agent) Configure(settings Settings) {
 }
 
 type Agent struct {
+	tasks         *Tasks
 	authDir       string
 	transport     http.RoundTripper
 	onRetry       func(RetryWait)
@@ -195,8 +196,9 @@ func (a *Agent) Usage() Usage {
 
 // Input keeps attachments with the user message they describe.
 type Input struct {
-	Text   string
-	Images []string
+	TaskEvent bool
+	Text      string
+	Images    []string
 }
 
 func (a *Agent) Turn(ctx context.Context, input string) (string, error) {
@@ -215,6 +217,9 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 	started := a.clock()
 
 	remote := a.remote
+	if a.tasks != nil {
+		remote = taskTools{tools: remote, agent: a}
+	}
 	defer remote.Close()
 
 	a.idle = idleBudget{}
@@ -224,8 +229,11 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 		return "", err
 	}
 
-	if err := s.beginActivity(ctx, started); err != nil {
-		return "", err
+	event := len(inputs) > 0 && inputs[0].TaskEvent
+	if !event {
+		if err := s.beginActivity(ctx, started); err != nil {
+			return "", err
+		}
 	}
 	defer s.finishActivity()
 
@@ -334,7 +342,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 	}
 
 	for _, input := range inputs {
-		s.Messages = append(s.Messages, message{Role: "user", At: started, Content: input.Text, Images: input.Images})
+		s.Messages = append(s.Messages, message{Role: "user", At: started, Content: input.Text, Images: input.Images, LocalBash: input.TaskEvent})
 	}
 
 	var correction string

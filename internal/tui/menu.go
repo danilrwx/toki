@@ -49,6 +49,7 @@ var commands = []choice{
 	{"/session", "Current session and model"},
 	{"/retry", "Retry a failed request · no tools after execution"},
 	{"/tools", "Inspect individual tool results in this chat"},
+	{"/tasks", "Inspect or stop background commands and monitors · Ctrl+B"},
 	{"/search", "Find messages in this chat"},
 	{"/btw", "Ask even while Toki answers · 1 request, no tools"},
 	{"/reload", "Reload config, skills and MCP"},
@@ -162,7 +163,12 @@ func (c *chat) suggest() {
 
 	if !args {
 		name = strings.ToLower(name)
+
 		for _, item := range commands {
+			if item.value == "/tasks" && !c.cfg.BackgroundTasksEnabled() {
+				continue
+			}
+
 			if rank(item.value, name) >= 0 {
 				c.menu = append(c.menu, item)
 			}

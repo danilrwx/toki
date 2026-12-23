@@ -89,6 +89,10 @@ type composer struct {
 	historyDraft             agent.Input
 }
 type chat struct {
+	tasks             *agent.Tasks
+	taskPanel         *taskPanel
+	taskReady         bool
+	taskListening     *agent.Tasks
 	confirmRecapModel string
 	recapJob          *recapJob
 	look              *appearanceEditor
@@ -242,6 +246,9 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 	}
 
 	c.agent = a
+
+	c.resetTasks(a)
+
 	if c.onDiag != nil {
 		a.OnDiagnostic(c.onDiag)
 	}
@@ -261,6 +268,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 
 	c.endRecap()
 	c.finish()
+	c.agent.DisableTasks()
 	c.recoverPending()
 
 	if c.draftDirty || c.hasDraft() && c.initial == "" {
@@ -284,7 +292,7 @@ func (c *chat) Init() tea.Cmd {
 		probe = func() tea.Msg { _, _ = io.WriteString(c.terminal, ansi.RequestBackgroundColor); return nil }
 	}
 
-	focus := tea.Batch(probe, c.editor.Focus(), checkIdle(), c.autoUpdate(), c.pollLimits(time.Now(), 5*time.Minute), c.refreshGit())
+	focus := tea.Batch(probe, c.editor.Focus(), checkIdle(), c.autoUpdate(), c.pollLimits(time.Now(), 5*time.Minute), c.refreshGit(), c.listenTasks())
 	c.warnIdle(time.Now())
 
 	if IsSlashCommand(c.initial) {
@@ -464,6 +472,15 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	switch m := msg.(type) {
+	case taskWake:
+		if m.owner == c.tasks {
+			c.taskReady = true
+			c.taskListening = nil
+		}
+	case taskFrame:
+		if m.panel == c.taskPanel && c.taskPanel != nil {
+			cmd = c.taskPanel.tick()
+		}
 	case recapResult:
 		if c.browser != nil && c.browser.preview == m.panel {
 			m.panel.loading = false
@@ -667,6 +684,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		quitting := c.quitAfterTurn
 		if quitting {
+			c.taskReady = false
 			c.quitAfterTurn = false
 			cmd = tea.Quit
 		} else if c.aside != nil {
@@ -755,6 +773,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = pulse()
 		}
 	case tea.MouseMsg:
+		if c.taskPanel != nil {
+			break
+		}
+
 		c.lastActive = time.Now()
 		if c.ibis != nil && m.Button != tea.MouseButtonWheelUp && m.Button != tea.MouseButtonWheelDown {
 			break
@@ -888,6 +910,23 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	if c.statsPanel != nil && c.cancel == nil && c.statsPanel.contextPanel == nil {
 		c.loadStatusTab()
+	}
+
+	if c.tasks != nil {
+		if c.taskReady && c.cancel == nil && !c.quitAfterTurn && c.activeOverlay() == noOverlay && !c.pasting && c.editIndex == 0 && c.picker == "" && len(c.menu) == 0 && len(c.queue) == 0 {
+			if r, ok := msg.(result); ok && r.err != nil {
+				c.taskReady = false
+				if len(c.tasks.Events()) > 0 {
+					c.add("Background events not sent · inspect /tasks")
+				}
+			} else if _, key := msg.(tea.KeyMsg); !key || cmd == nil {
+				cmd = tea.Batch(cmd, c.deliverTasks())
+			}
+		}
+
+		if listen := c.listenTasks(); listen != nil {
+			cmd = tea.Batch(cmd, listen)
+		}
 	}
 
 	c.refreshQueuePicker()

@@ -158,7 +158,7 @@ func TestIndependentSteeringAndQueue(t *testing.T) {
 	send("/queue test", tea.KeyEnter)
 
 	screen := c.View()
-	for _, want := range []string{"• Steering: (+3) now", "• Queued: (+3) later", "• Steering: fix", "• Queued: test\n\n• Alt+↑"} {
+	for _, want := range []string{"• Steering: (+3) now", "• Queued: (+3) later", "• Steering: fix", "• Queued: test\n• Alt+↑"} {
 		if !strings.Contains(screen, want) {
 			t.Fatal(screen)
 		}

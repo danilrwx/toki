@@ -65,7 +65,12 @@ func (c *chat) reload() tea.Cmd {
 	}
 
 	c.stopLimits()
+
 	c.cfg, c.workspace = cfg, workspace
+	if cfg.BackgroundTasksEnabled() != (c.tasks != nil) {
+		c.resetTasks(c.agent)
+	}
+
 	c.agent.Configure(cfg.AgentSettings(c.agent.Session().Alias))
 	c.agent.AddSkill(instructions)
 	c.expanded = cfg.UI.ShowBash

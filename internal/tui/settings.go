@@ -29,9 +29,10 @@ import (
 const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
-	"appearance":    "Appearance",
-	"ibis_shortcut": "Toki game shortcut",
-	"resume":        "Resume last viewed", "statusline": "Status line", "model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
+	"appearance":       "Appearance",
+	"ibis_shortcut":    "Toki game shortcut",
+	"background_tasks": "Background tasks",
+	"resume":           "Resume last viewed", "statusline": "Status line", "model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
 	"code_background": "Code background", "prompt_background": "Prompt background", "input_background": "Input background", "transparent_background": "Transparent background", "welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "action": "When context fills", "extended": "Extended context",
 }
 
@@ -110,6 +111,7 @@ func (c *chat) settingsMenu(query string) {
 		{"extended", onOff(c.cfg.Context.AllowsExtended())},
 		{"resume", onOff(c.cfg.UI.ResumeLastViewed)},
 		{"environment", inherit},
+		{"background_tasks", onOff(c.cfg.BackgroundTasksEnabled())},
 		{"quota", onOff(c.cfg.RefreshLimits())},
 		{"updates", onOff(c.cfg.UpdatesEnabled())},
 	}
@@ -250,6 +252,19 @@ func (c *chat) settings(arg string) tea.Cmd {
 			*enabled = !*enabled
 
 			c.syncBackgrounds()
+		case "background_tasks":
+			if c.cancel != nil {
+				c.settingNotice("Wait for the active turn to finish")
+				return nil
+			}
+
+			on := !c.cfg.BackgroundTasksEnabled()
+			if !save("ui", "background_tasks", on) {
+				return nil
+			}
+
+			c.cfg.UI.BackgroundTasks = &on
+			c.resetTasks(c.agent)
 		case "ibis_shortcut":
 			on := !c.cfg.IbisShortcutEnabled()
 			if !save("ui", "ibis_shortcut", on) {

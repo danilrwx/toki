@@ -133,6 +133,8 @@ Toki uses your terminal colors by default. It highlights code blocks tagged with
 | Action | Key or command |
 |---|---|
 | Run Bash without a model request | `!command` adds the command and output to context; `!!command` displays output only |
+| Move a running Bash command to the background | Ctrl+B (except private `!!` commands) |
+| Inspect or stop background tasks | `/tasks` or Ctrl+B when no Bash command is in the foreground |
 | Send a prompt / insert a newline | Enter / Ctrl+J or Alt+Enter |
 | Search project files / saved conversations | `@` / `@@` at the end of the draft |
 | Recall a prompt / search prompt history | ↑/↓ on empty input / Ctrl+R |
@@ -824,6 +826,16 @@ http_proxy_pass_to_bash: true
 By default, Toki sets `HTTP_PROXY`, `HTTPS_PROXY` and their lowercase forms to this URL for agent Bash commands, stdio MCP servers and the Codex subscription helper. It removes both forms of `ALL_PROXY` and keeps `NO_PROXY` and `no_proxy`. A stdio server's `env` can override individual variables. External tools decide whether to use these variables.
 
 Set `http_proxy_pass_to_bash: false` to keep the parent shell's proxy variables for Bash only. This is also the default behavior for all child processes above when `http_proxy` is unset. Proxy URLs can contain credentials. To withhold proxy variables from Bash regardless of their source, use `bash.deny: ['*_PROXY', '*_proxy']`.
+
+## Background tasks
+
+Background tasks are on by default. Turn off **Background tasks** in `/settings` or set `ui.background_tasks: false` and run `/reload`. This stops active tasks and monitors, clears their output, disables Ctrl+B and removes the background tool from model requests. Foreground Bash still works.
+
+In an interactive chat, ask Toki to run a command in the background or to monitor a stream. For example, “Run the tests in the background and investigate any failures” or “Watch the logs for lines containing ERROR and stop after the first match.” Ctrl+B detaches a running Bash command without restarting it. Detaching a shared `!` command lets completion trigger a model request. Private `!!` commands cannot detach.
+
+Open `/tasks` to select a task with the arrow keys. Enter shows live output, Ctrl+S stops the process group, and Esc goes back. Viewing output is local. Toki keeps up to 24 tasks, including four running tasks, with the last 32 KiB of combined stdout and stderr per task. The model can request the last 4 KiB separately.
+
+Completion, monitor exit and matching lines can each trigger a model turn. Quiet monitors make no polling requests. A monitor matches a case-sensitive literal substring on lines up to 8 KiB. It can stop on the first match or keep watching. Toki groups matches for at least one second and sends the count and up to 512 bytes of the latest matching line. This can send log data to the current provider and consume tokens. Tasks stop on session close or connection change and are not restarted on resume. Use foreground programs, not daemons that leave the process group.
 
 ## Bash environment
 

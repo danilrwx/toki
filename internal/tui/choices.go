@@ -130,6 +130,7 @@ func (c *choiceList) choiceFrame(size screenSize, query string, details []string
 }
 
 var settingInfo = map[string]struct{ group, help string }{
+	"background_tasks":       {"General", "Allow background Bash and monitors. Turning this off stops all tasks and disables Ctrl+B."},
 	"resume":                 {"General", "Off: -r lists chats, -c continues work. On: both reopen the last viewed chat."},
 	"model":                  {"Model", "Default for new chats. Use /model for this chat only."},
 	"effort":                 {"Model", "Default reasoning for the current model. Use /reasoning for this chat."},

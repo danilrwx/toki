@@ -15,6 +15,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -35,11 +36,14 @@ const (
 	statsOverlay
 	statuslineOverlay
 	queueOverlay
+	taskOverlay
 )
 
 // Rendering and input must agree on which screen owns the next event.
 func (c *chat) activeOverlay() overlay {
 	switch {
+	case c.taskPanel != nil:
+		return taskOverlay
 	case c.diagOpen:
 		return diagOverlay
 	case c.btw.expanded:
@@ -109,6 +113,9 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	}
 
 	switch screen {
+	case taskOverlay:
+		c.taskKey(k.String())
+		return nil
 	case asideOverlay:
 		c.btw.key(k, c.height)
 		return nil
@@ -407,6 +414,14 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 		return c.copyLastAnswer()
 	case "ctrl+o":
 		return c.cycleTools()
+	case "ctrl+b":
+		if c.tasks != nil && !k.Paste {
+			if id := c.tasks.Detach(); id != 0 {
+				return c.showNotice(fmt.Sprintf("Background task %d · /tasks", id))
+			}
+
+			return c.openTasks()
+		}
 	case "ctrl+d":
 		if c.modelMenu() && len(c.menu) > 0 {
 			c.markDefaultModel()

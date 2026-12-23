@@ -125,6 +125,8 @@ func (c *chat) viewScreen() string {
 	}
 
 	switch c.activeOverlay() {
+	case taskOverlay:
+		return c.taskView()
 	case diagOverlay:
 		return c.diagView()
 	case asideOverlay:
@@ -280,10 +282,6 @@ func (c *chat) viewScreen() string {
 			n := min(len(pending), max((count+1)/2, count-len(c.queue)))
 			show("Steering", cyan, pending, n)
 			show("Queued", gold, c.queue, count-n)
-		}
-
-		if h > count+1 {
-			rows = append(rows, "")
 		}
 
 		if h > count {

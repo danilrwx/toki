@@ -146,6 +146,10 @@ func (c *chat) applyModel(p modelChoice) bool {
 	}
 
 	if changed {
+		if c.tasks != nil {
+			c.resetTasks(c.agent)
+		}
+
 		c.stopLimits()
 		c.codexLimits = agent.Limits{}
 	}
