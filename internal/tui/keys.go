@@ -62,6 +62,10 @@ func (c *chat) activeOverlay() overlay {
 }
 
 func (c *chat) key(k tea.KeyMsg) tea.Cmd {
+	if k.Type != tea.KeyCtrlR || !c.modelMenu() {
+		c.confirmRecapModel = ""
+	}
+
 	c.toast = nil
 	c.panelNotice = ""
 	previousEscape := c.lastEscape
@@ -303,6 +307,14 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 
 	switch key {
 	case "ctrl+r":
+		if c.modelMenu() {
+			if len(c.menu) > 0 {
+				return c.markRecapModel()
+			}
+
+			return nil
+		}
+
 		if strings.HasPrefix(value, "/resume ") {
 			return nil
 		}

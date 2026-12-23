@@ -84,6 +84,8 @@ type runState struct {
 // Bubble Tea can discard a queued Cmd or return before a running Cmd finishes.
 // Once lets shutdown either prevent a late start or wait for the session writer.
 func (c *chat) begin(kind operation, work func(context.Context) tea.Msg) tea.Cmd {
+	c.endRecap()
+
 	var cmd tea.Cmd
 
 	c.runState, cmd = newRun(c.ctx, kind, work)

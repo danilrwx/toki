@@ -68,6 +68,7 @@ func (cfg File) AgentSettings(alias string) agent.Settings {
 }
 
 type File struct {
+	Recap               agent.RecapSettings `yaml:"recap"`
 	HTTPProxy           string              `yaml:"http_proxy"`
 	HTTPProxyPassToBash *bool               `yaml:"http_proxy_pass_to_bash"`
 	Transport           http.RoundTripper   `yaml:"-"`
@@ -150,6 +151,9 @@ func (cfg File) decode(config string, data []byte) (File, error) {
 	}
 
 	cfg.Palette = palette
+	if err := cfg.Recap.Validate(); err != nil {
+		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
 
 	if err := cfg.Context.Validate(); err != nil {
 		return cfg, fmt.Errorf("%s: %w", config, err)

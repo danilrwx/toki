@@ -2102,7 +2102,7 @@ func TestPickerPresentation(t *testing.T) {
 			}
 		}
 	}
-	check("/model ", "● ★", "↵ Apply", "↑↓ Select   ←→ Reasoning")
+	check("/model ", "● ★", "↵ Apply", "Ctrl+R Recap", "←→ Reasoning")
 	check("/model nonexistent", "No models found for “nonexistent”", "Backspace Edit filter")
 	check("/settings ", "● On", "○ Off")
 	check("/settings nonexistent", "No settings found")

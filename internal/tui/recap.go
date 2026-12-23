@@ -23,6 +23,83 @@ type sessionPreview struct {
 	loading   bool
 }
 
+type recapJob struct {
+	show   bool
+	run    runState
+	update agent.RecapUpdate
+}
+
+func (c *chat) startRecap(force bool) tea.Cmd {
+	if force {
+		switch {
+		case !c.cfg.Recap.Enabled:
+			return c.showNotice("Set recap.enabled to true to use /recap")
+		case c.cancel != nil:
+			return c.showNotice("Wait for the current operation to finish")
+		case c.recapJob != nil:
+			c.recapJob.show = true
+			return c.showNotice("Recap update in progress")
+		}
+	}
+
+	if !c.cfg.Recap.Enabled || c.cancel != nil || c.recapJob != nil {
+		return nil
+	}
+
+	model, ok := c.cfg.RecapModel(c.agent.ActiveModel())
+	if !ok {
+		if force {
+			return c.showNotice("Check recap.model in your config")
+		}
+
+		return nil
+	}
+
+	work := c.agent.PrepareRecap(c.cfg.Recap, model, force)
+	if work == nil {
+		if force {
+			return c.showNotice("No eligible messages or recap connection not allowed")
+		}
+
+		return nil
+	}
+
+	job := &recapJob{show: force}
+	if force {
+		c.add("Updating recap…")
+	}
+
+	run, cmd := newRun(c.ctx, idle, func(ctx context.Context) tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+
+		job.update = work(ctx)
+
+		return job
+	})
+	job.run = run
+	c.recapJob = job
+
+	return cmd
+}
+
+func (c *chat) endRecap() {
+	job := c.recapJob
+	if job == nil {
+		return
+	}
+
+	c.recapJob = nil
+
+	job.run.cancel()
+
+	if !job.run.join() {
+		if err := c.agent.SaveRecap(job.update); err != nil {
+			c.add("! Failed to save recap usage")
+		}
+	}
+}
+
 // Recaps read only the last exchange, but never leave a preview spinning on a
 // stalled filesystem after sleep or a dropped message.
 const recapTimeout = 15 * time.Second
@@ -65,7 +142,12 @@ func (c *sessionBrowser) previewSession() tea.Cmd {
 				return recapResult{p, "Cannot read the saved conversation"}
 			}
 
-			return recapResult{p, recapText(r)}
+			text := recapText(r)
+			if s.RecapText != "" {
+				text = "Saved recap\n" + singleLine(s.RecapText) + "\n\n" + text
+			}
+
+			return recapResult{p, text}
 		}
 
 		// Clear the placeholder even if the result message never arrives after wake.
@@ -170,7 +252,19 @@ func (c *chat) returnToChat(now time.Time) {
 	}
 
 	c.recapShown = true
+
 	width := max(30, min(100, c.width-12))
+	if text, current := c.agent.Session().SavedRecap(); c.cfg.Recap.Enabled && text != "" {
+		lines := []string{"Recap · " + elapsedMinutes(now.Sub(last)) + " away", text}
+		if !current {
+			lines = append(lines, "Latest  "+recapLine(r.Answer, width*2))
+		}
+
+		c.message("·", strings.Join(lines, "\n"))
+
+		return
+	}
+
 	c.message("·", strings.Join([]string{
 		"Recap · " + elapsedMinutes(now.Sub(last)) + " away · " + recapMetrics(r),
 		"Task    " + recapLine(imageLabel(r.Images)+r.Prompt, width),

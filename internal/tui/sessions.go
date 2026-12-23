@@ -55,6 +55,8 @@ func (c *chat) branch(fork bool) error {
 
 // A transition replaces all chat-local UI state, but retains terminal settings.
 func (c *chat) open(a *agent.Agent) {
+	c.endRecap()
+
 	c.agent.Session().Close()
 
 	c.agent = a

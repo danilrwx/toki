@@ -158,6 +158,27 @@ func (c *chat) applyModel(p modelChoice) bool {
 	return true
 }
 
+func (c *chat) markRecapModel() tea.Cmd {
+	previous := c.confirmRecapModel
+	c.confirmRecapModel = ""
+
+	name := modelLabel(c.menu[c.selected])
+	if previous != name {
+		c.confirmRecapModel = name
+		c.panelNotice = "Ctrl+R again: send excerpts from all chats to " + name + " for recaps (may cost money)"
+	} else if err := c.cfg.SaveRecapModel(name); err != nil {
+		c.panelNotice = "Could not save recap model: " + err.Error()
+	} else {
+		c.panelNotice = "Recap model · " + name
+	}
+
+	if !c.modelPanel() {
+		return c.showNotice(c.panelNotice)
+	}
+
+	return nil
+}
+
 func (c *chat) markDefaultModel() {
 	name := strings.TrimPrefix(c.menu[c.selected].value, "/model ")
 	if err := c.cfg.SaveDefaultModel(name); err != nil {
@@ -212,6 +233,10 @@ func (c *chat) modelMarks(alias string) string {
 
 	if alias == c.cfg.Default {
 		marks = strings.TrimSpace(marks + " ★")
+	}
+
+	if c.cfg.Recap.Enabled && alias == c.cfg.Recap.Model && (c.cfg.Recap.AllowOtherConnection || !c.agent.ActiveModel().ChatGPT && c.agent.SameConnection(c.cfg.Models[alias])) {
+		marks = strings.TrimSpace(marks + " Recap")
 	}
 
 	if marks == "" {
@@ -288,7 +313,7 @@ func (c *chat) modelView() string {
 		title = "Select model · imported chat"
 	}
 
-	return c.choicePanel(title, q, "↑↓ Select · ←→ Reasoning · Enter Apply · Ctrl+D Default · Esc Cancel", details, func(item choice) string {
+	return c.choicePanel(title, q, "↑↓ Select · Ctrl+R Recap · Ctrl+D Default · ←→ Reasoning · Enter Apply · Esc Cancel", details, func(item choice) string {
 		alias := modelLabel(item)
 
 		left := alias

@@ -545,7 +545,7 @@ func (c *chat) editorHint() string {
 
 		spacer = menuHint(hint, c.width)
 	} else if c.modelMenu() && len(c.menu) > 0 {
-		spacer = menuHint("↑↓ select · Enter switch · Ctrl+D default · Esc cancel", c.width)
+		spacer = menuHint("Ctrl+R recap · Ctrl+D default · Enter switch · Esc cancel", c.width)
 	} else if strings.HasPrefix(c.editor.Value(), settingsPrefix) {
 		spacer = menuHint("Settings · ↑↓ select · Enter save · Esc back", c.width)
 	} else if strings.HasPrefix(c.editor.Value(), "/resume ") {

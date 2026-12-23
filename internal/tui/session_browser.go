@@ -122,6 +122,12 @@ func (c *sessionBrowser) key(k tea.KeyMsg) (tea.Cmd, bool) {
 		}
 	case tea.KeyCtrlT:
 		c.renameID, c.renameText = id, ""
+		for _, s := range c.sessions {
+			if s.ID == id {
+				c.renameText = singleLine(s.SuggestedTitle)
+				break
+			}
+		}
 	case tea.KeyUp, tea.KeyCtrlP, tea.KeyDown, tea.KeyCtrlN:
 		step := 1
 		if k.Type == tea.KeyUp || k.Type == tea.KeyCtrlP {
@@ -271,7 +277,7 @@ func (c *sessionBrowser) treeTitlePreview(s agent.Summary) []string {
 }
 
 func (c *sessionBrowser) resumeDetails() []string {
-	detail := "Filter by title, model or ID"
+	detail := "Filter by title, recap, model or ID"
 
 	var preview []string
 
@@ -296,6 +302,10 @@ func (c *sessionBrowser) resumeDetails() []string {
 					}
 
 					detail = relation + " · " + s.Updated.Local().Format("02 Jan 15:04") + " · " + detail
+				}
+
+				if s.RecapText != "" && c.height >= 12 && c.renameID == "" {
+					preview = append(preview, "Recap · "+singleLine(s.RecapText))
 				}
 
 				break
@@ -325,7 +335,7 @@ func (c *sessionBrowser) resumeView() string {
 	hint := toggle + " · Enter Resume · Ctrl+R Preview · Ctrl+F Pin · Ctrl+T Rename · Esc Back"
 
 	if c.renameID != "" {
-		hint = "Enter Rename · Esc Cancel"
+		hint = "Enter Rename · Ctrl+U Clear · Esc Cancel"
 	}
 
 	return c.choicePanel(c.screenSize, title, c.query, hint, c.resumeDetails(), func(item choice) string { return c.sessionLabel(item, inner-selectionWidth) })
@@ -359,6 +369,8 @@ func (c *sessionBrowser) selectSession(id string) {
 
 func (c *sessionBrowser) renameKey(k tea.KeyMsg) {
 	switch k.Type {
+	case tea.KeyCtrlU:
+		c.renameText = ""
 	case tea.KeyEsc, tea.KeyCtrlC:
 		c.renameID, c.renameText = "", ""
 	case tea.KeyEnter:

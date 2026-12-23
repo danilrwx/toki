@@ -226,7 +226,7 @@ func sessionRank(s agent.Summary, query string) int {
 		return best
 	}
 
-	for _, field := range []string{s.Alias, s.ID, "#" + shortSessionID(s.ID), s.Updated.Local().Format("02 Jan 15:04")} {
+	for _, field := range []string{s.Alias, s.ID, "#" + shortSessionID(s.ID), s.Updated.Local().Format("02 Jan 15:04"), s.RecapText, s.SuggestedTitle, s.OriginalTitle} {
 		if n := rank(field, query); n >= 0 && (best < 0 || n < best) {
 			best = n
 		}

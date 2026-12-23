@@ -32,6 +32,7 @@ var (
 
 // Session owns the transcript and its durable accounting.
 type Session struct {
+	recapAttempt int
 	sessionMeta
 	previousActivity time.Time
 	paths            projectPaths
@@ -49,6 +50,7 @@ type Session struct {
 // sessionMeta is the on-disk contract. Journal messages, writer state,
 // selection reservations and locks never enter session.json.
 type sessionMeta struct {
+	Digest              *recapDigest      `json:"recap,omitempty"`
 	ImportID            string            `json:"import_id,omitempty"`
 	Pinned              bool              `json:"pinned,omitempty"`
 	DraftOnly           bool              `json:"draft_only,omitempty"`
@@ -67,6 +69,7 @@ type sessionMeta struct {
 	ContextPaused       bool              `json:"context_paused,omitempty"`
 	Estimated           bool              `json:"context_estimated,omitempty"`
 	Title               string            `json:"title,omitempty"`
+	ManualTitle         *bool             `json:"manual_title,omitempty"`
 	Offset              int64             `json:"journal_bytes,omitempty"`
 	Running             bool              `json:"running,omitempty"`
 	Active              string            `json:"active_call,omitempty"`

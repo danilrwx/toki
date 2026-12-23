@@ -33,6 +33,10 @@ type DailyUsage struct {
 }
 
 func (a *Agent) track(u Usage, refresh bool) {
+	a.trackModel(u, refresh, a.model.ID, a.provider.Provider)
+}
+
+func (a *Agent) trackModel(u Usage, refresh bool, model, providerName string) {
 	s := a.session
 	if len(s.Daily) == 0 && s.Total.Requests > 0 {
 		s.Daily = append(s.Daily, DailyUsage{Usage: s.Total, Refreshes: s.Refreshes.Requests})
@@ -42,9 +46,8 @@ func (a *Agent) track(u Usage, refresh bool) {
 
 	day := a.clock().Format(time.DateOnly)
 
-	model := a.model.ID
-	if a.provider.Provider != "" {
-		model = a.provider.Provider + "/" + model
+	if providerName != "" {
+		model = providerName + "/" + model
 	}
 
 	for i := len(s.Daily) - 1; i >= 0; i-- {

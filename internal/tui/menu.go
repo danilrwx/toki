@@ -63,6 +63,7 @@ var commands = []choice{
 	{"/status", "Session, limits and activity by period"},
 	{"/archive", "Archive older tool data and images locally · no model request"},
 	{"/compact", "Summarize older messages · 1 request, no tools"},
+	{"/recap", "Refresh and show the chat recap · 1 request"},
 	{"/context", "Inspect history · compact, restore or auto"},
 	{"/cache", "Retention, refresh estimate, hits and usage"},
 	{"/effort", "Same as /reasoning"},

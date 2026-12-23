@@ -43,6 +43,16 @@ func (c *chat) execute(text string) tea.Cmd {
 
 	c.recordSlashUsage(command, time.Now())
 
+	if name == "/recap" {
+		c.restoreDraft()
+
+		if arg != "" {
+			return c.showNotice("Usage: /recap")
+		}
+
+		return c.startRecap(true)
+	}
+
 	if name == "/compact" || name == "/context" && arg == "compact" {
 		focus := ""
 		if name == "/compact" {

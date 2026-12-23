@@ -188,6 +188,18 @@ func (input modelRequest) body(m provider) map[string]any {
 		body["tools"] = defs
 	}
 
+	if input.recapLimit > 0 && !m.codex() {
+		id := filepath.Base(input.model.ID)
+		switch {
+		case m.Responses:
+			body["max_output_tokens"] = input.recapLimit
+		case strings.HasPrefix(id, "gpt-6"), strings.HasPrefix(id, "gpt-5"):
+			body["max_completion_tokens"] = input.recapLimit
+		default:
+			body["max_tokens"] = input.recapLimit
+		}
+	}
+
 	if mode == cacheRefresh {
 		body["tool_choice"] = "none"
 		body["max_output_tokens"] = refreshOutput

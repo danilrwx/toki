@@ -88,6 +88,9 @@ func (response chatReply) validate(allowBash bool, err error) (completion, error
 	}
 
 	choice := response.Choices[0]
+	if choice.Finish == "length" {
+		return result, diagnosticError{errors.New("output token limit reached")}
+	}
 
 	msg := choice.Message
 	reply := message{Role: msg.Role, Content: msg.Content, Calls: msg.Calls}

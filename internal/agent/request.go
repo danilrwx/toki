@@ -47,6 +47,7 @@ func (r completion) reported() bool {
 }
 
 type modelRequest struct {
+	recapLimit                     int
 	diagMode                       diag.Mode
 	diagTurn                       int
 	diagRequest                    int

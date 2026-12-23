@@ -28,14 +28,16 @@ import (
 )
 
 type Summary struct {
-	ImportID                 string `json:"-"`
-	route                    referenceRoute
-	Pinned, Running, Draft   bool
-	Total                    Usage
-	ID, Alias, Title, Parent string
-	Updated                  time.Time
-	Current                  bool
-	dir                      string
+	ImportID                  string `json:"-"`
+	route                     referenceRoute
+	Pinned, Running, Draft    bool
+	Total                     Usage
+	ID, Alias, Title, Parent  string
+	RecapText, SuggestedTitle string `json:"-"`
+	OriginalTitle             string `json:"-"`
+	Updated                   time.Time
+	Current                   bool
+	dir                       string
 }
 
 // RecentPrompts walks committed inputs newest first. The caller can stop
@@ -152,8 +154,16 @@ func (s *Session) List() ([]Summary, error) {
 			continue
 		}
 
-		if saved.Title != "" {
+		if saved.Title != "" || saved.Digest != nil {
 			list = append(list, Summary{ImportID: saved.ImportID, route: s.routeFrom(&saved), Pinned: saved.Pinned, Running: saved.Running, Draft: saved.DraftOnly, Total: saved.Total, ID: dir.Name(), Title: saved.Title, Parent: saved.Parent, Alias: saved.Alias, Updated: updated, Current: dir.Name() == s.ID(), dir: saved.dir})
+			if d := saved.Digest; d != nil {
+				item := &list[len(list)-1]
+
+				item.RecapText, item.SuggestedTitle = d.Text, d.listTitle()
+				if item.SuggestedTitle != "" && !saved.manualTitle() {
+					item.OriginalTitle, item.Title = item.Title, item.SuggestedTitle
+				}
+			}
 		}
 	}
 
@@ -262,6 +272,7 @@ func (s *Session) Rename(title string) error {
 
 	next := s.sessionMeta
 	next.Title = title
+	next.ManualTitle = new(true)
 
 	return s.updateMeta(next)
 }

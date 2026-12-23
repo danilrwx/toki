@@ -89,25 +89,27 @@ type composer struct {
 	historyDraft             agent.Input
 }
 type chat struct {
-	look           *appearanceEditor
-	onRetry        func(agent.RetryWait)
-	onToolFinished func(agent.ToolFinished)
-	recentModels   []string
-	commandUsage   map[string]commandUse
-	lastActive     time.Time
-	recapShown     bool
-	gallery        galleryState
-	ibis           *ibisRun
-	ibisNotice     *briefNotice
-	notices        notificationState
-	lastEscape     time.Time
-	statsPanel     *statsPanel
-	lastAnswer     string
-	importChatID   string
-	nextModel      *modelChoice
-	nextEffort     *string
-	nextTitle      *string
-	quitAfterTurn  bool
+	confirmRecapModel string
+	recapJob          *recapJob
+	look              *appearanceEditor
+	onRetry           func(agent.RetryWait)
+	onToolFinished    func(agent.ToolFinished)
+	recentModels      []string
+	commandUsage      map[string]commandUse
+	lastActive        time.Time
+	recapShown        bool
+	gallery           galleryState
+	ibis              *ibisRun
+	ibisNotice        *briefNotice
+	notices           notificationState
+	lastEscape        time.Time
+	statsPanel        *statsPanel
+	lastAnswer        string
+	importChatID      string
+	nextModel         *modelChoice
+	nextEffort        *string
+	nextTitle         *string
+	quitAfterTurn     bool
 
 	statuslineEdit        *statuslineEditor
 	manualFill            theme.Palette
@@ -257,6 +259,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 
 	_, err = p.Run()
 
+	c.endRecap()
 	c.finish()
 	c.recoverPending()
 
@@ -611,6 +614,18 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		cmd = c.continueWork(m.err == nil)
+	case *recapJob:
+		if c.recapJob == m {
+			c.endRecap()
+
+			if m.show {
+				if text := m.update.Text(); text != "" {
+					c.message("·", "Recap\n"+text)
+				} else {
+					c.add("! Recap · " + m.update.Failure)
+				}
+			}
+		}
 	case result:
 		c.lastActive = time.Now()
 		c.recapShown = false
@@ -666,7 +681,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, c.finishIbisTurn())
 
 		if m.err == nil && !quitting {
-			cmd = tea.Batch(cmd, c.pollLimits(time.Now(), time.Minute))
+			cmd = tea.Batch(cmd, c.pollLimits(time.Now(), time.Minute), c.startRecap(false))
 		}
 	case editedDraft:
 		if m.err != nil {

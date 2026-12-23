@@ -439,16 +439,33 @@ The rewind picker shows local prompt times and relative ages for today, dates fo
 
 After 30 minutes away, resuming a session or returning to an idle chat shows a short local recap of the last completed exchange. It appears at most once per reply while the chat stays open. It does not interrupt editing or scrollback, call a model, or change the saved conversation.
 
+Run `/recap` to refresh and display the recap immediately, even after one completed turn. It uses the same model and budget as automatic updates. If an update is running, the command shows its result without a second request.
+
+To enable manual and background recaps, opt in at the top level of the config:
+
+```yaml
+recap:
+  enabled: true
+  model: mini
+  interval: 5
+  max_input_tokens: 1000
+  max_output_tokens: 150
+```
+
+By default, ChatGPT and Codex subscriptions use `gpt-6-luna` on the active account. Other connections require an explicit model alias or ID on the same connection. Set `recap.allow_other_connection: true` to send recap excerpts from all chats, including subscription chats, to the provider selected by `recap.model`. That provider can charge for these requests. Toki does not switch providers on failure. A new operation cancels a pending recap.
+
+After at least five completed turns and 2,000 characters of new text, Toki sends the previous recap and excerpts from the latest five prompts and final answers. The interval is configurable. The request excludes tool calls, tool results, images and the main system prompt. The input budget uses an estimate of four characters per token. On Codex the output budget is a prompt instruction, not a hard API limit. The recap stays in local session metadata, outside the conversation. On return Toki shows the saved recap and, if newer, the last answer. Without a saved recap it shows the local exchange.
+
 ### Session picker
 
-`/session` shows the full ID, model and message count. `/resume` opens the picker. Type to filter the list.
+`/session` shows the full ID, model and message count. `/resume` opens the picker. The list and tree use the saved recap title (or the first sentence for older recaps) unless you renamed the chat. Search also matches the original title, saved recap, model name and ID. Browsing makes no model requests. To generate a new recap and title, open the chat and run `/recap`.
 
 | Key | Action |
 | --- | --- |
 | Ctrl+F | Pin or unpin |
-| Ctrl+T | Rename |
+| Ctrl+T | Edit the suggested title if available. Ctrl+U clears it, Enter saves and Esc cancels. |
 | Space | Preview a chat in the unfiltered list |
-| Ctrl+R | Preview the last prompt, reply, recent tool calls and usage. Reads only the last exchange and times out after 15 seconds |
+| Ctrl+R | Preview the saved recap, last prompt, reply, recent tool calls and usage. Times out after 15 seconds |
 | Tab | Switch between recent chats and the branch tree |
 | Esc | Return to the same selection |
 
@@ -515,6 +532,8 @@ Hosts, IDs, limits and prices are examples. Use HTTPS except on `127.0.0.1`. Onl
 Within one connection, Toki saves the selection with the chat. During a turn, the switch takes effect before the next queued prompt.
 
 **Ctrl+D** marks the highlighted model as the default for new launches. It changes neither this chat nor `tk -r`. Remove `<config>.default-model` to use the YAML `default` again.
+
+**Ctrl+R** selects the highlighted model for recaps. Press **Ctrl+R** again to confirm. This enables recaps and permits sending excerpts from all chats to that model, including across providers. The `Recap` label marks the saved choice. The active chat model and default model do not change.
 
 ### Switch providers
 
