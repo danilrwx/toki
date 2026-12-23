@@ -246,3 +246,24 @@ func TestStreamCanceledBeforeEOF(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestModelResponsesBeyondEightMiB(t *testing.T) {
+	big := strings.Repeat("y", 8<<20+1024)
+
+	wire := fmt.Sprintf("data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":%q},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", big)
+
+	got, err := streamMessages(strings.NewReader(wire), false, true, nil)
+	if err != nil || got.Content != big {
+		t.Fatalf("large stream rejected: %v, %d bytes", err, len(got.Content))
+	}
+
+	single := fmt.Sprintf("data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":%q}]}]}}\n\n", big)
+	if got, err := new(Limits).streamResponses(strings.NewReader(single), true, nil); err != nil || got.Content != big {
+		t.Fatalf("large Responses event rejected: %v, %d bytes", err, len(got.Content))
+	}
+
+	raw := fmt.Sprintf(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":%q}}]}`, big)
+	if got, err := decodeHTTP(strings.NewReader(raw), provider{}, true, new(Limits), nil, false); err != nil || got.Content != big {
+		t.Fatalf("large JSON response rejected: %v, %d bytes", err, len(got.Content))
+	}
+}

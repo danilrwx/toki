@@ -32,47 +32,70 @@ var errStreamDisconnected = fmt.Errorf("%w: stream closed before completion", er
 // A stop reason alone is not a commit: Chat sends usage before [DONE],
 // and Messages ends with message_stop. Keep counters even on a broken stream.
 func streamMessages(raw io.Reader, anthropic, tools bool, preview func(string)) (completion, error) {
-	scan := bufio.NewScanner(raw)
-	scan.Buffer(nil, 8<<20+1)
-
 	if anthropic {
 		var stream messagesStream
 
-		err := readEvents(scan, stream.event, preview)
+		err := readSSE(raw, func(data []byte) (bool, error) {
+			text, done, err := stream.event(data)
+			if err != nil || text == "" || preview == nil {
+				return done, err
+			}
+
+			preview(text)
+
+			return done, nil
+		})
 
 		return stream.reply.validate(tools, err)
 	}
 
 	var stream chatStream
 
-	err := readEvents(scan, stream.event, preview)
+	err := readSSE(raw, func(data []byte) (bool, error) {
+		text, done, err := stream.event(data)
+		if err != nil || text == "" || preview == nil {
+			return done, err
+		}
+
+		preview(text)
+
+		return done, nil
+	})
 
 	return stream.reply.validate(tools, err)
 }
 
-func readEvents(scan *bufio.Scanner, event func([]byte) (string, bool, error), preview func(string)) error {
-	for scan.Scan() {
-		data, ok := bytes.CutPrefix(scan.Bytes(), []byte("data:"))
-		if !ok {
-			continue
+// SSE lines can hold a complete Responses item or its final event, so do not
+// cap a single line or the whole response. Memory stays proportional to the
+// response, which the caller must hold to validate and replay it.
+func readSSE(raw io.Reader, handle func(data []byte) (bool, error)) error {
+	reader := bufio.NewReader(raw)
+
+	for {
+		line, err := reader.ReadBytes('\n')
+		if len(line) > 0 {
+			line = bytes.TrimSuffix(line, []byte("\n"))
+			line = bytes.TrimSuffix(line, []byte("\r"))
+
+			if data, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+				done, eventErr := handle(bytes.TrimSpace(data))
+				if eventErr != nil {
+					return eventErr
+				}
+
+				if done {
+					return nil
+				}
+			}
 		}
 
-		text, done, err := event(bytes.TrimSpace(data))
 		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+
 			return err
 		}
-
-		if text != "" && preview != nil {
-			preview(text)
-		}
-
-		if done {
-			return nil
-		}
-	}
-
-	if err := scan.Err(); err != nil {
-		return err
 	}
 
 	return errStreamDisconnected

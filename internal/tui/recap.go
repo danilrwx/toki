@@ -5,6 +5,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -19,12 +20,19 @@ type sessionPreview struct {
 	recap     string
 	offset    int
 	stopRecap context.CancelFunc
+	loading   bool
 }
+
+// Recaps read only the last exchange, but never leave a preview spinning on a
+// stalled filesystem after sleep or a dropped message.
+const recapTimeout = 15 * time.Second
 
 type recapResult struct {
 	panel *sessionPreview
 	text  string
 }
+
+type previewTimeout struct{ panel *sessionPreview }
 
 func (c *sessionBrowser) previewSession() tea.Cmd {
 	if len(c.menu) == 0 {
@@ -37,20 +45,33 @@ func (c *sessionBrowser) previewSession() tea.Cmd {
 			continue
 		}
 
-		ctx, cancel := context.WithCancel(c.ctx)
-		p := &sessionPreview{recap: "Loading recap…", stopRecap: cancel}
+		if c.preview != nil {
+			c.preview.stopRecap()
+		}
+
+		ctx, cancel := context.WithTimeout(c.ctx, recapTimeout)
+		p := &sessionPreview{recap: "Loading recap…", stopRecap: cancel, loading: true}
 		c.preview = p
 
-		return func() tea.Msg {
+		run := func() tea.Msg {
 			defer cancel()
 
 			r, err := s.Recap(ctx)
 			if err != nil {
+				if errors.Is(err, context.DeadlineExceeded) {
+					return recapResult{p, "Recap timed out · reopen the preview"}
+				}
+
 				return recapResult{p, "Cannot read the saved conversation"}
 			}
 
 			return recapResult{p, recapText(r)}
 		}
+
+		// Clear the placeholder even if the result message never arrives after wake.
+		expire := tea.Tick(recapTimeout+5*time.Second, func(time.Time) tea.Msg { return previewTimeout{p} })
+
+		return tea.Batch(run, expire)
 	}
 
 	return nil

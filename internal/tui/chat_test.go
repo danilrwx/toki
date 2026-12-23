@@ -2261,3 +2261,50 @@ func TestResumeImportedConversation(t *testing.T) {
 		t.Fatal(s.ID(), s.Alias, c.content)
 	}
 }
+
+func TestLoadingPreviewRetriesAfterResume(t *testing.T) {
+	c := testChat(t)
+	c.sessions = []agent.Summary{{ID: "first"}}
+	c.setInput("/resume ")
+
+	cmd := c.key(tea.KeyMsg{Type: tea.KeyCtrlR})
+	if cmd == nil || c.browser.preview == nil || !c.browser.preview.loading {
+		t.Fatal("preview did not start loading")
+	}
+
+	loading := c.browser.preview
+
+	_, retry := c.Update(tea.ResumeMsg{})
+	if retry == nil || c.browser.preview == loading || !c.browser.preview.loading {
+		t.Fatal("loading preview was not restarted")
+	}
+
+	c.Update(recapResult{c.browser.preview, "ready"})
+
+	if c.browser.preview.loading || c.browser.preview.recap != "ready" {
+		t.Fatal("preview stayed loading")
+	}
+
+	if _, retry := c.Update(tea.ResumeMsg{}); retry != nil {
+		t.Fatal("finished preview restarted")
+	}
+}
+
+func TestPreviewTimeoutClearsPlaceholder(t *testing.T) {
+	c := testChat(t)
+	c.sessions = []agent.Summary{{ID: "first"}}
+	c.setInput("/resume ")
+
+	_ = c.key(tea.KeyMsg{Type: tea.KeyCtrlR})
+
+	panel := c.browser.preview
+	if panel == nil || !panel.loading {
+		t.Fatal("missing loading preview")
+	}
+
+	c.Update(previewTimeout{panel})
+
+	if panel.loading || !strings.Contains(panel.recap, "timed out") {
+		t.Fatalf("stuck placeholder: %+v", panel)
+	}
+}

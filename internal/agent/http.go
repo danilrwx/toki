@@ -502,43 +502,42 @@ func httpFailure(res *http.Response, body map[string]any, anthropic bool) (compl
 }
 
 func decodeHTTP(body io.Reader, p provider, allowTools bool, limits *Limits, preview func(string), sse bool) (completion, error) {
-	const limit = 8 << 20
-
-	bodyReader := &io.LimitedReader{R: body, N: limit + 1}
-
 	if p.Responses || sse {
-		var (
-			msg completion
-			err error
-		)
 		if p.Responses {
-			msg, err = limits.streamResponses(bodyReader, allowTools, preview)
-		} else {
-			msg, err = streamMessages(bodyReader, p.Anthropic, allowTools, preview)
+			return limits.streamResponses(body, allowTools, preview)
 		}
 
-		if bodyReader.N == 0 {
-			msg.message = message{}
-			return msg, errors.New("provider response exceeds 8 MiB")
-		}
-
-		return msg, err
-	}
-
-	raw, err := io.ReadAll(bodyReader)
-	if err != nil {
-		return completion{}, err
-	}
-
-	if len(raw) > limit {
-		return completion{}, errors.New("provider response exceeds 8 MiB")
+		return streamMessages(body, p.Anthropic, allowTools, preview)
 	}
 
 	if p.Anthropic {
-		return parseAnthropic(raw, allowTools)
+		var reply anthropicReply
+
+		err := decodeJSON(body, &reply)
+		if err != nil {
+			err = errors.New("malformed Anthropic Messages response")
+		}
+
+		return reply.validate(allowTools, err)
 	}
 
-	return parseChat(raw, allowTools)
+	var reply chatReply
+
+	return reply.validate(allowTools, decodeJSON(body, &reply))
+}
+
+// Decode one JSON document without holding the undecoded body in memory.
+func decodeJSON(body io.Reader, v any) error {
+	dec := json.NewDecoder(body)
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+
+	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return errors.New("unexpected trailing data")
+	}
+
+	return nil
 }
 
 func (reply *completion) setUsage(input, output, cached *int) {

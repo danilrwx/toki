@@ -79,3 +79,33 @@ func TestEditSavedListing(t *testing.T) {
 		t.Fatal(active, err)
 	}
 }
+
+func TestJournalRecapStartsAtLastPrompt(t *testing.T) {
+	home := t.TempDir()
+	a := persistedAgent(t, home)
+	a.shell = shellFunc(func(context.Context, string, []string) (shellOutput, error) { return shellOutput{Text: "ok"}, nil })
+
+	step := 0
+	a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) {
+		step++
+		if step == 1 {
+			return completion{message: message{Role: "assistant", Calls: []call{invocationFor("a", "bash", `{"command":"pwd"}`)}}}, nil
+		}
+
+		return completion{message: message{Role: "assistant", Content: "second answer"}}, nil
+	})
+
+	if answer, err := a.Turn(t.Context(), "second"); err != nil || answer != "second answer" {
+		t.Fatal(answer, err)
+	}
+
+	list, err := a.session.List()
+	if err != nil || len(list) != 1 {
+		t.Fatal(err, list)
+	}
+
+	r, err := list[0].Recap(t.Context())
+	if err != nil || r.Prompt != "second" || r.Answer != "second answer" || r.Tools != 1 || len(r.Calls) != 1 || r.Calls[0] != "pwd" {
+		t.Fatalf("recap read the wrong exchange: %+v, %v", r, err)
+	}
+}

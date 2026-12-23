@@ -397,6 +397,16 @@ func promptEntry(text string, images int) entry {
 	return e
 }
 
+// A preview result can be lost across suspend or wake. Restart a preview that
+// is still showing its placeholder instead of leaving it loading forever.
+func (c *chat) retryLoadingPreview() tea.Cmd {
+	if c.browser == nil || c.browser.preview == nil || !c.browser.preview.loading {
+		return nil
+	}
+
+	return c.browser.previewSession()
+}
+
 func (c *chat) send(text string) tea.Cmd {
 	c.frame = 0
 	c.history = append(c.history, agent.Input{Text: text, Images: c.images})
@@ -428,12 +438,21 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case recapResult:
 		if c.browser != nil && c.browser.preview == m.panel {
+			m.panel.loading = false
 			m.panel.recap = m.text
 		}
+	case previewTimeout:
+		if c.browser != nil && c.browser.preview == m.panel && m.panel.loading {
+			m.panel.loading = false
+			m.panel.recap = "Recap timed out · reopen the preview"
+		}
 	case tea.FocusMsg:
+		cmd = c.retryLoadingPreview()
 		c.returnToChat(time.Now())
 		c.notices.focusKnown = true
 		c.notices.focused = true
+	case tea.ResumeMsg:
+		cmd = c.retryLoadingPreview()
 	case tea.BlurMsg:
 		c.lastActive = time.Now()
 		c.notices.focusKnown = true

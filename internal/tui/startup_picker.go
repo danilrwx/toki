@@ -75,7 +75,17 @@ func (p *startupPicker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.width, c.height = m.Width, m.Height
 	case recapResult:
 		if c.preview == m.panel {
+			m.panel.loading = false
 			m.panel.recap = m.text
+		}
+	case previewTimeout:
+		if c.preview == m.panel && m.panel.loading {
+			m.panel.loading = false
+			m.panel.recap = "Recap timed out · reopen the preview"
+		}
+	case tea.ResumeMsg:
+		if c.preview != nil && c.preview.loading {
+			return p, c.previewSession()
 		}
 	case tea.MouseMsg:
 		if p.mouseEnabled {

@@ -15,8 +15,6 @@
 package agent
 
 import (
-	"bufio"
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -70,20 +68,17 @@ func (m generation) responsesBody(history []message) map[string]any {
 
 // Only the completed event authorizes a batch. Never act on argument deltas.
 func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(string)) (completion, error) {
-	scan := bufio.NewScanner(raw)
-	scan.Buffer(nil, 8<<20+1)
-
 	// Some gateways omit finalized text from the tool-only completion. Keep
 	// only done events as a display fallback, never deltas or streamed calls.
 	parts := make(map[int][]string)
 	items := make(map[int][]string)
 
-	for scan.Scan() {
-		data, ok := bytes.CutPrefix(scan.Bytes(), []byte("data:"))
-		if !ok {
-			continue
-		}
+	var (
+		reply   completion
+		replyOK bool
+	)
 
+	err := readSSE(raw, func(data []byte) (bool, error) {
 		var event struct {
 			Type     string
 			Index    *int `json:"output_index"`
@@ -93,7 +88,7 @@ func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(str
 			Response json.RawMessage
 		}
 		if json.Unmarshal(data, &event) != nil {
-			return completion{}, errors.New("malformed Responses event")
+			return false, errors.New("malformed Responses event")
 		}
 
 		index := -1 // Compatibility with streams that omit output_index.
@@ -110,14 +105,14 @@ func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(str
 		case "response.output_text.done":
 			parts[index] = append(parts[index], event.Text)
 		case "response.output_item.done":
-			var item responseItem
-			if json.Unmarshal(event.Item, &item) != nil || item.Type != "message" {
-				continue
+			item, ok := decodeMessageItem(event.Item)
+			if !ok {
+				return false, nil
 			}
 
 			if item.Role != "assistant" || item.Status != "" && item.Status != "completed" {
 				delete(parts, index)
-				continue
+				return false, nil
 			}
 
 			for _, part := range item.Content {
@@ -128,8 +123,8 @@ func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(str
 		case "codex.rate_limits":
 			a.limitEvent(data)
 		case "response.completed":
-			reply, err := completed(event.Response, allowBash)
-			if err == nil && len(reply.Calls) > 0 && reply.Content == "" {
+			out, err := completed(event.Response, allowBash)
+			if err == nil && len(out.Calls) > 0 && out.Content == "" {
 				// Prefer an item's complete text only for its own output index.
 				maps.Copy(parts, items)
 
@@ -141,20 +136,40 @@ func (a *Limits) streamResponses(raw io.Reader, allowBash bool, preview func(str
 					}
 				}
 
-				reply.Content = text.String()
+				out.Content = text.String()
 			}
 
-			return reply, err
+			reply, replyOK = out, err == nil
+
+			return true, err
 		case "error", "response.failed", "response.incomplete":
-			return streamFailure(event.Type, data, event.Response)
+			out, err := streamFailure(event.Type, data, event.Response)
+			reply, replyOK = out, false
+
+			return true, err
 		}
+
+		return false, nil
+	})
+
+	if replyOK {
+		return reply, nil
 	}
 
-	if err := scan.Err(); err != nil {
-		return completion{}, err
+	if err == nil {
+		err = errStreamDisconnected
 	}
 
-	return completion{}, errStreamDisconnected
+	return reply, err
+}
+
+func decodeMessageItem(raw json.RawMessage) (responseItem, bool) {
+	var item responseItem
+	if json.Unmarshal(raw, &item) != nil || item.Type != "message" {
+		return responseItem{}, false
+	}
+
+	return item, true
 }
 
 type responseItem struct {

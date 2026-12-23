@@ -448,7 +448,7 @@ After 30 minutes away, resuming a session or returning to an idle chat shows a s
 | Ctrl+F | Pin or unpin |
 | Ctrl+T | Rename |
 | Space | Preview a chat in the unfiltered list |
-| Ctrl+R | Preview the last prompt, reply, recent tool calls and usage |
+| Ctrl+R | Preview the last prompt, reply, recent tool calls and usage. Reads only the last exchange and times out after 15 seconds |
 | Tab | Switch between recent chats and the branch tree |
 | Esc | Return to the same selection |
 
