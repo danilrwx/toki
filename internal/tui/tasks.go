@@ -22,6 +22,7 @@ type (
 		selected  int
 		detail    bool
 		agents    bool
+		fromMain  bool
 		tools     int
 		positions map[int]int
 	}
@@ -186,6 +187,18 @@ func (c *chat) closeWork() {
 	c.taskPanel = nil
 }
 
+func (c *chat) backWork() {
+	p := c.taskPanel
+	if p.detail && !p.fromMain {
+		p.positions[p.selected] = p.offset
+		p.detail = false
+
+		return
+	}
+
+	c.closeWork()
+}
+
 // The main chat is the first item in the same cycle as its subagents.
 func (c *chat) cycleAgent(step int) tea.Cmd {
 	list := c.taskList(true)
@@ -214,6 +227,7 @@ func (c *chat) cycleAgent(step int) tea.Cmd {
 
 	p := c.newWorkPanel(true, id)
 	p.detail = true
+	p.fromMain = c.taskPanel == nil
 	p.offset = p.positions[id]
 
 	return c.showWork(p)
@@ -227,15 +241,8 @@ func (c *chat) taskKey(key string) {
 	}
 
 	switch key {
-	case "esc":
-		c.closeWork()
-	case "q", "ctrl+c":
-		if p.detail {
-			p.positions[p.selected] = p.offset
-			p.detail = false
-		} else {
-			c.taskPanel = nil
-		}
+	case "esc", "q", "ctrl+c":
+		c.backWork()
 	case "up", "down", "j", "k", "ctrl+d", "ctrl+u", "ctrl+f", "ctrl+b", "pgup", "pgdown", "f", "b":
 		_, page := panelSize(c.width, c.height)
 		if p.detail {
@@ -246,6 +253,7 @@ func (c *chat) taskKey(key string) {
 	case "enter":
 		if p.detail {
 			p.positions[p.selected] = p.offset
+			p.fromMain = false
 		} else {
 			p.offset = p.positions[p.selected]
 		}
@@ -505,7 +513,7 @@ func (c *chat) taskView() string {
 		}
 
 		rows = append(rows, out[start:end]...)
-		hint = "Ctrl+D/U Half page · Ctrl+F/B Page · Esc Close · Ctrl+S Stop"
+		hint = "Ctrl+D/U Half page · Ctrl+F/B Page · Esc Jobs · Ctrl+S Stop"
 	} else {
 		start := max(0, min(len(list)-n, index-n/2))
 		for i, j := range list[start:min(len(list), start+n)] {

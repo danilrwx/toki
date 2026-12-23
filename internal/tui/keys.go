@@ -83,7 +83,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	}
 
 	if c.taskPanel != nil && !k.Paste && k.Type == tea.KeyEsc {
-		c.closeWork()
+		c.backWork()
 		return nil
 	}
 

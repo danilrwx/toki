@@ -340,7 +340,12 @@ func (c *chat) chatScreen(history *transcript, readOnly bool) string {
 }
 
 func (c *chat) agentChatHints() []string {
-	const shortcuts = "Esc Main chat · Enter Agents · Alt+←/→ Switch · Ctrl+O Tools · Ctrl+N/P Line · Ctrl+D/U Half page · Ctrl+F/B Page"
+	back := "Esc Agents"
+	if c.taskPanel != nil && c.taskPanel.fromMain {
+		back = "Esc Main chat"
+	}
+
+	shortcuts := back + " · Alt+←/→ Switch · Ctrl+O Tools · Ctrl+N/P Line · Ctrl+D/U Half page · Ctrl+F/B Page"
 
 	box := c.inputSurface()
 	width := max(1, box.Width-box.Left-box.Right)

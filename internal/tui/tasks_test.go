@@ -119,6 +119,12 @@ func TestBackgroundNotification(t *testing.T) {
 
 	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
 
+	if c.taskPanel == nil || c.taskPanel.detail || c.cancel == nil {
+		t.Fatal("Esc must return to the jobs list without interrupting the response")
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
 	if c.cancel == nil || c.taskPanel != nil {
 		t.Fatal("closing /jobs interrupted the response or left the panel open")
 	}

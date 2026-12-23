@@ -190,11 +190,30 @@ func TestAgentNotificationWithoutBashTasks(t *testing.T) {
 		t.Fatal("Alt+Right must reopen the first agent at its previous offset")
 	}
 
+	if !strings.Contains(ansi.Strip(c.View()), "Esc Main chat") {
+		t.Fatal("agent chat opened by Alt must advertise return to the main chat")
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if c.taskPanel != nil {
+		t.Fatal("Esc from an agent opened by Alt must return directly to the main chat")
+	}
+
+	c.setInput("/agents")
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	c.setInput("keep this draft")
 	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
 
+	if c.taskPanel == nil || c.taskPanel.detail || c.taskPanel.selected != panel.selected {
+		t.Fatal("Esc must return to the agent list with its selection")
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
 	if c.taskPanel != nil || c.editor.Value() != "keep this draft" {
-		t.Fatal("one Esc must return to the parent chat with its draft")
+		t.Fatal("Esc from the list must return to the parent chat with its draft")
 	}
 
 	_, cmd := c.Update(childWake{a.Children()})
@@ -291,7 +310,7 @@ func TestAgentChatUsesNormalChatLayoutWithoutInput(t *testing.T) {
 }
 
 // Use Bubble Tea's real input decoder, not an already-decoded KeyEsc.
-func TestOneEscapeClosesAgentChat(t *testing.T) {
+func TestOneEscapeReturnsToAgentList(t *testing.T) {
 	for _, input := range []string{"\x1b", "\x1b[27u", "\x1b[27;1u", "\x1b[27;1:1u", "\x1b[27;1;27~"} {
 		t.Run(fmt.Sprintf("%q", input), func(t *testing.T) {
 			c := testChat(t)
@@ -308,7 +327,9 @@ func TestOneEscapeClosesAgentChat(t *testing.T) {
 			seen := make(chan bool, 1)
 			p := tea.NewProgram(c, tea.WithContext(ctx), tea.WithInput(reader), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithoutSignalHandler(), tea.WithFilter(func(model tea.Model, msg tea.Msg) tea.Msg {
 				if key, ok := msg.(tea.KeyMsg); ok && key.Type == tea.KeyCtrlG {
-					seen <- model.(*chat).taskPanel == nil
+					panel := model.(*chat).taskPanel
+					seen <- panel != nil && !panel.detail
+
 					return tea.Quit()
 				}
 
@@ -325,7 +346,7 @@ func TestOneEscapeClosesAgentChat(t *testing.T) {
 			}
 
 			if !<-seen || c.editor.Value() != "preserved draft" {
-				t.Fatal("one escape did not return to the main chat")
+				t.Fatal("one escape did not return to the agent list")
 			}
 		})
 	}
