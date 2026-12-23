@@ -165,7 +165,7 @@ Use `/help`, `/status`, `/search`, `/prompts`, `/statusline`, `/bash`, `/clear` 
 
 Toki applies `/model`, `/reasoning` and `/rename` after the reply, before queued messages. Other commands that read or change the live conversation must wait.
 
-During a reply, the activity line displays a pulsing star, rotates playful phrases every eight seconds, and shows elapsed time and reported request tokens. The phrases do not describe the current operation.
+The activity star pulses during replies, retry waits, cancellation, `/handoff`, `/compact`, standalone `/btw` questions, cache refreshes and local Bash commands (`!` and `!!`). During a reply, the activity line rotates playful phrases every eight seconds, and shows elapsed time and reported request tokens. The phrases do not describe the current operation.
 
 **Chat search.** `/search TEXT` labels matches by source. Tab and Shift+Tab cycle through sources. Enter jumps to a result, F3 advances through that result set, and Alt+F3 goes back.
 

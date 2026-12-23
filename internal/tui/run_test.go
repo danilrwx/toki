@@ -344,3 +344,57 @@ func TestDraftDuringSideOperations(t *testing.T) {
 		})
 	}
 }
+
+func TestOperationActivity(t *testing.T) {
+	c := testChat(t)
+	for kind, label := range map[operation]string{
+		generatingBrief: "Handoff", compacting: "Summarizing context", askingAside: "Side question", refreshingCache: "Cache refresh", runningShell: "Local Bash",
+	} {
+		c.operation = kind
+		for i, star := range []string{"·", "✧", "✦"} {
+			got := ansi.Strip(c.activityLabelAt(time.Duration(i) * 250 * time.Millisecond))
+			if got != star+" "+label+" · Esc cancel" {
+				t.Fatal(got)
+			}
+		}
+	}
+
+	c.appearance.Static = true
+	if got := ansi.Strip(c.activityLabelAt(0)); !strings.HasPrefix(got, "✦ ") {
+		t.Fatal(got)
+	}
+
+	c.appearance.Emoji = true
+
+	c.width = 12
+	if got := ansi.Strip(c.activityLabelAt(0)); !strings.HasPrefix(got, "🤔 ") || ansi.StringWidth(got) > c.width {
+		t.Fatal(got)
+	}
+}
+
+func TestHandoffPulse(t *testing.T) {
+	c := testChat(t)
+	_ = c.begin(generatingBrief, func(context.Context) tea.Msg { return handoffResult{} })
+
+	_, cmd := c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	defer c.finish()
+
+	if cmd == nil || c.operation != generatingBrief || !c.pulsePending {
+		t.Fatal("handoff did not schedule animation")
+	}
+
+	if c.schedulePulse() != nil {
+		t.Fatal("duplicate pulse")
+	}
+
+	if _, next := c.Update(tick{}); next == nil || !c.pulsePending {
+		t.Fatal("pulse did not repeat")
+	}
+
+	c.Update(handoffResult{err: context.Canceled})
+	c.Update(tick{})
+
+	if c.pulsePending {
+		t.Fatal("pulse continued after cancellation")
+	}
+}

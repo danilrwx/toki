@@ -151,7 +151,14 @@ func (c *chat) finishRun(success bool) {
 	r.stream = nil
 }
 
-func pulse() tea.Cmd {
+// A pending tick also serves the next operation if the current one finishes first.
+func (c *chat) schedulePulse() tea.Cmd {
+	if c.cancel == nil || c.pulsePending {
+		return nil
+	}
+
+	c.pulsePending = true
+
 	return tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg { return tick{} })
 }
 

@@ -125,6 +125,7 @@ type chat struct {
 	themeInputBackground  bool
 	terminalActions
 	runState
+	pulsePending     bool
 	btw              asidePanel
 	diag             *diag.Recorder
 	diagOpen         bool
@@ -324,7 +325,7 @@ func (c *chat) Init() tea.Cmd {
 		c.submitted = &agent.Input{Text: c.initial}
 		c.recoverDraft()
 
-		return tea.Batch(focus, cmd)
+		return tea.Batch(focus, cmd, c.schedulePulse())
 	}
 
 	return tea.Batch(focus, c.welcome())
@@ -453,7 +454,7 @@ func (c *chat) send(text string) tea.Cmd {
 	c.thread = append(c.thread, promptEntry(text, len(images)))
 	c.reflow()
 
-	return tea.Batch(pulse(), c.runTurn(agent.Input{Text: text, Images: images}))
+	return c.runTurn(agent.Input{Text: text, Images: images})
 }
 
 func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -618,7 +619,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		cmd = tea.Batch(checkIdle(), c.pollLimits(time.Time(m), 5*time.Minute), c.refreshGit())
 		if refresh := c.refreshIdle(time.Time(m)); refresh != nil {
-			cmd = tea.Batch(cmd, refresh, pulse())
+			cmd = tea.Batch(cmd, refresh)
 		} else {
 			c.warnIdle(time.Time(m))
 		}
@@ -748,6 +749,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.thread[len(c.thread)-1].tools.started = time.Now()
 		c.reflow()
 	case tick:
+		c.pulsePending = false
 		if c.cancel != nil {
 			if c.operation == answering {
 				c.live = c.agent.Stats()
@@ -769,8 +771,6 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 			c.cacheAlerts()
-
-			cmd = pulse()
 		}
 	case tea.MouseMsg:
 		if c.taskPanel != nil {
@@ -941,7 +941,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	return c, cmd
+	return c, tea.Batch(cmd, c.schedulePulse())
 }
 
 type briefNotice struct{ text string }

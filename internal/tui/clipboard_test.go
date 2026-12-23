@@ -141,8 +141,7 @@ case "$*" in *image/png*|*AppKit*) exec /bin/cat shot;; *) exit 1;; esac
 			}
 
 			cmd = c.key(tea.KeyMsg{Type: tea.KeyEnter})
-			batch := cmd().(tea.BatchMsg)
-			reply := batch[1]().(result)
+			reply := cmd().(result)
 			c.Update(reply)
 
 			if reply.err != nil || len(c.images) != 0 || strings.Contains(c.View(), "base64") || !strings.Contains(c.View(), "[Image]") {

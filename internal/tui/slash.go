@@ -254,7 +254,7 @@ func (c *chat) execute(text string) tea.Cmd {
 		c.add("Retrying failed request")
 		c.view.GotoBottom()
 
-		return tea.Batch(pulse(), c.startAnswer(c.agent.Retry))
+		return c.startAnswer(c.agent.Retry)
 	case "/reload":
 		return c.reload()
 	case "/copy", "/clip":

@@ -471,6 +471,10 @@ func activityWord(start time.Time, elapsed time.Duration) string {
 }
 
 func (c *chat) activityLabel() string {
+	return c.activityLabelAt(time.Since(c.started))
+}
+
+func (c *chat) activityLabelAt(elapsed time.Duration) string {
 	var working string
 
 	switch c.operation {
@@ -485,8 +489,6 @@ func (c *chat) activityLabel() string {
 
 			working = fmt.Sprintf("%s · Retry in %ds · Attempt %d/3 · Esc Cancel", reason, int(math.Ceil(left.Seconds())), c.retryWait.Attempt)
 		} else {
-			elapsed := time.Since(c.started)
-
 			return c.answerLabel(elapsed)
 		}
 	case runningShell:
@@ -501,7 +503,7 @@ func (c *chat) activityLabel() string {
 		working = "Handoff · Esc cancel"
 	}
 
-	return terminal.Marker.Render("•") + " " + ansi.Truncate(working, c.width-2, "…")
+	return ansi.Truncate(terminal.Marker.Render(c.activityIcon(elapsed))+" "+working, c.width, "…")
 }
 
 func (c *chat) editorView() string {
@@ -634,20 +636,25 @@ func (c *chat) hintRows() int {
 
 func modelLabel(item choice) string { return singleLine(strings.TrimPrefix(item.value, "/model ")) }
 
+func (c *chat) activityIcon(elapsed time.Duration) string {
+	if c.appearance.Emoji {
+		return "🤔"
+	}
+
+	if c.appearance.Static {
+		return "✦"
+	}
+
+	return activityStar(elapsed)
+}
+
 func (c *chat) answerLabel(elapsed time.Duration) string {
 	stats := elapsed.Truncate(time.Second).String()
 	if u := c.live.Request; u.Complete && !c.appearance.HideLiveTokens {
 		stats += " · " + tokenSummary(u)
 	}
 
-	star, word := activityStar(elapsed), activityWord(c.started, elapsed)
-	if c.appearance.Static {
-		star = "✦"
-	}
-
-	if c.appearance.Emoji {
-		star = "🤔"
-	}
+	star, word := c.activityIcon(elapsed), activityWord(c.started, elapsed)
 
 	if c.appearance.HidePhrases {
 		word = "Working"

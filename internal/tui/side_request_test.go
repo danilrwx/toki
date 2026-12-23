@@ -259,9 +259,7 @@ func TestCompactWithFocus(t *testing.T) {
 		t.Fatal("summary not started")
 	}
 
-	for _, work := range cmd().(tea.BatchMsg) {
-		c.Update(work())
-	}
+	c.Update(cmd())
 
 	if c.cancel != nil || !strings.Contains(c.content, "Context summarized") || a.ContextSummary() != "Saved decisions" {
 		t.Fatal(c.content)

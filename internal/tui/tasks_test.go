@@ -91,7 +91,7 @@ func TestBackgroundNotification(t *testing.T) {
 
 	batch := cmd().(tea.BatchMsg)
 	work := batch[0]().(tea.BatchMsg)
-	msg := work[1]()
+	msg := work[0]()
 	c.Update(msg)
 
 	if calls.Load() != 3 || c.editor.Value() != "draft" || c.lastAnswer != "ok" {

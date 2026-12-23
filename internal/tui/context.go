@@ -306,8 +306,8 @@ func (c *chat) startSummary(focus string) tea.Cmd {
 
 	before, _ := a.ContextSize()
 
-	return tea.Batch(pulse(), c.begin(compacting, func(ctx context.Context) tea.Msg {
+	return c.begin(compacting, func(ctx context.Context) tea.Msg {
 		usage, err := a.Summarize(ctx, focus)
 		return summaryResult{before, usage, err}
-	}))
+	})
 }
