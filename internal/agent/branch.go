@@ -15,6 +15,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -50,6 +51,7 @@ func (a *Agent) branch(fork, inheritEffort bool, instructions string) (*Session,
 	if inheritEffort {
 		next.Effort, next.EffortBase = s.Effort, s.EffortBase
 		child.model.Reasoning = a.model.Reasoning
+		child.instructions = a.instructions
 	}
 
 	child.backend = a.backend
@@ -92,13 +94,19 @@ func (a *Agent) branch(fork, inheritEffort bool, instructions string) (*Session,
 	return next, child, nil
 }
 
-func copyOutputs(src, dst string) error {
+func copyOutputs(src, dst string) error { return copyOutputsContext(context.Background(), src, dst) }
+
+func copyOutputsContext(ctx context.Context, src, dst string) error {
 	files, err := os.ReadDir(src)
 	if err != nil {
 		return err
 	}
 
 	for _, file := range files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
 		name := file.Name()
 		if !strings.HasSuffix(name, ".log") {
 			continue

@@ -20,6 +20,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -156,6 +157,28 @@ func (s *Session) ActivityLog(all bool) (ActivityLog, error) {
 
 			if len(record.Daily) == 0 && record.Total.Requests > 0 {
 				record.Daily = []DailyUsage{{Usage: record.Total, Refreshes: record.Refreshes.Requests}}
+			}
+
+			// Child buckets belong to the parent chat, not additional sessions.
+			children := filepath.Join(root, dir.Name(), "agents")
+
+			entries, err := os.ReadDir(children)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				log.skipped[root]++
+			}
+
+			for _, e := range entries {
+				if !e.IsDir() || !strings.HasPrefix(e.Name(), "a") {
+					continue
+				}
+
+				child := Session{dir: filepath.Join(children, e.Name())}
+				if child.loadMeta() != nil || child.Child == nil {
+					log.skipped[root]++
+					continue
+				}
+
+				record.Daily = append(record.Daily, child.Daily...)
 			}
 
 			log.projects[root] = append(log.projects[root], record)

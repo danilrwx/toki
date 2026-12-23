@@ -222,7 +222,7 @@ func (a *Agent) RefreshCache(ctx context.Context) (Usage, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	reply, err := a.complete(ctx, a.context("Reply only OK."), cacheRefresh, a.remote.Definitions(), nil)
+	reply, err := a.complete(ctx, a.context("Reply only OK."), cacheRefresh, a.definitions(a.remote), nil)
 
 	var u Usage
 	if reply.reported() || err == nil {

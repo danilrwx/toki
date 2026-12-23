@@ -188,3 +188,93 @@ func TestLinkedInstructionsAndSkills(t *testing.T) {
 		t.Fatal(text, err)
 	}
 }
+
+func TestDiscoveryModes(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, "skills")
+	fixtureFile(t, filepath.Join(home, "AGENTS.md"), "mandatory")
+	fixtureFile(t, filepath.Join(root, "first/SKILL.md"), "---\nsummary: brief\ndescription: original description\n---\nprivate body")
+	fixtureFile(t, filepath.Join(root, "second/SKILL.md"), "---\ndescription: "+strings.Repeat("дело ", 80)+"\n---\nprivate body")
+	fixtureFile(t, filepath.Join(root, "chosen/SKILL.md"), "explicit body")
+
+	w := Discover(root, home, home)
+	for _, mode := range []string{"", "compact", "names", "full"} {
+		w.SetDiscovery(mode)
+
+		text, err := w.Startup([]string{"chosen"})
+		if err != nil || !strings.Contains(text, "mandatory") || !strings.Contains(text, "explicit body") || strings.Contains(text, "private body") || !strings.Contains(text, "- first") {
+			t.Fatal(text, err)
+		}
+
+		compact := mode == "" || mode == "compact"
+		if strings.Contains(text, "brief") != compact || strings.Contains(text, "…") != compact || strings.Contains(text, "original description") != (mode == "full") || strings.Contains(text, "$TOKI_SKILLS") != (mode != "full") || strings.Contains(text, "дело") != (mode != "names") {
+			t.Fatal(text)
+		}
+	}
+
+	_, info, err := w.AvailableInfo()
+	if err != nil || info["first"].Description != "original description" {
+		t.Fatal(info, err)
+	}
+}
+
+func TestCatalogGenerations(t *testing.T) {
+	home, project := t.TempDir(), t.TempDir()
+	root := filepath.Join(home, "skills")
+	fixtureFile(t, filepath.Join(home, "plugins/team/skills/test/SKILL.md"), "plugin")
+	fixtureFile(t, filepath.Join(project, ".skills/test/SKILL.md"), "project")
+
+	if err := os.Symlink(home, filepath.Join(project, ".skills/outside")); err != nil {
+		t.Fatal(err)
+	}
+
+	fixtureFile(t, filepath.Join(home, "SKILL.md"), "outside")
+
+	var catalogs Catalogs
+
+	t.Cleanup(func() { _ = catalogs.Close() })
+
+	prepare := func(dir string) string {
+		w, err := catalogs.Prepare(Discover(root, home, dir), "compact")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if st, err := os.Stat(w.SkillDir); err != nil || st.Mode().Perm() != 0o700 {
+			t.Fatal(st, err)
+		}
+
+		return w.SkillDir
+	}
+	first := prepare(project)
+	other := prepare(t.TempDir())
+	fixtureFile(t, filepath.Join(root, "test/SKILL.md"), "installed")
+
+	next := prepare(project)
+	read := func(dir, name, want string) {
+		data, err := os.ReadFile(filepath.Join(dir, name, "SKILL.md"))
+		if err != nil || string(data) != want {
+			t.Fatal(name, string(data), err)
+		}
+	}
+	read(first, "test", "project")
+	read(other, "test", "plugin")
+	read(next, "test", "installed")
+	read(next, "team:test", "plugin")
+
+	if _, err := os.Lstat(filepath.Join(first, "outside")); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+
+	if err := catalogs.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, dir := range []string{first, other, next} {
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatal(dir, err)
+		}
+	}
+
+	read(root, "test", "installed")
+}

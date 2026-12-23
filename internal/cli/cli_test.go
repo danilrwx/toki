@@ -107,7 +107,7 @@ func TestPrint(t *testing.T) {
 					return
 				}
 
-				reason, name, command := "tool_calls", "bash", `test -z "$TEST_KEY" && echo 42`
+				reason, name, command := "tool_calls", "bash", `test -z "$TEST_KEY" && test -r "$TOKI_SKILLS/unused/SKILL.md" && echo 42`
 
 				switch mode {
 				case "invalid":

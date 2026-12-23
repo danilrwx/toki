@@ -24,6 +24,7 @@ import (
 
 // BashEnv controls inheritance, not access to files or other processes.
 type BashEnv struct {
+	SkillDir  string   `yaml:"-"`
 	HTTPProxy string   `yaml:"-"`
 	Inherit   string   `yaml:"inherit"`
 	Allow     []string `yaml:"allow"`
@@ -71,7 +72,7 @@ func (e BashEnv) build(parent []string, output string) []string {
 
 	for _, pair := range proxyenv.Override(parent, e.HTTPProxy) {
 		name, value, ok := strings.Cut(pair, "=")
-		if !ok || name == "TOKI_OUTPUT" || matchesEnv(name, e.Deny) {
+		if !ok || name == "TOKI_OUTPUT" || name == "TOKI_SKILLS" || matchesEnv(name, e.Deny) {
 			continue
 		}
 
@@ -79,6 +80,10 @@ func (e BashEnv) build(parent []string, output string) []string {
 		if base || proxyenv.Contains(name) || e.Inherit == "all" || matchesEnv(name, e.Allow) {
 			env = append(env, pair)
 		}
+	}
+
+	if e.SkillDir != "" {
+		env = append(env, "TOKI_SKILLS="+e.SkillDir)
 	}
 
 	if output != "" {

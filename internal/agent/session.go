@@ -32,6 +32,8 @@ var (
 
 // Session owns the transcript and its durable accounting.
 type Session struct {
+	children     *Children
+	childID      int
 	recapAttempt int
 	sessionMeta
 	previousActivity time.Time
@@ -50,6 +52,8 @@ type Session struct {
 // sessionMeta is the on-disk contract. Journal messages, writer state,
 // selection reservations and locks never enter session.json.
 type sessionMeta struct {
+	Child               *ChildInfo        `json:"agent,omitempty"`
+	ActiveGroup         []string          `json:"active_group,omitempty"`
 	Digest              *recapDigest      `json:"recap,omitempty"`
 	ImportID            string            `json:"import_id,omitempty"`
 	Pinned              bool              `json:"pinned,omitempty"`
@@ -171,32 +175,7 @@ func (current *Session) OpenSaved(name string) (*Session, error) {
 		return nil, errors.New("invalid saved session")
 	}
 
-	// Only label commands with recorded results. Call IDs may repeat across turns.
-	calls := make(map[string]string)
-
-	for i, m := range s.Messages {
-		if m.Role == "assistant" {
-			clear(calls)
-
-			for _, c := range m.Calls {
-				if c.Function.Name != "bash" {
-					continue
-				}
-
-				if command, err := parseBash(c.Function.Arguments); err == nil {
-					calls[c.ID] = command
-				}
-			}
-		}
-
-		if m.Role == "tool" && calls[m.CallID] != "" && strings.HasPrefix(m.Content, "exit ") {
-			s.Messages[i].Command = calls[m.CallID]
-			// Journals before bash_ok encoded the outcome only in the preview.
-			if !m.BashOK {
-				s.Messages[i].BashOK = strings.HasPrefix(m.Content, "exit 0\n")
-			}
-		}
-	}
+	s.restoreCommands()
 
 	// Capture activity before any explicit selection for the
 	// local welcome-back view, including journals without prompt timestamps.
@@ -229,6 +208,10 @@ func (s *Session) acquire() error {
 }
 
 func (s *Session) Close() {
+	if s.children != nil {
+		s.children.close()
+	}
+
 	if s.lock != nil {
 		// A concurrent fork may briefly retain a duplicate descriptor until exec.
 		_ = syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)
@@ -306,6 +289,10 @@ func (s *Session) StartWithPolicy(model Model, alias string, emit Emit, instruct
 	s.Binding = connectionID(model)
 	// Keep routing stable across tool calls and resume, without exposing local paths.
 	s.cacheKey = fmt.Sprintf("%x", sha256.Sum256([]byte(endpoint+"/"+s.ID())))
+
+	if s.childID > 0 {
+		s.cacheKey = fmt.Sprintf("%x", sha256.Sum256([]byte(endpoint+"/"+s.dir)))
+	}
 
 	a.outputDir = filepath.Join(s.dir, "output")
 	if err := os.MkdirAll(a.outputDir, 0o700); err != nil {
@@ -390,6 +377,15 @@ func (s *Session) create() error {
 		return err
 	}
 
+	if s.childID > 0 {
+		s.dir = filepath.Join(s.root, fmt.Sprintf("a%d", s.childID))
+		if err := os.Mkdir(s.dir, 0o700); err != nil {
+			return err
+		}
+
+		return s.acquire()
+	}
+
 	dir, err := os.MkdirTemp(s.root, "chat-")
 	if err != nil {
 		return err
@@ -453,4 +449,33 @@ func (s *Session) ImportConversation(importID string, history []ImportedMessage)
 	}
 
 	return s.save()
+}
+
+func (s *Session) restoreCommands() {
+	// Only label commands with recorded results. Call IDs may repeat across turns.
+	calls := make(map[string]string)
+
+	for i, m := range s.Messages {
+		if m.Role == "assistant" {
+			clear(calls)
+
+			for _, c := range m.Calls {
+				if c.Function.Name != "bash" {
+					continue
+				}
+
+				if command, err := parseBash(c.Function.Arguments); err == nil {
+					calls[c.ID] = command
+				}
+			}
+		}
+
+		if m.Role == "tool" && calls[m.CallID] != "" && strings.HasPrefix(m.Content, "exit ") {
+			s.Messages[i].Command = calls[m.CallID]
+			// Journals before bash_ok encoded the outcome only in the preview.
+			if !m.BashOK {
+				s.Messages[i].BashOK = strings.HasPrefix(m.Content, "exit 0\n")
+			}
+		}
+	}
 }

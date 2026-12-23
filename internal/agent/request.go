@@ -114,6 +114,17 @@ func (a *Agent) requestTemplate(history []message) modelRequest {
 }
 
 func (a *Agent) sendRequest(ctx context.Context, req modelRequest) (completion, error) {
+	if a.requestLimit > 0 {
+		u := a.Stats().Total
+		if u.Requests >= a.requestLimit {
+			return completion{}, fmt.Errorf("agent request limit reached")
+		}
+
+		if a.costLimit > 0 && u.Requests > 0 && (!u.CostKnown || u.Cost >= a.costLimit) {
+			return completion{}, fmt.Errorf("agent cost limit reached or cost unknown")
+		}
+	}
+
 	mode := req.diagMode
 	if mode == diag.NoMode {
 		mode = diagMode(req.mode)

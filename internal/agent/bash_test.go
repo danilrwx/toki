@@ -47,13 +47,14 @@ func TestBashSSHAgent(t *testing.T) {
 }
 
 func TestBashEnv(t *testing.T) {
-	parent := []string{"PATH=/bin", "HOME=/home", "LANG=fr", "SSH_AUTH_SOCK=/sock", "GOFLAGS=-mod=readonly", "GOPRIVATE=private", "TEST_TOKEN=fake", "EMPTY=", "TOKI_OUTPUT=/old"}
+	parent := []string{"PATH=/bin", "HOME=/home", "LANG=fr", "SSH_AUTH_SOCK=/sock", "GOFLAGS=-mod=readonly", "GOPRIVATE=private", "TEST_TOKEN=fake", "EMPTY=", "TOKI_OUTPUT=/old", "TOKI_SKILLS=/old"}
 	for _, tc := range []struct {
 		policy BashEnv
 		want   []string
 	}{
 		{BashEnv{}, []string{"LANG=C.UTF-8", "PATH=/bin", "HOME=/home", "SSH_AUTH_SOCK=/sock"}},
 		{BashEnv{Inherit: "none"}, []string{}},
+		{BashEnv{Inherit: "none", SkillDir: "/skills"}, []string{"TOKI_SKILLS=/skills"}},
 		{BashEnv{Inherit: "none", Allow: []string{"GO*", "EMPTY"}, Deny: []string{"GOPRIVATE"}}, []string{"GOFLAGS=-mod=readonly", "EMPTY="}},
 		{BashEnv{Inherit: "minimal", Allow: []string{"LANG"}, Deny: []string{"SSH_*"}}, []string{"PATH=/bin", "HOME=/home", "LANG=fr"}},
 		{BashEnv{Inherit: "all", Deny: []string{"*_TOKEN"}}, slices.Concat(parent[:6], parent[7:8])},

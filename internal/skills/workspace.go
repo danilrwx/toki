@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,8 +18,11 @@ import (
 
 // Workspace keeps writable installations separate from read-only discovery.
 type Workspace struct {
-	Root string
-	dirs []string
+	Root     string
+	dirs     []string
+	paths    map[string]string
+	mode     string
+	SkillDir string
 }
 
 // Discover scopes project instructions to the nearest Git worktree. Outside Git
@@ -173,9 +177,14 @@ func (w Workspace) Startup(names []string) (string, error) {
 		}
 	}
 
-	paths, err := w.available()
-	if err != nil {
-		return "", err
+	paths := maps.Clone(w.paths)
+	if paths == nil {
+		var err error
+
+		paths, err = w.available()
+		if err != nil {
+			return "", err
+		}
 	}
 
 	selected, err := instructions(paths, names)
@@ -193,12 +202,26 @@ func (w Workspace) Startup(names []string) (string, error) {
 	}
 
 	if list := visibleNames(paths); len(list) > 0 {
-		b.WriteString("\n\nAvailable skills (metadata only). When relevant, read the listed SKILL.md with Bash before using it. Resolve relative paths from its directory.")
+		if w.mode == "full" {
+			b.WriteString("\n\nAvailable skills (metadata only). When relevant, read the listed SKILL.md with Bash before using it. Resolve relative paths from its directory.")
+		} else {
+			b.WriteString(`
+
+Available skills. Before using a relevant skill, run cat "$TOKI_SKILLS/<name>/SKILL.md" in Bash. Resolve relative paths from the skill directory.`)
+		}
 
 		for _, name := range list {
-			fmt.Fprintf(&b, "\n- %s (%q)", name, paths[name])
+			fmt.Fprintf(&b, "\n- %s", name)
 
-			if desc := description(paths[name]); desc != "" {
+			if w.mode == "names" {
+				continue
+			}
+
+			if w.mode == "full" {
+				fmt.Fprintf(&b, " (%q)", paths[name])
+			}
+
+			if desc := skillDescription(paths[name], w.mode != "full"); desc != "" {
 				fmt.Fprintf(&b, ": %s", desc)
 			}
 		}
@@ -208,7 +231,9 @@ func (w Workspace) Startup(names []string) (string, error) {
 }
 
 // Never use free-form body text as a fallback description.
-func description(path string) string {
+func description(path string) string { return skillDescription(path, false) }
+
+func skillDescription(path string, compact bool) string {
 	f, err := os.Open(path)
 	if err != nil {
 		return ""
@@ -225,13 +250,27 @@ func description(path string) string {
 	for s.Scan() {
 		if s.Text() == "---" {
 			var meta struct {
-				Description string `yaml:"description"`
+				Description string    `yaml:"description"`
+				Summary     yaml.Node `yaml:"summary"`
 			}
 			if yaml.Unmarshal([]byte(header.String()), &meta) != nil {
 				return ""
 			}
 
-			desc := []rune(strings.Join(strings.Fields(meta.Description), " "))
+			text := meta.Description
+			if compact && meta.Summary.Tag == "!!str" && strings.TrimSpace(meta.Summary.Value) != "" {
+				text = meta.Summary.Value
+			}
+
+			desc := []rune(strings.Join(strings.Fields(text), " "))
+			if compact && len(desc) > 120 {
+				short := string(desc[:119])
+				if i := strings.LastIndexByte(short, ' '); i > len(short)/2 {
+					short = short[:i]
+				}
+
+				return short + "…"
+			}
 
 			return string(desc[:min(len(desc), 512)])
 		}

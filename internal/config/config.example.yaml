@@ -6,6 +6,9 @@
 
 default: work
 
+# skills:
+#   discovery: compact # compact, names or full
+
 # Per-turn model request limits. Set to 0 to disable a limit.
 # limits:
 #   requests: 128
@@ -32,3 +35,19 @@ aliases:
 #   statusline:
 #     left: [model, effort, git]
 #     right: [context, cost, limits]
+
+# agents:
+#   enabled: true
+#   background: true
+#   allow_other_connection: false
+#   context: compact # compact, fresh or fork
+#   max_parallel: 3
+#   max_per_turn: 6
+#   max_fork_tokens: 32000
+#   max_result_tokens: 4000
+#   max_requests: 32
+#   max_cost_usd: 0 # zero disables; requires known API rates
+#   timeout: 15m
+#   light: {model: inherit, reasoning: inherit}
+#   medium: {model: inherit, reasoning: inherit}
+#   heavy: {model: inherit, reasoning: inherit}

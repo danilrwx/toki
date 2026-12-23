@@ -352,7 +352,7 @@ type toolSummary struct {
 
 func (c *transcript) finishTool(done agent.ToolFinished) {
 	i := len(c.thread) - 1
-	for i >= 0 && len(c.thread[i].calls) == 0 {
+	for i >= 0 && (len(c.thread[i].calls) == 0 || done.ChildID != 0 && c.thread[i].childID != done.ChildID) {
 		i--
 	}
 
@@ -481,6 +481,10 @@ func (s toolSummary) groupedLine(server, action string, count, width int, a them
 	}
 
 	label := toolName(server)
+	if server == "Agent" {
+		label = ink(violet, server)
+	}
+
 	if action != "" {
 		label += strings.Repeat(" ", 2+max(0, column-ansi.StringWidth(server))) + terminal.Dim.Render(action)
 	}
@@ -512,7 +516,11 @@ func groupedTools(entries []entry, width int, a theme.Appearance) string {
 			name := item.calls[0]
 
 			server, action = toolParts(name)
-			for len(entries) > 0 && entries[0].mcp && entries[0].calls[0] == name {
+			if item.childID != 0 {
+				server, action = "Agent", item.text
+			}
+
+			for item.childID == 0 && len(entries) > 0 && entries[0].mcp && entries[0].calls[0] == name {
 				entries[0].row = row
 				next := entries[0].tools
 				summary.done += next.done
@@ -632,8 +640,20 @@ func toolBlock(entries []entry, width int, expanded, details, noColor bool, a th
 		}
 
 		name := item.calls[0]
+		if item.childID != 0 {
+			name = "Agent  " + agentSummary(item)
+		}
+
 		line := ansi.Hardwrap(name, inner, true)
-		lines = append(lines, item.tools.prefix(1, width, a)+toolName(strings.ReplaceAll(line, "\n", "\n"+indent)))
+
+		label := strings.ReplaceAll(line, "\n", "\n"+indent)
+		if item.childID != 0 {
+			label = ink(violet, label)
+		} else {
+			label = toolName(label)
+		}
+
+		lines = append(lines, item.tools.prefix(1, width, a)+label)
 		row += 1 + strings.Count(line, "\n")
 
 		if details && item.arguments != "" {

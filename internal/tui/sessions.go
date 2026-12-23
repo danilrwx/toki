@@ -56,6 +56,11 @@ func (c *chat) branch(fork bool) error {
 // A transition replaces all chat-local UI state, but retains terminal settings.
 func (c *chat) open(a *agent.Agent) {
 	c.endRecap()
+	c.childListening = nil
+	c.taskListening = nil
+	c.taskPanel = nil
+	c.taskReady = false
+	c.routes = nil
 
 	if c.tasks != nil {
 		c.resetTasks(a)
@@ -72,6 +77,8 @@ func (c *chat) open(a *agent.Agent) {
 	c.nextModel = nil
 	c.stopLimits()
 	c.codexLimits = agent.Limits{}
+
+	a.SetInteractive()
 	a.Configure(c.cfg.AgentSettings(a.Session().Alias))
 	c.transcript = transcript{view: c.view, expanded: c.cfg.UI.ShowBash, toolDetails: c.cfg.UI.ShowBash && c.cfg.UI.Appearance.DetailedTools, noColor: c.cfg.NoColor, appearance: c.cfg.UI.Appearance, palette: c.palette, codeBackground: c.codeBackground, promptBackground: c.promptBackground}
 	c.view.SetContent("")
@@ -125,7 +132,9 @@ func (c *chat) showHistory() {
 			c.recordCommand("$ " + item.Text)
 		case agent.ResultEntry:
 			if item.Finished != nil {
-				if item.Finished.Name != "bash" {
+				if item.Finished.ChildID != 0 {
+					c.recordAgent(item.Finished.ChildID, item.Finished.Task, item.Arguments)
+				} else if item.Finished.Name != "bash" {
 					c.recordTool(item.Finished.Name, true)
 					c.thread[len(c.thread)-1].arguments = safeToolArguments(item.Arguments)
 				}
@@ -138,6 +147,7 @@ func (c *chat) showHistory() {
 	})
 
 	c.pos = len(c.history)
+	c.refreshChildren()
 	c.reflow()
 	c.view.GotoBottom()
 }

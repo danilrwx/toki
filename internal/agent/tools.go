@@ -31,6 +31,7 @@ type tools interface {
 
 type invocation struct {
 	call
+	child   *delegationCall
 	command string
 	remote  mcp.Prepared
 }
@@ -40,7 +41,7 @@ var (
 	errArguments = errors.New("invalid Bash arguments")
 )
 
-func commands(calls []call, remote tools) ([]invocation, error) {
+func (a *Agent) commands(calls []call, remote tools, before, delegated int) ([]invocation, error) {
 	seen := make(map[string]bool)
 
 	var result []invocation
@@ -51,6 +52,26 @@ func commands(calls []call, remote tools) ([]invocation, error) {
 		}
 
 		seen[c.ID] = true
+		if c.Function.Name == "agent" && !a.delegation.Enabled {
+			return nil, fmt.Errorf("%w: delegation disabled", errRemote)
+		}
+
+		if c.Function.Name == "agent" {
+			delegated++
+			if delegated > a.delegation.PerTurn {
+				return nil, fmt.Errorf("%w: agent turn limit", errRemote)
+			}
+
+			child, err := a.prepareChild(c.Function.Arguments, before)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", errRemote, err)
+			}
+
+			result = append(result, invocation{call: c, child: child})
+
+			continue
+		}
+
 		if c.Function.Name != "bash" {
 			prepared, err := remote.Prepare(c.Function.Name, c.Function.Arguments)
 			if err != nil {

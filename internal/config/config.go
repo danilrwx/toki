@@ -64,10 +64,16 @@ func (cfg File) AgentSettings(alias string) agent.Settings {
 		dir = filepath.Join(cfg.Paths.Config, "auth")
 	}
 
-	return agent.Settings{AuthDir: dir, Transport: cfg.Transport, Servers: cfg.Servers, Bash: cfg.Bash, Cache: cfg.Cache, Context: cfg.ContextPolicy(cfg.Models[alias]), Limits: cfg.Limits}
+	cfg.Agents.Efforts = cfg.Models[alias].Efforts
+
+	return agent.Settings{Agents: cfg.Agents, AuthDir: dir, Transport: cfg.Transport, Servers: cfg.Servers, Bash: cfg.Bash, Cache: cfg.Cache, Context: cfg.ContextPolicy(cfg.Models[alias]), Limits: cfg.Limits}
 }
 
 type File struct {
+	Agents agent.Delegation `yaml:"agents"`
+	Skills struct {
+		Discovery string `yaml:"discovery"`
+	} `yaml:"skills"`
 	Recap               agent.RecapSettings `yaml:"recap"`
 	HTTPProxy           string              `yaml:"http_proxy"`
 	HTTPProxyPassToBash *bool               `yaml:"http_proxy_pass_to_bash"`
@@ -135,6 +141,7 @@ func (paths Paths) ThemeDir() string {
 }
 
 func (cfg File) decode(config string, data []byte) (File, error) {
+	cfg.Agents = agent.DefaultDelegation()
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 
@@ -149,6 +156,14 @@ func (cfg File) decode(config string, data []byte) (File, error) {
 	palette, err := theme.Load(cfg.Paths.ThemeDir(), cfg.UI.Theme)
 	if err != nil {
 		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
+
+	switch cfg.Skills.Discovery {
+	case "":
+		cfg.Skills.Discovery = "compact"
+	case "compact", "names", "full":
+	default:
+		return cfg, fmt.Errorf("%s: skills.discovery: expected compact, names or full", config)
 	}
 
 	cfg.Palette = palette
@@ -182,6 +197,10 @@ func (cfg File) decode(config string, data []byte) (File, error) {
 
 	if err := cfg.Prepare(); err != nil {
 		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
+
+	if err := cfg.resolveAgents(); err != nil {
+		return cfg, fmt.Errorf("agents: %w", err)
 	}
 
 	cfg.loadDefaultModel()

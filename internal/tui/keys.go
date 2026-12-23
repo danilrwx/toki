@@ -37,11 +37,14 @@ const (
 	statuslineOverlay
 	queueOverlay
 	taskOverlay
+	routeOverlay
 )
 
 // Rendering and input must agree on which screen owns the next event.
 func (c *chat) activeOverlay() overlay {
 	switch {
+	case c.routes != nil:
+		return routeOverlay
 	case c.taskPanel != nil:
 		return taskOverlay
 	case c.diagOpen:
@@ -113,6 +116,12 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	}
 
 	switch screen {
+	case routeOverlay:
+		if !k.Paste {
+			c.routeKey(k.String())
+		}
+
+		return nil
 	case taskOverlay:
 		c.taskKey(k.String())
 		return nil
@@ -204,6 +213,17 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 	}
 
 	if c.skillsPanel() && key == "enter" && (len(c.menu) == 0 || c.cancel != nil) {
+		return nil
+	}
+
+	if c.modelPanel() && len(c.menu) > 0 && key == "ctrl+a" && c.cancel == nil {
+		draft := c.cfg.Agents
+		if draft.Parallel == 0 {
+			draft = agent.DefaultDelegation()
+		}
+
+		c.routes = &routeEditor{alias: strings.TrimPrefix(c.menu[c.selected].value, "/model "), draft: draft}
+
 		return nil
 	}
 
@@ -415,6 +435,18 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 	case "ctrl+o":
 		return c.cycleTools()
 	case "ctrl+b":
+		if !k.Paste {
+			if c.cancel != nil {
+				if id := c.agent.DetachChild(); id != 0 {
+					return c.showNotice(fmt.Sprintf("Background agent a%d · /tasks", id))
+				}
+			}
+
+			if c.tasks == nil && c.cfg.Agents.Enabled && c.agent.Children() != nil && len(c.agent.Children().List()) > 0 {
+				return c.openTasks()
+			}
+		}
+
 		if c.tasks != nil && !k.Paste {
 			if id := c.tasks.Detach(); id != 0 {
 				return c.showNotice(fmt.Sprintf("Background task %d · /tasks", id))

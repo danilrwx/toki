@@ -242,6 +242,16 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 		return tui.Run(ctx, in, file, session, cfg, model, alias, input, workspace, names, onExit)
 	}
 
+	var catalogs skills.Catalogs
+	defer func() { _ = catalogs.Close() }()
+
+	workspace, err = catalogs.Prepare(workspace, cfg.Skills.Discovery)
+	if err != nil {
+		return err
+	}
+
+	cfg.Bash.SkillDir = workspace.SkillDir
+
 	instructions, err := workspace.Startup(names)
 	if err != nil {
 		return err
@@ -255,6 +265,8 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 
 		if event.Compacted != nil {
 			fmt.Fprintln(log, terminal.CompactionLabel(*event.Compacted))
+		} else if event.Name == "agent" {
+			fmt.Fprintf(log, "Agent a%d\n", event.ChildID)
 		} else if event.Name == "bash" {
 			fmt.Fprintf(log, "$ %q\n", event.Command)
 		} else {

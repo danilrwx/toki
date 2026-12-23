@@ -94,7 +94,7 @@ func nextOrder(root string) (uint64, error) {
 }
 
 func (s *Session) beginActivity(ctx context.Context, at time.Time) error {
-	if s.dir == "" {
+	if s.childID > 0 || s.dir == "" {
 		return nil
 	}
 

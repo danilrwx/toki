@@ -756,3 +756,31 @@ func TestStatuslineHasAndInvalid(t *testing.T) {
 
 	_ = theme.Colors
 }
+
+func TestSkillDiscoveryConfig(t *testing.T) {
+	for _, value := range []string{"compact", "names", "full", "invalid"} {
+		cfg, err := (File{}).decode("fixture.yaml", []byte("skills: {discovery: "+value+"}"))
+		if (err != nil) != (value == "invalid") || err == nil && cfg.Skills.Discovery != value {
+			t.Fatal(value, err)
+		}
+	}
+
+	cfg, err := (File{}).decode("fixture.yaml", []byte("{}"))
+	if err != nil || cfg.Skills.Discovery != "compact" {
+		t.Fatal(cfg.Skills.Discovery, err)
+	}
+}
+
+func TestAgentPolicyAndReasoning(t *testing.T) {
+	const base = "models:\n  worker: {id: local, url: 'https://example.test', efforts: [low, high]}\nrecap: {enabled: true, model: worker, allow_other_connection: true}\n"
+	for _, raw := range []string{"max_parallel: 0", "max_requests: -1", "timeout: -3s", "context: other", "max_cost_usd: -1", "light: {model: worker, reasoning: medium}", "heavy: {model: missing}"} {
+		if _, err := (File{}).decode("test", []byte(base+"agents: {"+raw+"}")); err == nil {
+			t.Fatal(raw)
+		}
+	}
+
+	cfg, err := (File{}).decode("test", []byte(base+"agents: {light: {model: worker, reasoning: low}, heavy: {model: worker, reasoning: high}}"))
+	if err != nil || cfg.Agents.AllowOtherConnection || !cfg.Agents.Enabled || cfg.Agents.Parallel != 3 || cfg.Agents.Light.Target.ID != "local" || cfg.Agents.Heavy.Reasoning != "high" {
+		t.Fatal(err, cfg.Agents)
+	}
+}

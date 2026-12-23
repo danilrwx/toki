@@ -29,6 +29,19 @@ import (
 const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
+	"agent_max_cost_usd":      "Agent cost (USD)",
+	"agent_enabled":           "Enable agents",
+	"agent_background":        "Background agents",
+	"agent_routes":            "Agent models",
+	"agent_context":           "Agent context",
+	"agent_max_parallel":      "Parallel agents",
+	"agent_max_per_turn":      "Agents per turn",
+	"agent_max_requests":      "Agent requests",
+	"agent_max_result_tokens": "Agent result",
+	"agent_max_fork_tokens":   "Agent fork",
+	"agent_timeout":           "Agent timeout",
+
+	"discovery":        "Skill discovery",
 	"appearance":       "Appearance",
 	"ibis_shortcut":    "Toki game shortcut",
 	"background_tasks": "Background tasks",
@@ -90,6 +103,7 @@ func (c *chat) settingsMenu(query string) {
 	}
 
 	budget := c.cfg.Context.Budget.String()
+	d := c.cfg.Agents
 	items := []choice{
 		{"model", cmp.Or(c.cfg.Default, "not set")},
 		{"effort", c.configuredEffort()},
@@ -110,10 +124,22 @@ func (c *chat) settingsMenu(query string) {
 		{"action", c.cfg.Context.FillAction()},
 		{"extended", onOff(c.cfg.Context.AllowsExtended())},
 		{"resume", onOff(c.cfg.UI.ResumeLastViewed)},
+		{"discovery", cmp.Or(c.cfg.Skills.Discovery, "compact")},
 		{"environment", inherit},
 		{"background_tasks", onOff(c.cfg.BackgroundTasksEnabled())},
 		{"quota", onOff(c.cfg.RefreshLimits())},
 		{"updates", onOff(c.cfg.UpdatesEnabled())},
+		{"agent_enabled", onOff(d.Enabled)},
+		{"agent_background", onOff(d.Background)},
+		{"agent_routes", "Ctrl+A"},
+		{"agent_context", d.Context},
+		{"agent_max_parallel", strconv.Itoa(d.Parallel)},
+		{"agent_max_per_turn", strconv.Itoa(d.PerTurn)},
+		{"agent_max_requests", strconv.Itoa(d.Requests)},
+		{"agent_max_result_tokens", strconv.Itoa(d.ResultTokens)},
+		{"agent_max_fork_tokens", strconv.Itoa(d.ForkTokens)},
+		{"agent_timeout", settingDuration(d.Timeout)},
+		{"agent_max_cost_usd", strconv.FormatFloat(d.MaxCost, 'f', -1, 64)},
 	}
 	name, q, sub := strings.Cut(query, " ")
 	current := ""
@@ -124,6 +150,21 @@ func (c *chat) settingsMenu(query string) {
 		query = q
 
 		switch name {
+		case "agent_context", "agent_max_parallel", "agent_max_per_turn", "agent_max_requests", "agent_max_result_tokens", "agent_max_fork_tokens", "agent_timeout", "agent_max_cost_usd":
+			for _, item := range items {
+				if item.value == name {
+					current = item.detail
+					break
+				}
+			}
+
+			items = nil
+			for _, v := range strings.Fields(agentOptions[name]) {
+				items = append(items, choice{v, ""})
+			}
+		case "agent_routes":
+			current = "Ctrl+A"
+			items = nil
 		case "model", "effort":
 			c.commandChoices("/"+name, q, prefix)
 			return
@@ -153,6 +194,9 @@ func (c *chat) settingsMenu(query string) {
 			for _, d := range []string{"4m", "10m", "30m", "1h", "23h"} {
 				items = append(items, choice{d, "Delay between refresh attempts"})
 			}
+		case "discovery":
+			current = cmp.Or(c.cfg.Skills.Discovery, "compact")
+			items = []choice{{"compact", "Names and short descriptions"}, {"names", "Names only"}, {"full", "Paths and descriptions"}}
 		case "environment":
 			current = inherit
 			items = []choice{{"minimal", "Standard variables + allow"}, {"none", "Only allowlisted variables"}, {"all", "Inherit even secrets unless denied"}}
@@ -203,6 +247,16 @@ func (c *chat) settings(arg string) tea.Cmd {
 	}
 	// Only apply explicit menu choices, never arbitrary strings from the editor.
 	if !slices.ContainsFunc(c.menu, func(item choice) bool { return item.value == settingsPrefix+arg }) {
+		return nil
+	}
+
+	if name == "agent_routes" {
+		c.setInput("/model ")
+		return nil
+	}
+
+	if strings.HasPrefix(name, "agent_") && (sub || name == "agent_enabled" || name == "agent_background") {
+		c.agentSetting(name, value)
 		return nil
 	}
 
@@ -392,6 +446,13 @@ func (c *chat) settings(arg string) tea.Cmd {
 			if value != "off" && c.agent.Session().ContextPaused {
 				c.settingNotice("Paused in this chat · /context auto to resume")
 			}
+		case "discovery":
+			if !save("skills", "discovery", value) {
+				return nil
+			}
+
+			c.cfg.Skills.Discovery = value
+			c.workspace.SetDiscovery(value)
 		case "environment":
 			if !save("bash", "inherit", value) {
 				return nil

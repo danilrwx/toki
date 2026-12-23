@@ -45,6 +45,14 @@ func (c *chat) reload() tea.Cmd {
 
 	workspace := skills.Discover(filepath.Join(paths.Config, "skills"), paths.Home, paths.Project)
 
+	workspace, err = c.catalogs.Prepare(workspace, cfg.Skills.Discovery)
+	if err != nil {
+		c.add("! Cannot prepare skill links")
+		return nil
+	}
+
+	cfg.Bash.SkillDir = workspace.SkillDir
+
 	instructions, err := workspace.Startup(c.startupSkills)
 	if err != nil {
 		c.add("! Cannot load project instructions or skills")
@@ -72,7 +80,7 @@ func (c *chat) reload() tea.Cmd {
 	}
 
 	c.agent.Configure(cfg.AgentSettings(c.agent.Session().Alias))
-	c.agent.AddSkill(instructions)
+	c.agent.ReloadInstructions(instructions)
 	c.expanded = cfg.UI.ShowBash
 	c.toolDetails = cfg.UI.ShowBash && cfg.UI.Appearance.DetailedTools
 

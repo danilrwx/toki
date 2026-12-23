@@ -130,6 +130,19 @@ func (c *choiceList) choiceFrame(size screenSize, query string, details []string
 }
 
 var settingInfo = map[string]struct{ group, help string }{
+	"agent_max_cost_usd":      {"Agents", "Stop before the next request at this cost. Zero disables the limit."},
+	"agent_enabled":           {"Agents", "Allow delegation from this chat."},
+	"agent_background":        {"Agents", "Allow background delegation and Ctrl+B."},
+	"agent_routes":            {"Agents", "Select a model, then press Ctrl+A to assign complexity levels."},
+	"agent_context":           {"Agents", "Fresh: task only. Compact: add current recap. Fork: copy projected context."},
+	"agent_max_parallel":      {"Agents", "Maximum concurrent children in this session."},
+	"agent_max_per_turn":      {"Agents", "Maximum number of delegations per turn."},
+	"agent_max_requests":      {"Agents", "Maximum model requests per child."},
+	"agent_max_result_tokens": {"Agents", "Approximate token limit for a returned result."},
+	"agent_max_fork_tokens":   {"Agents", "Approximate token limit for forked context."},
+	"agent_timeout":           {"Agents", "Maximum time per child, including the queue."},
+
+	"discovery":              {"General", "Choose the skill catalog for new chats. Existing messages do not change."},
 	"background_tasks":       {"General", "Allow background Bash and monitors. Turning this off stops all tasks and disables Ctrl+B."},
 	"resume":                 {"General", "Off: -r lists chats, -c continues work. On: both reopen the last viewed chat."},
 	"model":                  {"Model", "Default for new chats. Use /model for this chat only."},

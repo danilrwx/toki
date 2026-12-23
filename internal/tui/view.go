@@ -125,6 +125,8 @@ func (c *chat) viewScreen() string {
 	}
 
 	switch c.activeOverlay() {
+	case routeOverlay:
+		return c.routeView()
 	case taskOverlay:
 		return c.taskView()
 	case diagOverlay:

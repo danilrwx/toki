@@ -15,16 +15,22 @@
 package tui
 
 import (
+	"bytes"
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/danilrwx/toki/internal/config"
 )
 
 func TestReloadAtomic(t *testing.T) {
 	c := testChat(t)
+	t.Cleanup(func() { _ = c.catalogs.Close() })
+
 	dir := c.workspace.Root
 	c.cfg.Paths = config.Paths{Home: dir, Config: dir, Project: dir, Cache: dir}
 	write := func(name, value string) {
@@ -74,6 +80,8 @@ func TestReloadAtomic(t *testing.T) {
 
 func TestReloadThemeAndNoColor(t *testing.T) {
 	c := testChat(t)
+	t.Cleanup(func() { _ = c.catalogs.Close() })
+
 	dir := c.workspace.Root
 	c.cfg.Paths = config.Paths{Home: dir, Config: dir, Project: dir, Cache: dir}
 	write := func(ui string) {
@@ -116,5 +124,78 @@ func TestReloadThemeAndNoColor(t *testing.T) {
 
 	if c.cfg.Palette != nil || c.codeBackground != nil || c.promptBackground != nil {
 		t.Fatal("ansi retained theme background")
+	}
+}
+
+func TestReloadRunningSkillReader(t *testing.T) {
+	c := testChat(t)
+	t.Cleanup(func() { _ = c.catalogs.Close() })
+
+	dir := c.workspace.Root
+
+	c.cfg.Paths = config.Paths{Home: dir, Config: dir, Project: dir, Cache: dir}
+	if err := os.WriteFile(c.cfg.Path, []byte("models:\n  main: {id: model-primary, url: 'https://example.test'}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	add := func(base, body string) {
+		path := filepath.Join(dir, base, "demo")
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(filepath.Join(path, "SKILL.md"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(".skills", "original")
+	c.execute("/reload")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	const read = `cat "$TOKI_SKILLS/demo/SKILL.md"`
+
+	cmd := exec.CommandContext(ctx, "bash", "--noprofile", "--norc", "-c", "read -r line && "+read)
+	cmd.Dir = dir
+	cmd.Env = []string{"TOKI_SKILLS=" + c.cfg.Bash.SkillDir}
+
+	var out bytes.Buffer
+
+	cmd.Stdout = &out
+
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() {
+		_ = in.Close()
+
+		if cmd.ProcessState == nil {
+			cancel()
+
+			_ = cmd.Wait()
+		}
+	}()
+
+	add("skills", "installed")
+	c.execute("/reload")
+
+	if _, err := in.Write([]byte("go\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cmd.Wait(); err != nil || out.String() != "original" {
+		t.Fatal(out.String(), err)
+	}
+
+	result, err := c.agent.RunLocal(ctx, read, true)
+	if err != nil || result != "exit 0\ninstalled" {
+		t.Fatal(result, err)
 	}
 }

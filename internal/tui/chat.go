@@ -40,6 +40,7 @@ import (
 )
 
 type entry struct {
+	childID    int
 	reply      *agent.ReplyStats
 	fullPrompt string
 	row        int
@@ -89,6 +90,8 @@ type composer struct {
 	historyDraft             agent.Input
 }
 type chat struct {
+	childListening    *agent.Children
+	routes            *routeEditor
 	tasks             *agent.Tasks
 	taskPanel         *taskPanel
 	taskReady         bool
@@ -161,6 +164,7 @@ type chat struct {
 	choiceList
 	initial   string
 	workspace skills.Workspace
+	catalogs  skills.Catalogs
 	steer     steeringQueue
 }
 
@@ -241,6 +245,16 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 		}
 	}
 
+	defer func() { _ = c.catalogs.Close() }()
+
+	prepared, err := c.catalogs.Prepare(workspace, cfg.Skills.Discovery)
+	if err != nil {
+		return err
+	}
+
+	c.workspace = prepared
+	c.cfg.Bash.SkillDir = prepared.SkillDir
+
 	a, err := c.startAgent(s, model, alias, names)
 	if err != nil {
 		return err
@@ -254,7 +268,8 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 		a.OnDiagnostic(c.onDiag)
 	}
 
-	a.Configure(cfg.AgentSettings(alias))
+	a.SetInteractive()
+	a.Configure(c.cfg.AgentSettings(alias))
 
 	defer func() { c.agent.Session().Close() }()
 
@@ -293,7 +308,7 @@ func (c *chat) Init() tea.Cmd {
 		probe = func() tea.Msg { _, _ = io.WriteString(c.terminal, ansi.RequestBackgroundColor); return nil }
 	}
 
-	focus := tea.Batch(probe, c.editor.Focus(), checkIdle(), c.autoUpdate(), c.pollLimits(time.Now(), 5*time.Minute), c.refreshGit(), c.listenTasks())
+	focus := tea.Batch(probe, c.editor.Focus(), checkIdle(), c.autoUpdate(), c.pollLimits(time.Now(), 5*time.Minute), c.refreshGit(), c.listenTasks(), c.listenChildren())
 	c.warnIdle(time.Now())
 
 	if IsSlashCommand(c.initial) {
@@ -473,6 +488,12 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	switch m := msg.(type) {
+	case childWake:
+		if m.owner == c.agent.Children() {
+			c.childListening = nil
+			c.refreshChildren()
+			c.taskReady = true
+		}
 	case taskWake:
 		if m.owner == c.tasks {
 			c.taskReady = true
@@ -739,7 +760,9 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		c.ranTool = true
 
-		if m.Name == "bash" {
+		if m.ChildID != 0 {
+			c.recordAgent(m.ChildID, m.Command, m.Arguments)
+		} else if m.Name == "bash" {
 			c.recordCommand("$ " + m.Command)
 		} else {
 			c.recordTool(m.Name, true)
@@ -803,7 +826,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					c.btw.offset -= 3
 				}
 			}
-		case galleryOverlay, queueOverlay:
+		case routeOverlay, galleryOverlay, queueOverlay:
 			break
 		case statsOverlay:
 			if c.statsPanel.tools != nil {
@@ -912,16 +935,20 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.loadStatusTab()
 	}
 
-	if c.tasks != nil {
+	if c.tasks != nil || c.agent.Children() != nil {
 		if c.taskReady && c.cancel == nil && !c.quitAfterTurn && c.activeOverlay() == noOverlay && !c.pasting && c.editIndex == 0 && c.picker == "" && len(c.menu) == 0 && len(c.queue) == 0 {
 			if r, ok := msg.(result); ok && r.err != nil {
 				c.taskReady = false
-				if len(c.tasks.Events()) > 0 {
+				if c.tasks != nil && len(c.tasks.Events()) > 0 || len(c.agent.ChildEvents()) > 0 {
 					c.add("Background events not sent · inspect /tasks")
 				}
 			} else if _, key := msg.(tea.KeyMsg); !key || cmd == nil {
 				cmd = tea.Batch(cmd, c.deliverTasks())
 			}
+		}
+
+		if listen := c.listenChildren(); listen != nil {
+			cmd = tea.Batch(cmd, listen)
 		}
 
 		if listen := c.listenTasks(); listen != nil {

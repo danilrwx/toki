@@ -20,6 +20,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -98,7 +99,7 @@ func (s *Session) saveTurn() error {
 		return nil
 	}
 
-	if first {
+	if first && s.childID == 0 {
 		return s.activateAt(time.Now())
 	}
 
@@ -221,7 +222,7 @@ func (s *Session) interrupt() {
 			}
 
 			text := "Skipped: turn interrupted before execution."
-			if c.ID == s.Active {
+			if c.ID == s.Active || slices.Contains(s.ActiveGroup, c.ID) {
 				text = "Outcome unknown: interrupted during execution. Verify effects before any retry."
 			}
 
@@ -232,6 +233,7 @@ func (s *Session) interrupt() {
 	s.Messages = append(s.Messages, message{Role: "assistant", Content: interruptedReply})
 	s.Running = false
 	s.Active = ""
+	s.ActiveGroup = nil
 }
 
 func (s *Session) checkpoint(active string) error {

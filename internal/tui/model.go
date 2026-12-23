@@ -158,6 +158,7 @@ func (c *chat) applyModel(p modelChoice) bool {
 	c.recentModels = append([]string{p.alias}, c.recentModels...)
 	c.recentModels = c.recentModels[:min(5, len(c.recentModels))]
 	c.applyContextPolicy()
+	c.applyDelegation()
 
 	return true
 }
@@ -243,6 +244,12 @@ func (c *chat) modelMarks(alias string) string {
 		marks = strings.TrimSpace(marks + " Recap")
 	}
 
+	for i, r := range routes(&c.cfg.Agents) {
+		if r.Model == alias && alias != "" {
+			marks = strings.TrimSpace(marks + " " + string("LMH"[i]))
+		}
+	}
+
 	if marks == "" {
 		return ""
 	}
@@ -317,7 +324,7 @@ func (c *chat) modelView() string {
 		title = "Select model · imported chat"
 	}
 
-	return c.choicePanel(title, q, "↑↓ Select · Ctrl+R Recap · Ctrl+D Default · ←→ Reasoning · Enter Apply · Esc Cancel", details, func(item choice) string {
+	return c.choicePanel(title, q, "Ctrl+A Agents · Ctrl+R Recap · Ctrl+D Default · ←→ Reasoning · Enter Apply", details, func(item choice) string {
 		alias := modelLabel(item)
 
 		left := alias

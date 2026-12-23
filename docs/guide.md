@@ -134,7 +134,7 @@ Toki uses your terminal colors by default. It highlights code blocks tagged with
 |---|---|
 | Run Bash without a model request | `!command` adds the command and output to context; `!!command` displays output only |
 | Move a running Bash command to the background | Ctrl+B (except private `!!` commands) |
-| Inspect or stop background tasks | `/tasks` or Ctrl+B when no Bash command is in the foreground |
+| Inspect or stop background work | `/tasks` or Ctrl+B when no Bash command is in the foreground |
 | Send a prompt / insert a newline | Enter / Ctrl+J or Alt+Enter |
 | Search project files / saved conversations | `@` / `@@` at the end of the draft |
 | Recall a prompt / search prompt history | ↑/↓ on empty input / Ctrl+R |
@@ -525,6 +525,34 @@ aliases:
 
 Hosts, IDs, limits and prices are examples. Use HTTPS except on `127.0.0.1`. Only `127.0.0.1` permits `auth: none`. Redirects are rejected. Set `efforts: []` for models without reasoning controls; `/effort default` omits `reasoning_effort`.
 
+### Delegate work
+
+Delegation is on by default. Set `agents.enabled: false` to omit the tool, or `agents.background: false` to omit the background option. In an interactive chat, ask Toki to delegate a self-contained task. Noninteractive sessions support synchronous delegation only. Child agents cannot delegate or use the background tool. Toki runs independent calls in parallel. It returns results in tool-call order. Bash and MCP remain sequential. Cancelling the parent turn cancels its synchronous children. Set `background: true` to let a child continue between turns. Toki delivers its result once at a safe chat boundary. Ctrl+B detaches a running synchronous child without restarting it. `/tasks` lists and stops child agents and background Bash work. Enter opens a child transcript. Child sessions stay under the parent session and do not appear in `/resume` or update `latest`.
+
+`/settings` controls agents, context mode, concurrency, request, result and timeout limits. `/settings agent_max_cost_usd 0.5` stops a child before another request when recorded cost reaches $0.50. A request already in progress can exceed this threshold. The default threshold is zero (off). Cost limits require known rates; unknown usage stops the next request. `/model` → Ctrl+A edits Light, Medium and Heavy model assignments. Space toggles an assignment, ←/→ changes reasoning, Ctrl+S saves, and Esc cancels. L, M and H mark assignments. Unconfigured levels inherit the active model and reasoning.
+
+To use a different provider connection, set `agents.allow_other_connection: true`. This permission is separate from recap consent. This permits sending the task, instructions, tool data and any current recap to the routed connection. It can incur API charges. Forking always requires the active model and connection. It copies the projected conversation, checks known context limits, and does not guarantee a provider cache hit. Child agents inherit project instructions, skills, MCP configuration and Bash environment. They have independent histories, MCP sessions, counters and cancellation. Parent and children share the working directory. Coordinate edits to avoid conflicts. Toki blocks task text it recognizes as a credential.
+
+`compact` uses an existing up-to-date recap without an extra request. Without one it behaves like `fresh`, which includes the task and instructions but no history. `fork` copies the projected conversation before the current batch. `fork: false` overrides a configured fork with fresh context. Child results are limited to about four characters per configured token. `/status` shows child and combined estimates separately from the parent context. Ctrl+O cycles through the task title, usage and full arguments.
+
+```yaml
+agents:
+  enabled: true
+  background: true
+  allow_other_connection: false
+  context: compact
+  max_parallel: 3
+  max_per_turn: 6
+  max_requests: 32
+  max_fork_tokens: 32000
+  max_result_tokens: 4000
+  timeout: 15m
+  max_cost_usd: 0
+  light: {model: inherit, reasoning: inherit}
+  medium: {model: inherit, reasoning: inherit}
+  heavy: {model: inherit, reasoning: inherit}
+```
+
 ### Switch models
 
 1. Press **Ctrl+P** or type `/model` or `/models`. Recent choices appear first.
@@ -799,7 +827,11 @@ In those same directories Toki discovers `.skills/<name>/SKILL.md` and `.agents/
 
 Personal `~/AGENTS.md`, individual skill directories and `SKILL.md` files can be symlinks. Project links must resolve inside the project or a trusted shared directory. To opt in to an external collection, link `~/.config/toki/shared` to that directory. Only share a directory whose contents may be sent to the model. Relative skill paths use the resolved file directory. Broken links are skipped. Toki does not update or remove linked skills.
 
-**Use trusted workspaces.** Applicable instructions, skill names, paths and YAML front matter `description` values are sent to the model provider. The model can read relevant skill bodies with Bash. Use `--skill` or `/skills` to explicitly load a full skill. These instructions can cause the model to run commands.
+Set `skills.discovery` in YAML or choose `/settings discovery` for new chats. `compact` (default) lists names and up to 120 characters from the optional YAML `summary` or, if absent, `description`. `names` lists names only. `full` includes paths and descriptions (up to 512 characters). `/skills` keeps the original descriptions. These settings do not shorten instructions or explicitly selected skills.
+
+Bash can read a skill with `cat "$TOKI_SKILLS/<name>/SKILL.md"`. The private directory contains links, not copies. `/reload` creates a new directory. Running commands retain their old links until exit. Changes to the linked files are still visible.
+
+**Use trusted workspaces.** The provider receives applicable instructions and the selected catalog metadata. The model can read relevant skill bodies with Bash. Use `--skill` or `/skills` to explicitly load a full skill. These instructions can cause the model to run commands.
 
 ```sh
 tk skills install git@example.org:team/skills.git review docs
@@ -829,7 +861,7 @@ Set `http_proxy_pass_to_bash: false` to keep the parent shell's proxy variables 
 
 ## Background tasks
 
-Background tasks are on by default. Turn off **Background tasks** in `/settings` or set `ui.background_tasks: false` and run `/reload`. This stops active tasks and monitors, clears their output, disables Ctrl+B and removes the background tool from model requests. Foreground Bash still works.
+Background Bash tasks are on by default. Turn off **Background tasks** in `/settings` or set `ui.background_tasks: false` and run `/reload`. This stops active tasks and monitors, clears their output, disables Bash detaching and removes the background tool from model requests. Foreground Bash still works.
 
 In an interactive chat, ask Toki to run a command in the background or to monitor a stream. For example, “Run the tests in the background and investigate any failures” or “Watch the logs for lines containing ERROR and stop after the first match.” Ctrl+B detaches a running Bash command without restarting it. Detaching a shared `!` command lets completion trigger a model request. Private `!!` commands cannot detach.
 
@@ -852,7 +884,7 @@ bash:
 - `none`: inherit proxy variables and variables matched by `allow`. For example, `bash: {inherit: none, allow: [PATH, HOME]}`.
 - `all`: inherit the entire parent environment except `deny`. This can expose credentials and enable startup code such as `BASH_ENV`. Prefer explicit allowlists.
 
-Rules are case-sensitive names, prefixes (`'GO*'`) or suffixes (`'*_TOKEN'`); quote wildcards in YAML. `deny` wins over `allow`. No values are configured here. Toki always supplies its own session `TOKI_OUTPUT`, never the parent value. Bash itself may initialize variables such as `PWD` and `PATH`. This is not a sandbox: commands can still read files, access the network and use inherited agent sockets.
+Rules are case-sensitive names, prefixes (`'GO*'`) or suffixes (`'*_TOKEN'`); quote wildcards in YAML. `deny` wins over `allow`. No values are configured here. Toki supplies `TOKI_OUTPUT` and, when skills are available, `TOKI_SKILLS` itself. It never inherits either value. Bash itself may initialize variables such as `PWD` and `PATH`. This is not a sandbox: commands can still read files, access the network and use inherited agent sockets.
 
 ## Local data and limits
 

@@ -33,7 +33,8 @@ type statusCard struct {
 	model, project, effort, version string
 	used, window                    int
 	approximate                     bool
-	turn, total                     agent.Usage
+	turn, total, children           agent.Usage
+	childCount                      int
 	source, notice                  string
 	limits                          agent.Limits
 	at                              time.Time
@@ -61,7 +62,17 @@ func (c *chat) statusSnapshot() *statusCard {
 	stats := c.agent.Stats()
 	project := filepath.Base(c.cfg.Paths.Project)
 
-	return &statusCard{model: name, project: project, effort: c.currentEffort(), version: c.cfg.Version, used: used, window: limit, approximate: estimated || m.ContextWindow == 0, turn: stats.Turn, total: stats.Total, at: time.Now()}
+	var children []agent.ChildInfo
+	if pool := c.agent.Children(); pool != nil {
+		children = pool.List()
+	}
+
+	var usage []agent.Usage
+	for _, j := range children {
+		usage = append(usage, j.Usage)
+	}
+
+	return &statusCard{childCount: len(children), children: agent.SumUsage(usage), model: name, project: project, effort: c.currentEffort(), version: c.cfg.Version, used: used, window: limit, approximate: estimated || m.ContextWindow == 0, turn: stats.Turn, total: stats.Total, at: time.Now()}
 }
 
 func meter(pct float64, width int, color lipgloss.ANSIColor) string {
@@ -167,6 +178,11 @@ func (s *statusCard) renderUsage(w int, column string, comparison agent.Usage, l
 	if s.total.CacheKnown && s.total.Input > 0 && s.total.Complete {
 		pct := 100 * float64(s.total.Cached) / float64(s.total.Input)
 		gauge("Cache", fmt.Sprintf("%.1f%% hit · session", pct), pct, green)
+	}
+
+	if s.childCount > 0 {
+		field("Agents", fmt.Sprintf("%d · %s", s.childCount, childUsage(s.children)))
+		field("Combined", childUsage(agent.SumUsage([]agent.Usage{s.total, s.children})))
 	}
 
 	if s.source != "" {
