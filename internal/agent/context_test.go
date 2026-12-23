@@ -143,6 +143,40 @@ func TestContextStats(t *testing.T) {
 	}
 }
 
+func TestRepeatHintOutcome(t *testing.T) {
+	a := New(Model{}, nil, "")
+	text := "exit 0\n" + strings.Repeat("x", 2048)
+	tool := func(content string) message {
+		return message{Role: "tool", BashOK: true, Command: "cat file", Content: content}
+	}
+
+	// A repeat the model then acted on: the hint changed nothing and the same
+	// command still ran again with the same output.
+	a.session.Messages = append(a.session.Messages, tool(text), tool(text), tool(text))
+
+	if stats := a.ContextStats(); stats.Repeats != 2 || stats.RepeatMisses != 1 {
+		t.Fatal(stats)
+	}
+
+	// A repeat followed by a different command is not a miss: the hint worked.
+	b := New(Model{}, nil, "")
+	other := tool(text)
+	other.Command = "cat another"
+	b.session.Messages = append(b.session.Messages, tool(text), tool(text), other)
+
+	if stats := b.ContextStats(); stats.Repeats != 1 || stats.RepeatMisses != 0 {
+		t.Fatal(stats)
+	}
+
+	// The final repeat has no later run yet, so it cannot be a miss.
+	c := New(Model{}, nil, "")
+	c.session.Messages = append(c.session.Messages, tool(text), tool(text))
+
+	if stats := c.ContextStats(); stats.Repeats != 1 || stats.RepeatMisses != 0 {
+		t.Fatal(stats)
+	}
+}
+
 func TestContextSizeIncludesTail(t *testing.T) {
 	a := New(Model{ID: "first"}, nil, "")
 	cached := 9900

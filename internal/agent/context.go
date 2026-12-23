@@ -104,6 +104,9 @@ func (a *Agent) context(extra string) []message {
 	return history
 }
 
+// identicalRepeat marks an exact copy of an earlier result of the same command.
+const identicalRepeat = "exit 0\n[Output byte-for-byte identical to the previous result of this same Bash command.]"
+
 // Only shorten later results. The projection of any prefix must stay the same
 // after appending messages, including after a fork or a process restart.
 func requestHistory(messages []message) []message {
@@ -133,7 +136,7 @@ func requestHistory(messages []message) []message {
 
 		switch {
 		case exact:
-			text = "exit 0\n[Output byte-for-byte identical to the previous result of this same Bash command.]"
+			text = identicalRepeat
 		case prev.depth < 3:
 			text = readDiff(base, m)
 		}

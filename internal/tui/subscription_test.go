@@ -403,4 +403,14 @@ func TestStatusSavings(t *testing.T) {
 	if v := ansi.Strip(p.view(80, 28)); strings.Contains(v, "%") || !strings.Contains(v, "No original sizes recorded") {
 		t.Fatal(v)
 	}
+
+	// Hint rows stay hidden until something was actually ignored or corrected.
+	if v := ansi.Strip(p.view(80, 28)); strings.Contains(v, "Ignored hints") || strings.Contains(v, "Accepted corrections") {
+		t.Fatal(v)
+	}
+
+	*p.savings = agent.ContextStats{Results: 3, RepeatMisses: 2, Corrections: 4, CorrectionHits: 3}
+	if v := ansi.Strip(p.view(80, 28)); !strings.Contains(v, "Ignored hints") || !strings.Contains(v, "3 / 4") {
+		t.Fatal(v)
+	}
 }

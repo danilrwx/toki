@@ -321,6 +321,15 @@ func renderSavings(w int, stats agent.ContextStats, total agent.Usage, line func
 	row("Archived images", terminal.StatusNumber(stats.ArchivedImages))
 	row("Recorded compactions", terminal.StatusNumber(stats.Compactions))
 
+	// A hint shown once tells a reader more than a zero that can never be wrong.
+	if stats.RepeatMisses > 0 {
+		row("Ignored hints", terminal.StatusNumber(stats.RepeatMisses))
+	}
+
+	if stats.Corrections > 0 {
+		row("Accepted corrections", fmt.Sprintf("%s / %s", terminal.StatusNumber(stats.CorrectionHits), terminal.StatusNumber(stats.Corrections)))
+	}
+
 	line("")
 	line(terminal.Accent.Render("Prompt cache · session"))
 	row("Total input", terminal.UsageCell(total, "Input"))

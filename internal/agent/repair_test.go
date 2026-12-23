@@ -65,12 +65,20 @@ func TestRepairArguments(t *testing.T) {
 
 		server.Close()
 
+		stats := a.ContextStats()
+
 		if fail {
 			if !errors.Is(err, errArguments) || count.Load() != 5 || len(a.session.Messages) != 5 || a.session.Messages[3].Role != "tool" || strings.Join(calls, ",") != "echo ok" {
 				t.Fatal(err, calls)
 			}
+
+			if stats.Corrections != 3 || stats.CorrectionHits != 0 {
+				t.Fatal(stats.Corrections, stats.CorrectionHits)
+			}
 		} else if err != nil || count.Load() != 9 || answer != "done" || len(a.session.Messages) != 7 || strings.Join(calls, ",") != "echo ok,echo ok" {
 			t.Fatal(err, answer, calls)
+		} else if stats.Corrections != 6 || stats.CorrectionHits != 1 {
+			t.Fatal(stats.Corrections, stats.CorrectionHits)
 		}
 	}
 }

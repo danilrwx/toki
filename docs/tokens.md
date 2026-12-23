@@ -49,7 +49,7 @@ chat still fits, check `/cache` before compacting it just to save money.
 
 | Command | What it measures |
 | --- | --- |
-| `/status savings` | Bytes of captured tool text before filtering and in the current context. This is not a token count. |
+| `/status savings` | Bytes of captured tool text before filtering and in the current context, plus how often a hint was ignored. This is not a token count. |
 | `/context turns` | Usage by reply. Press Enter to inspect individual requests when available. |
 | `/cache` | How much input the provider reported reading from its prompt cache. Missing data does not mean zero hits. |
 

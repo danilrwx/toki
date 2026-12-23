@@ -33,6 +33,11 @@ type ContextStats struct {
 	Summarized                                                                   int
 	FileDiffs, DiffBytes                                                         int
 	Prompts, Results, Attachments, Repeats, SavedBytes                           int
+	// A hint is only useful when the model stops repeating itself. RepeatMisses
+	// counts exact-repeat hints that another run of the same command followed.
+	RepeatMisses int
+	// Corrections are argument rejections answered in this agent's lifetime.
+	Corrections, CorrectionHits int
 }
 
 // ContextStats is only requested by the idle UI. Never expose message text.
@@ -59,6 +64,9 @@ func (a *Agent) ContextStats() ContextStats {
 	history := a.context("")
 	shift := len(a.session.Messages) - len(history)
 	stats.Summarized = max(0, a.session.summaryEnd()-1)
+	stats.Corrections, stats.CorrectionHits = a.corrections, a.correctionHits
+
+	var repeated []int
 
 	for i, m := range history {
 		for j, e := range stats.Largest {
@@ -96,6 +104,10 @@ func (a *Agent) ContextStats() ContextStats {
 				}
 			}
 
+			if m.Content == identicalRepeat && !archived[i] {
+				repeated = append(repeated, i)
+			}
+
 			if saved := len(a.session.Messages[i].Content) - len(m.Content); saved > 0 && !archived[i] {
 				if m.fileDiff {
 					stats.FileDiffs++
@@ -118,6 +130,22 @@ func (a *Agent) ContextStats() ContextStats {
 					}
 				}
 			}
+		}
+	}
+
+	for _, i := range repeated {
+		hint := a.session.Messages[i]
+
+		for _, next := range a.session.Messages[i+1:] {
+			if next.Role != "tool" || next.Command != hint.Command {
+				continue
+			}
+
+			if next.Content == hint.Content {
+				stats.RepeatMisses++
+			}
+
+			break
 		}
 	}
 

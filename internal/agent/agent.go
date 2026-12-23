@@ -161,6 +161,8 @@ type Agent struct {
 	bashEnv       BashEnv
 	outputDir     string
 	defaultEffort string
+	// Corrections counted in this agent's lifetime, never in the journal.
+	corrections, correctionHits int
 }
 
 func New(model Model, emit Emit, instructions string) *Agent {
@@ -444,6 +446,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 			a.emitDiag(diag.Event{Code: diag.ToolRejected, Turn: turnID, Mode: diag.MainMode, Outcome: diag.None, Reason: reason, Count: len(reply.Calls)})
 
 			repairs++
+			a.corrections++
 
 			if err := a.diagCheckpoint(diag.Repair, ""); err != nil {
 				return "", err
@@ -463,6 +466,10 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 			}
 
 			return "", err
+		}
+
+		if repairs > 0 {
+			a.correctionHits++
 		}
 
 		repairs = 0

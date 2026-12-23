@@ -634,6 +634,8 @@ Turn off **Subscription refresh** in `/settings` or set `ui: {subscription_refre
 
 `/context` runs locally. Its history breakdown includes the latest reply, unlike the last input count. `/clear` only scrolls the view. `/handoff` spends one request to prepare a brief for a new chat.
 `/status savings` compares captured Bash and MCP text with what remains in context. It counts bytes once per measured result, excluding skipped calls and older results without a size. Restoring context changes these totals but keeps the compaction history. **Cache hit** shows the share of input read from cache. A dash means unknown.
+
+Two rows appear only when they have something to report, because they measure whether a hint changed anything rather than how many bytes it removed. **Ignored hints** counts identical-result markers that the same command followed with the same output. **Accepted corrections** counts rejected tool batches out of all corrections sent since the process started.
 Open `/status` even during a reply. Reopen it to refresh the [report](screenshots/terminal-status.png). Savings appears when the operation finishes.
 
 - **Session** compares the last turn with the full chat. Totals include measured requests from interrupted turns, but not history from before tracking began.
