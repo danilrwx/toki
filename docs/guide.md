@@ -880,9 +880,9 @@ bash:
   deny: [LC_ALL]
 ```
 
-- `minimal` (default): `PATH`, `HOME`, nonempty `SSH_AUTH_SOCK` and `LANG=C.UTF-8`. Allow `LANG` to inherit the parent locale instead. Deny `SSH_AUTH_SOCK` to omit the agent socket.
+- `minimal`: `PATH`, `HOME`, nonempty `SSH_AUTH_SOCK` and `LANG=C.UTF-8`. Allow `LANG` to inherit the parent locale instead. Deny `SSH_AUTH_SOCK` to omit the agent socket.
 - `none`: inherit proxy variables and variables matched by `allow`. For example, `bash: {inherit: none, allow: [PATH, HOME]}`.
-- `all`: inherit the entire parent environment except `deny`. This can expose credentials and enable startup code such as `BASH_ENV`. Prefer explicit allowlists.
+- `all` (default): inherit the parent environment except variables matched by `deny` and model keys. Toki excludes configured `key_env` names for all providers and models in every mode, even if `allow` matches. This can expose credentials and enable startup code such as `BASH_ENV`. Prefer explicit allowlists.
 
 Rules are case-sensitive names, prefixes (`'GO*'`) or suffixes (`'*_TOKEN'`); quote wildcards in YAML. `deny` wins over `allow`. No values are configured here. Toki supplies `TOKI_OUTPUT` and, when skills are available, `TOKI_SKILLS` itself. It never inherits either value. Bash itself may initialize variables such as `PWD` and `PATH`. This is not a sandbox: commands can still read files, access the network and use inherited agent sockets.
 

@@ -6,6 +6,9 @@
 
 default: work
 
+# bash:
+#   inherit: all # default; use minimal or none to restrict inheritance
+
 # skills:
 #   discovery: compact # compact, names or full
 

@@ -29,7 +29,7 @@ func TestBashSSHAgent(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("TOKI_TEST_PRIVATE", "not for bash")
 
-	a := &Agent{}
+	a := &Agent{bashEnv: BashEnv{Inherit: "minimal"}}
 
 	for _, sock := range []string{"/tmp/mock agent.sock", ""} {
 		t.Setenv("SSH_AUTH_SOCK", sock)
@@ -52,7 +52,9 @@ func TestBashEnv(t *testing.T) {
 		policy BashEnv
 		want   []string
 	}{
-		{BashEnv{}, []string{"LANG=C.UTF-8", "PATH=/bin", "HOME=/home", "SSH_AUTH_SOCK=/sock"}},
+		{BashEnv{}, parent[:8]},
+		{BashEnv{Inherit: "all", ModelKeys: map[string]bool{"TEST_TOKEN": true}, Allow: []string{"TEST_*"}}, slices.Concat(parent[:6], parent[7:8])},
+		{BashEnv{Inherit: "minimal"}, []string{"LANG=C.UTF-8", "PATH=/bin", "HOME=/home", "SSH_AUTH_SOCK=/sock"}},
 		{BashEnv{Inherit: "none"}, []string{}},
 		{BashEnv{Inherit: "none", SkillDir: "/skills"}, []string{"TOKI_SKILLS=/skills"}},
 		{BashEnv{Inherit: "none", Allow: []string{"GO*", "EMPTY"}, Deny: []string{"GOPRIVATE"}}, []string{"GOFLAGS=-mod=readonly", "EMPTY="}},
@@ -90,9 +92,9 @@ func TestBashProxyEnv(t *testing.T) {
 		policy BashEnv
 		want   []string
 	}{
-		{BashEnv{}, parent[:6]},
+		{BashEnv{Inherit: "minimal"}, parent[:6]},
 		{BashEnv{Inherit: "none"}, parent[:6]},
-		{BashEnv{Deny: []string{"*_proxy", "*_PROXY"}}, nil},
+		{BashEnv{Inherit: "minimal", Deny: []string{"*_proxy", "*_PROXY"}}, nil},
 		{BashEnv{Inherit: "none", Deny: []string{"http_proxy", "all_proxy", "HTTPS_PROXY", "HTTP_PROXY"}}, parent[3:5]},
 	} {
 		want := append([]string{"LANG=C.UTF-8"}, tc.want...)

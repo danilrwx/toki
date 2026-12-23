@@ -199,3 +199,20 @@ func TestOpenAIProfilesStaySeparate(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultBashWithModelKeys(t *testing.T) {
+	cfg, err := (File{}).decode("fixture", []byte(`models:
+  legacy: {id: mock, url: 'https://example.test', key_env: LEGACY_KEY}
+providers:
+  other: {base_url: 'https://example.test', key_env: OTHER_KEY}
+bash: {allow: ['*_KEY'], deny: [PRIVATE]}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b := cfg.AgentSettings("legacy").Bash
+	if b.Inherit != "all" || !b.ModelKeys["OTHER_KEY"] || !b.ModelKeys["LEGACY_KEY"] || !b.ModelKeys["OPENAI_API_KEY"] {
+		t.Fatal("wrong default inheritance or missing key exclusion")
+	}
+}

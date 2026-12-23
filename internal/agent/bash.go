@@ -255,6 +255,10 @@ func (a *Agent) runShell(ctx context.Context, command string, private bool) (she
 
 func (a *Agent) shellEnvironment() []string {
 	parent := os.Environ()
+	if key := a.provider.KeyEnv; key != "" {
+		parent = slices.DeleteFunc(parent, func(pair string) bool { return strings.HasPrefix(pair, key+"=") })
+	}
+
 	if a.session != nil && a.session.paths.home != "" {
 		parent = slices.DeleteFunc(parent, func(pair string) bool { return strings.HasPrefix(pair, "HOME=") })
 		parent = append(parent, "HOME="+a.session.paths.home)

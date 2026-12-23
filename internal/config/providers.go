@@ -173,6 +173,10 @@ func (cfg *File) Prepare() error {
 
 	cfg.Transport = tr
 
+	if cfg.Bash.Inherit == "" {
+		cfg.Bash.Inherit = "all"
+	}
+
 	cfg.Bash.HTTPProxy = ""
 	if cfg.HTTPProxyPassToBash == nil || *cfg.HTTPProxyPassToBash {
 		cfg.Bash.HTTPProxy = cfg.HTTPProxy
@@ -243,6 +247,23 @@ func (cfg *File) Prepare() error {
 
 		cfg.Models[alias] = model
 	}
+
+	// Reserve credential names even for inactive providers and explicit allowlists.
+	keys := make(map[string]bool)
+
+	for _, p := range cfg.Providers {
+		if p.KeyEnv != "" {
+			keys[p.KeyEnv] = true
+		}
+	}
+
+	for _, m := range cfg.Models {
+		if m.KeyEnv != "" {
+			keys[m.KeyEnv] = true
+		}
+	}
+
+	cfg.Bash.ModelKeys = keys
 
 	return nil
 }

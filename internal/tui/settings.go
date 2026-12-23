@@ -82,7 +82,7 @@ func (c *chat) configuredEffort() string {
 func (c *chat) settingsMenu(query string) {
 	cache := c.cfg.Cache
 	retention := cmp.Or(cache.Retention, "auto")
-	inherit := cmp.Or(c.cfg.Bash.Inherit, "minimal")
+	inherit := cmp.Or(c.cfg.Bash.Inherit, "all")
 	delay := settingDuration(cache.After)
 	keep := onOff(cache.KeepaliveEnabled())
 
@@ -199,7 +199,7 @@ func (c *chat) settingsMenu(query string) {
 			items = []choice{{"compact", "Names and short descriptions"}, {"names", "Names only"}, {"full", "Paths and descriptions"}}
 		case "environment":
 			current = inherit
-			items = []choice{{"minimal", "Standard variables + allow"}, {"none", "Only allowlisted variables"}, {"all", "Inherit even secrets unless denied"}}
+			items = []choice{{"minimal", "Standard variables + allow"}, {"none", "Only allowlisted variables"}, {"all", "All except model keys and denied variables"}}
 		default:
 			return
 		}

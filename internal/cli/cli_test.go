@@ -36,6 +36,7 @@ func TestPrint(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
 			t.Setenv("TEST_KEY", "fixture")
+			t.Setenv("TOKI_TEST_WORKSPACE", "inherited")
 			t.Chdir(t.TempDir())
 
 			if err := os.WriteFile(filepath.Join(home, "AGENTS.md"), []byte("home instructions"), 0o600); err != nil {
@@ -107,7 +108,7 @@ func TestPrint(t *testing.T) {
 					return
 				}
 
-				reason, name, command := "tool_calls", "bash", `test -z "$TEST_KEY" && test -r "$TOKI_SKILLS/unused/SKILL.md" && echo 42`
+				reason, name, command := "tool_calls", "bash", `test "$TOKI_TEST_WORKSPACE" = inherited && test -z "$TEST_KEY" && test -r "$TOKI_SKILLS/unused/SKILL.md" && echo 42`
 
 				switch mode {
 				case "invalid":
