@@ -117,6 +117,8 @@ func diagFailure(err error) (diag.Outcome, diag.Reason) {
 }
 
 func (a *Agent) diagCheckpoint(point diag.Point, active string) error {
+	a.emitDiag(diag.Event{Code: diag.CheckpointStart, Point: point})
+
 	if err := a.session.checkpoint(active); err != nil {
 		outcome := diag.Failed
 

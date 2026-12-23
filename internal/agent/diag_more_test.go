@@ -441,6 +441,17 @@ func TestDiagnosticCheckpointCancellation(t *testing.T) {
 		t.Fatalf("missing cancelled checkpoint evidence: %v", records)
 	}
 
+	want := []string{"request.done", "tool.prepare.start", "tool.prepare.done", "checkpoint.start", "checkpoint.failed", "tool.skipped"}
+	for _, record := range records {
+		if len(want) > 0 && record["event"] == want[0] {
+			want = want[1:]
+		}
+	}
+
+	if len(want) > 0 {
+		t.Fatalf("missing ordered diagnostic phases %v: %v", want, records)
+	}
+
 	if recordsContain(records, "tool.start", "", "") || recordsContain(records, "tool.done", "", "") {
 		t.Fatalf("tool ran after cancelled checkpoint: %v", records)
 	}

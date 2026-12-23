@@ -28,6 +28,9 @@ const (
 	ToolSkipped
 	ToolRejected
 	SideRun
+	ToolPrepareStart
+	ToolPrepareDone
+	CheckpointStart
 )
 
 func (c Code) String() string {
@@ -42,12 +45,18 @@ func (c Code) String() string {
 		return "request.done"
 	case RequestRetry:
 		return "request.retry"
+	case CheckpointStart:
+		return "checkpoint.start"
 	case CheckpointDone:
 		return "checkpoint.done"
 	case CheckpointFailed:
 		return "checkpoint.failed"
 	case JournalCommit:
 		return "journal.commit"
+	case ToolPrepareStart:
+		return "tool.prepare.start"
+	case ToolPrepareDone:
+		return "tool.prepare.done"
 	case ToolStart:
 		return "tool.start"
 	case ToolDone:

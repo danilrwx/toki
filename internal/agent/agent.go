@@ -529,7 +529,11 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 			return "", errors.New("unexpected tool calls on final request")
 		}
 
+		a.emitDiag(diag.Event{Code: diag.ToolPrepareStart, Turn: turnID, Mode: diag.MainMode, Count: len(reply.Calls)})
 		batch, err := a.commands(reply.Calls, remote, before, delegated)
+		outcome, reason := diagFailure(err)
+		a.emitDiag(diag.Event{Code: diag.ToolPrepareDone, Turn: turnID, Mode: diag.MainMode, Outcome: outcome, Reason: reason, Count: len(reply.Calls)})
+
 		if (errors.Is(err, errArguments) || errors.Is(err, errRemote)) && repairs < maxRepairs {
 			_, reason := diagFailure(err)
 			a.emitDiag(diag.Event{Code: diag.ToolRejected, Turn: turnID, Mode: diag.MainMode, Outcome: diag.None, Reason: reason, Count: len(reply.Calls)})
