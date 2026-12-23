@@ -256,7 +256,7 @@ func (c *sessionBrowser) treeTitlePreview(s agent.Summary) []string {
 	inner, body := panelSize(c.width, c.height-1)
 	limit := min(3, body-5) // Leave room for the filter, two choices, divider and metadata.
 
-	available, _ := treeColumns(s, inner-3)
+	available, _ := treeColumns(s, inner-selectionWidth)
 	if limit < 1 || ansi.StringWidth(c.menu[c.selected].detail) <= available {
 		return nil
 	}
@@ -328,7 +328,7 @@ func (c *sessionBrowser) resumeView() string {
 		hint = "Enter Rename · Esc Cancel"
 	}
 
-	return c.choicePanel(c.screenSize, title, c.query, hint, c.resumeDetails(), func(item choice) string { return c.sessionLabel(item, inner-3) })
+	return c.choicePanel(c.screenSize, title, c.query, hint, c.resumeDetails(), func(item choice) string { return c.sessionLabel(item, inner-selectionWidth) })
 }
 
 func (c *sessionBrowser) refreshListing(id string, err error) {

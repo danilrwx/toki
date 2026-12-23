@@ -163,7 +163,7 @@ type choiceRow struct {
 }
 
 func (r choiceRow) title(width int) string {
-	name := " " + singleLine(r.heading)
+	name := singleLine(r.heading)
 	tail := fmt.Sprintf(" (%d) ", r.count)
 	rule := strings.Repeat("─", max(0, width-ansi.StringWidth(name+tail)))
 

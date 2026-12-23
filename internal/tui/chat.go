@@ -29,6 +29,7 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/term"
 
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/config"
@@ -109,6 +110,9 @@ type chat struct {
 	quitAfterTurn  bool
 
 	statuslineEdit        *statuslineEditor
+	manualFill            theme.Palette
+	ansiSurface           *theme.Palette
+	probeShade            bool
 	themes                map[string]*theme.Palette
 	themeBackground       bool
 	themePromptBackground bool
@@ -168,6 +172,10 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 		terminal: out, ctx: ctx, cfg: cfg, initial: input, workspace: workspace,
 		composer: composer{editor: textarea.New()}, transcript: transcript{view: viewport.New(80, 18)}, screenSize: screenSize{width: 80, height: 24},
 	}
+	if shade := envShade(os.Getenv("COLORFGBG")); shade != "" {
+		c.ansiSurface = &theme.Palette{1: string(shade)}
+	}
+
 	c.applyAppearance()
 
 	c.commandUsage = readCommandUsage(cfg.Paths.Config)
@@ -192,7 +200,19 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 		opts = append(opts, tea.WithMouseCellMotion())
 	}
 
+	var reader *shadeInput
+	if !cfg.NoColor && !cfg.UI.Appearance.Monochrome && term.IsTerminal(in.Fd()) && term.IsTerminal(out.Fd()) {
+		reader = &shadeInput{File: in}
+		c.probeShade = true
+
+		opts = append(opts, tea.WithInput(reader))
+	}
+
 	p := tea.NewProgram(c, opts...)
+
+	if reader != nil {
+		reader.report = func(color surfaceColor) { p.Send(color) }
+	}
 
 	c.onToolFinished = func(done agent.ToolFinished) { p.Send(done) }
 	c.onRetry = func(wait agent.RetryWait) { p.Send(wait) }
@@ -256,7 +276,12 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 }
 
 func (c *chat) Init() tea.Cmd {
-	focus := tea.Batch(c.editor.Focus(), checkIdle(), c.autoUpdate(), c.pollLimits(time.Now(), 5*time.Minute), c.refreshGit())
+	var probe tea.Cmd
+	if c.probeShade {
+		probe = func() tea.Msg { _, _ = io.WriteString(c.terminal, ansi.RequestBackgroundColor); return nil }
+	}
+
+	focus := tea.Batch(probe, c.editor.Focus(), checkIdle(), c.autoUpdate(), c.pollLimits(time.Now(), 5*time.Minute), c.refreshGit())
 	c.warnIdle(time.Now())
 
 	if IsSlashCommand(c.initial) {
@@ -325,11 +350,11 @@ func (c *chat) composerRows() int {
 
 func (c *chat) shadeInput() bool {
 	_, _, enabled := c.backgroundSettings()
-	return enabled && !c.cfg.NoColor && !c.appearance.Monochrome && c.width >= 8 && c.displayPalette() != nil
+	return enabled && !c.cfg.NoColor && !c.appearance.Monochrome && c.width >= 8 && (c.surfacePalette() != nil || strings.HasPrefix(c.appearance.Input.Fill, "#"))
 }
 
 func (c *chat) inputSurface() terminal.Surface {
-	box := messageSurface(c.appearance.Input, c.width, c.displayPalette(), c.shadeInput())
+	box := messageSurface(c.appearance.Input, c.width, c.surfacePalette(), c.shadeInput())
 	if c.height < 10 {
 		box.Top, box.Bottom, box.Pad = false, false, 0
 	} else {
@@ -494,6 +519,9 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.frame++
 			cmd = c.animate()
 		}
+	case surfaceColor:
+		c.ansiSurface = &theme.Palette{1: string(m)}
+		c.applyAppearance()
 	case tea.WindowSizeMsg:
 		c.flash = nil
 		c.lineClick = lineClick{}
@@ -684,11 +712,21 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.thread[len(c.thread)-1].arguments = safeToolArguments(m.Arguments)
 		}
 
+		c.thread[len(c.thread)-1].tools.started = time.Now()
 		c.reflow()
 	case tick:
 		if c.cancel != nil {
 			if c.operation == answering {
 				c.live = c.agent.Stats()
+				if n := len(c.thread); n > 0 {
+					tools := &c.thread[n-1].tools
+					if !tools.started.IsZero() {
+						tools.live = time.Since(tools.started)
+
+						c.reflow()
+					}
+				}
+
 				if c.stream != nil {
 					if text := c.stream.snapshot(); text != c.preview {
 						c.preview = text

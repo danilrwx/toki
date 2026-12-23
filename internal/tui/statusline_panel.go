@@ -108,14 +108,14 @@ func (e *statuslineEditor) cellText(cell statuslineCell) string {
 	}
 
 	if cell.group == e.group && cell.index == e.index {
-		return terminal.Marker.Render(" ❯ ") + terminal.Accent.Render(label)
+		return panelSelection(label, true)
 	}
 
 	if !item.enabled {
 		label = terminal.Dim.Render(label)
 	}
 
-	return "   " + label
+	return panelSelection(label, false)
 }
 
 // Keep the preview at full terminal width, outside the widget grid.

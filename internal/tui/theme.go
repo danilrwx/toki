@@ -61,14 +61,22 @@ func (c *chat) backgrounds() (code, prompt *theme.Palette) {
 		return nil, nil
 	}
 
-	p := c.displayPalette()
+	p := c.surfacePalette()
 
 	shadeCode, shadePrompt, _ := c.backgroundSettings()
-	if shadeCode {
+	if shadeCode && p == nil && strings.HasPrefix(c.cfg.UI.Appearance.Code.Fill, "#") {
+		code = &c.manualFill
+	}
+
+	if shadePrompt && p == nil && strings.HasPrefix(c.cfg.UI.Appearance.User.Fill, "#") {
+		prompt = &c.manualFill
+	}
+
+	if shadeCode && p != nil {
 		code = p
 	}
 
-	if shadePrompt {
+	if shadePrompt && p != nil {
 		prompt = p
 	}
 
@@ -78,7 +86,7 @@ func (c *chat) backgrounds() (code, prompt *theme.Palette) {
 func (c *chat) applyAppearance() {
 	c.appearance = c.cfg.UI.Appearance
 	c.noColor = c.cfg.NoColor
-	c.palette = c.displayPalette()
+	c.palette = c.surfacePalette()
 
 	c.codeBackground, c.promptBackground = c.backgrounds()
 	for i := range c.thread {
@@ -90,7 +98,7 @@ func (c *chat) applyAppearance() {
 
 func (c *chat) syncBackgrounds() {
 	code, prompt := c.backgrounds()
-	if code != c.codeBackground || prompt != c.promptBackground || c.palette != c.displayPalette() {
+	if code != c.codeBackground || prompt != c.promptBackground || c.palette != c.surfacePalette() {
 		c.applyAppearance()
 	}
 }

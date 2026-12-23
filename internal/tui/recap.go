@@ -194,7 +194,7 @@ func (c *sessionBrowser) splitRecap() string {
 	for i := range n - 1 {
 		var item, detail string
 		if i < count {
-			item = panelSelection(c.sessionLabel(c.menu[start+i], left-3), start+i == c.selected)
+			item = panelSelection(c.sessionLabel(c.menu[start+i], left-selectionWidth), start+i == c.selected)
 		}
 
 		if i < len(right) {

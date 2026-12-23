@@ -226,6 +226,11 @@ func (e *appearanceEditor) rows() []appearanceRow {
 	number("Maximum width", &a.ToolWidth, []int{100, 120, 160, 80})
 	pick("Left marker", &a.ToolMarker, theme.Markers)
 	toggle("Execution time", &a.HideToolTime, true)
+	pad("Group margin", &a.ToolMargin, 8)
+	number("Name width", &a.ToolColumn, []int{6, 8, 10, 12, 4})
+	add("Group divider", cmp.Or(a.ToolDivider, "middle"), func(step int) { a.ToolDivider = cycle(theme.ToolDividers, a.ToolDivider, step) })
+	toggle("Time before status", &a.ToolTimeFirst, false)
+	toggle("Group totals", &a.ToolTotals, false)
 
 	group = "Turn stats"
 

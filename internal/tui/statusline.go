@@ -252,6 +252,22 @@ func (c *chat) colorWidget(w config.Widget, text widgetText) widgetText {
 
 func (c *chat) status() string { line, _ := c.statusAt(-1); return line }
 func (c *chat) statusAt(x int) (string, config.Widget) {
+	box := c.inputSurface()
+
+	width := box.Width - box.Left - box.Right
+	if x >= 0 && (x < box.Left || x >= box.Width-box.Right) {
+		return "", ""
+	}
+
+	line, id := c.statusWithin(x-box.Left, width)
+	if line == "" {
+		return "", id
+	}
+
+	return strings.Repeat(" ", box.Left) + line, id
+}
+
+func (c *chat) statusWithin(x, width int) (string, config.Widget) {
 	left, right := c.displayStatusline().Widgets()
 	labels := make(map[config.Widget]widgetText, len(left)+len(right))
 
@@ -290,7 +306,7 @@ func (c *chat) statusAt(x int) (string, config.Widget) {
 			for i, side := range [][]config.Widget{left, right} {
 				pos := 0
 				if i == 1 {
-					pos = c.width - ansi.StringWidth(join(right))
+					pos = width - ansi.StringWidth(join(right))
 				}
 
 				for _, id := range side {
@@ -310,7 +326,7 @@ func (c *chat) statusAt(x int) (string, config.Widget) {
 	}
 	fit := func() (string, bool) {
 		l, r := join(left), join(right)
-		gap := c.width - ansi.StringWidth(l) - ansi.StringWidth(r)
+		gap := width - ansi.StringWidth(l) - ansi.StringWidth(r)
 
 		switch {
 		case r == "":
@@ -367,7 +383,7 @@ func (c *chat) statusAt(x int) (string, config.Widget) {
 
 		if line, ok := fit(); ok {
 			if line == "" {
-				return ansi.Truncate(label.full, c.width, "…"), step.id
+				return ansi.Truncate(label.full, width, "…"), step.id
 			}
 
 			return hit(line)
@@ -376,10 +392,10 @@ func (c *chat) statusAt(x int) (string, config.Widget) {
 
 	model, effort := labels[config.WidgetModel].full, labels[config.WidgetEffort].full
 	if model == "" {
-		return ansi.Truncate(effort, c.width, "…"), config.WidgetEffort
+		return ansi.Truncate(effort, width, "…"), config.WidgetEffort
 	}
 
-	if space := c.width - ansi.StringWidth(effort) - 1; effort != "" && space >= 2 {
+	if space := width - ansi.StringWidth(effort) - 1; effort != "" && space >= 2 {
 		short := ansi.Truncate(model, space, "…")
 
 		id := config.WidgetModel
@@ -390,7 +406,7 @@ func (c *chat) statusAt(x int) (string, config.Widget) {
 		return short + " " + effort, id
 	}
 
-	return ansi.Truncate(model, c.width, "…"), config.WidgetModel
+	return ansi.Truncate(model, width, "…"), config.WidgetModel
 }
 
 func singleLine(s string) string {

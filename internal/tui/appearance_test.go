@@ -253,7 +253,24 @@ func TestAppearanceToolDisplayAndHighlight(t *testing.T) {
 
 		t.Fatalf("missing Tools / %s", label)
 	}
+	set("Group margin", 3)
+	set("Name width", 1)
+	set("Group divider", 1)
+	set("Time before status", 1)
+	set("Group totals", 1)
+
+	grouped := ansi.Strip(strings.Join(c.appearancePreview("Tools", 80, 15), "\n"))
+	if !strings.Contains(grouped, "  │   0.4s  ✓ Bash      git status") || !strings.Contains(grouped, "2 calls · 1.6s") {
+		t.Fatal(grouped)
+	}
+
 	set("Tool display", 1)
+
+	brief := ansi.Strip(strings.Join(c.appearancePreview("Tools", 80, 20), "\n"))
+	if !strings.Contains(brief, "mcp__wiki__wiki_search") || strings.Contains(brief, `"query"`) {
+		t.Fatal(brief)
+	}
+
 	set("Tool display", 1)
 	set("Highlight syntax", 1)
 	set("Indent size", 1)
@@ -265,7 +282,7 @@ func TestAppearanceToolDisplayAndHighlight(t *testing.T) {
 	}
 
 	preview := strings.Join(c.appearancePreview("Tools", 80, 15), "\n")
-	if !strings.Contains(preview, "for file") || !strings.Contains(preview, "go test") {
+	if !strings.Contains(ansi.Strip(preview), `"query": "empty input"`) || !strings.Contains(preview, "for file") || !strings.Contains(preview, "go test") {
 		t.Fatal(preview)
 	}
 
@@ -276,7 +293,7 @@ func TestAppearanceToolDisplayAndHighlight(t *testing.T) {
 		t.Fatal(saved.UI, err)
 	}
 
-	if a := saved.UI.Appearance; !a.OriginalTools || a.ToolIndent != 4 || a.ToolWidth != 120 {
+	if a := saved.UI.Appearance; a.ToolMargin == nil || *a.ToolMargin != 2 || a.ToolColumn != 8 || a.ToolDivider != "left" || !a.ToolTimeFirst || !a.ToolTotals || !a.OriginalTools || a.ToolIndent != 4 || a.ToolWidth != 120 {
 		t.Fatal(a)
 	}
 
@@ -397,5 +414,22 @@ func TestLinkDisplayPreferences(t *testing.T) {
 
 	if !strings.Contains(c.content, "\x1b]8;;https://example.test/") || !strings.Contains(ansi.Strip(c.content), "(https://example.test/)") {
 		t.Fatalf("preferences not applied to existing reply: %q", c.content)
+	}
+}
+
+func TestReplyGuttersWithCodeRules(t *testing.T) {
+	c := testChat(t)
+	c.appearance.Code.Rules = "both"
+	c.message("", strings.Repeat("界", 80)+"\n\n```go\nhello\n```")
+
+	lines := strings.Split(ansi.Strip(c.content), "\n")
+	if !strings.HasPrefix(lines[0], "  界") {
+		t.Fatal(lines)
+	}
+
+	for _, line := range lines {
+		if ansi.StringWidth(line) > c.view.Width-2 {
+			t.Fatal(line)
+		}
 	}
 }

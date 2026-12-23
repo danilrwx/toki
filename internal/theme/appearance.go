@@ -52,6 +52,11 @@ type Appearance struct {
 	HideRefresh       bool   `yaml:"hide_refresh,omitempty" json:"hide_refresh,omitempty"`
 	HideResume        bool   `yaml:"hide_resume,omitempty" json:"hide_resume,omitempty"`
 	HideDraft         bool   `yaml:"hide_draft_notice,omitempty" json:"hide_draft_notice,omitempty"`
+	ToolMargin        *int   `yaml:"tool_margin,omitempty" json:"tool_margin,omitempty"`
+	ToolColumn        int    `yaml:"tool_column,omitempty" json:"tool_column,omitempty"`
+	ToolDivider       string `yaml:"tool_divider,omitempty" json:"tool_divider,omitempty"`
+	ToolTimeFirst     bool   `yaml:"tool_time_first,omitempty" json:"tool_time_first,omitempty"`
+	ToolTotals        bool   `yaml:"tool_totals,omitempty" json:"tool_totals,omitempty"`
 	HideToolTime      bool   `yaml:"hide_tool_time,omitempty" json:"hide_tool_time,omitempty"`
 	HideLiveTokens    bool   `yaml:"hide_live_tokens,omitempty" json:"hide_live_tokens,omitempty"`
 	HidePhrases       bool   `yaml:"hide_phrases,omitempty" json:"hide_phrases,omitempty"`
@@ -60,10 +65,11 @@ type Appearance struct {
 }
 
 var (
-	Markers = []string{"", "none", "┃", "▎", "›", "❯", ">", "●", "✦", "💬", "✍️", "🤖", "🧑", "📝", "💻"}
-	Rules   = []string{"", "top", "bottom", "both"}
-	Weights = []string{"", "normal", "first", "all"}
-	Colors  = []string{"", "base00", "base01", "base02", "base03", "base04", "base05", "base06", "base07", "base08", "base09", "base0A", "base0B", "base0C", "base0D", "base0E", "base0F"}
+	ToolDividers = []string{"", "left", "none"}
+	Markers      = []string{"", "none", "┃", "▎", "›", "❯", ">", "●", "✦", "💬", "✍️", "🤖", "🧑", "📝", "💻"}
+	Rules        = []string{"", "top", "bottom", "both"}
+	Weights      = []string{"", "normal", "first", "all"}
+	Colors       = []string{"", "base00", "base01", "base02", "base03", "base04", "base05", "base06", "base07", "base08", "base09", "base0A", "base0B", "base0C", "base0D", "base0E", "base0F"}
 )
 
 func ValidColor(value string) bool {
@@ -73,6 +79,10 @@ func ValidColor(value string) bool {
 func (a Appearance) Validate() error {
 	if !slices.Contains([]int{0, 2, 4, 8}, a.ToolIndent) || !slices.Contains([]int{0, 80, 100, 120, 160}, a.ToolWidth) || !slices.Contains(Markers, a.ToolMarker) {
 		return fmt.Errorf("ui.appearance: invalid tool_indent, tool_width or tool_marker")
+	}
+
+	if a.ToolMargin != nil && (*a.ToolMargin < 0 || *a.ToolMargin > 8) || !slices.Contains([]int{0, 4, 6, 8, 10, 12}, a.ToolColumn) || !slices.Contains(ToolDividers, a.ToolDivider) {
+		return fmt.Errorf("ui.appearance: invalid tool_margin, tool_column or tool_divider")
 	}
 
 	if a.MaxLines < 0 || a.MaxLines > 12 {

@@ -279,3 +279,70 @@ func TestTransparencyPreservesShadedSurfaces(t *testing.T) {
 		}
 	}
 }
+
+func TestANSISurfaceColors(t *testing.T) {
+	c := testChat(t)
+	c.cfg.UI.InputBackground = true
+	c.cfg.UI.PromptBackground = true
+	c.cfg.UI.CodeBackground = true
+	c.cfg.UI.Appearance.ReplyBackground = true
+	c.applyAppearance()
+	c.message(inputPrompt, "prompt")
+	c.message("", "text\n\n```go\nhello\n```")
+	c.Update(parseShade("ffff/ffff/ffff"))
+
+	if c.displayPalette() != nil || !strings.Contains(c.editorView(), "48;2;240;240;240m") || strings.Count(c.content, "48;2;240;240;240m") < 3 {
+		t.Fatal(c.content)
+	}
+
+	c.cfg.UI.Appearance.Input.Fill = "#010203"
+	c.cfg.UI.Appearance.Code.Fill = "#030405"
+	c.cfg.UI.Appearance.User.Fill = "#050607"
+	c.ansiSurface = nil
+	c.applyAppearance()
+
+	if !strings.Contains(c.editorView(), "48;2;1;2;3m") || !strings.Contains(c.content, "48;2;3;4;5m") || !strings.Contains(c.content, "48;2;5;6;7m") {
+		t.Fatal(c.content)
+	}
+
+	c.cfg.NoColor = true
+	c.applyAppearance()
+
+	if strings.Contains(c.View(), "\x1b[") {
+		t.Fatal("color in plain view")
+	}
+}
+
+func TestANSIReport(t *testing.T) {
+	if parseShade("00/00/00") != "#0f0f0f" || parseShade("zz/00/00") != "" || envShade("0;15") != "#f0f0f0" {
+		t.Fatal("unexpected color")
+	}
+
+	in, out, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = in.Close() }()
+	defer func() { _ = out.Close() }()
+
+	var color surfaceColor
+
+	r := shadeInput{File: in, report: func(v surfaceColor) { color = v }}
+
+	var buf [64]byte
+
+	for _, part := range []struct{ input, want string }{{"hi\x1b]11;rgb:00/", "hi"}, {"00/00\x1b\\ok", "ok"}} {
+		if _, err := out.WriteString(part.input); err != nil {
+			t.Fatal(err)
+		}
+
+		n, err := r.Read(buf[:])
+		if err != nil || string(buf[:n]) != part.want {
+			t.Fatal(n, err)
+		}
+	}
+
+	if color != "#0f0f0f" {
+		t.Fatal(color)
+	}
+}

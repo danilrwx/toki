@@ -21,7 +21,7 @@ import (
 // replace real transcript button coordinates or share the editor's viewport.
 func (c *chat) appearancePreview(group string, w, h int) []string {
 	e := c.look
-	d := chat{cfg: e.cfg, agent: c.agent, git: c.git, screenSize: screenSize{width: w, height: max(12, c.height)}, transcript: transcript{view: viewport.New(w, h), expanded: e.cfg.UI.ShowBash, toolDetails: e.cfg.UI.ShowBash && e.cfg.UI.Appearance.DetailedTools}}
+	d := chat{ansiSurface: c.ansiSurface, cfg: e.cfg, agent: c.agent, git: c.git, screenSize: screenSize{width: w, height: max(12, c.height)}, transcript: transcript{view: viewport.New(w, h), expanded: e.cfg.UI.ShowBash, toolDetails: e.cfg.UI.ShowBash && e.cfg.UI.Appearance.DetailedTools}}
 	d.applyAppearance()
 
 	u := agent.Usage{Input: 5120, Cached: 4900, Output: 133, Complete: true, CacheKnown: true, CostKnown: true, Cost: 0.00142, Requests: 1}
@@ -48,6 +48,16 @@ func (c *chat) appearancePreview(group string, w, h int) []string {
 		switch group {
 		case "Tools":
 			focus = 1
+
+			if !d.expanded {
+				d.thread[1].calls = []string{"$ git status"}
+			}
+
+			d.thread = slices.Insert(d.thread, 2, entry{
+				mcp: true, calls: []string{"mcp__wiki__wiki_search"},
+				arguments: safeToolArguments(`{"query":"empty input"}`),
+				tools:     toolSummary{done: 1, elapsed: 1200 * time.Millisecond},
+			})
 		case "Agent replies", "Code blocks":
 			focus = 2
 		case "Turn stats":
@@ -60,6 +70,7 @@ func (c *chat) appearancePreview(group string, w, h int) []string {
 
 	start := d.thread[focus].row
 	if group == "Notifications" {
+		margin := noticeMargin(w, d.appearance)
 		start = len(lines)
 
 		if n := e.cfg.UI.Notifications.Enabled; n == nil || *n {
@@ -72,15 +83,15 @@ func (c *chat) appearancePreview(group string, w, h int) []string {
 		}
 
 		if !d.appearance.HideResume {
-			lines = append(lines, "· Resumed")
+			lines = append(lines, margin+"· Resumed")
 		}
 
 		if !d.appearance.HideDraft {
-			lines = append(lines, "· Draft restored · not sent")
+			lines = append(lines, margin+"· Draft restored · not sent")
 		}
 
 		if !d.appearance.HideCacheAlerts {
-			lines = append(lines, "! Cache may have expired")
+			lines = append(lines, margin+"! Cache may have expired")
 		}
 
 		if !d.appearance.HideRefresh {
@@ -94,7 +105,7 @@ func (c *chat) appearancePreview(group string, w, h int) []string {
 
 	lines = append(lines, "")
 	if group == "Activity" {
-		lines = append(lines, d.answerLabel(3*time.Second))
+		lines = append(lines, d.inputLine(d.answerLabel(3*time.Second)))
 	}
 
 	d.editor = textarea.New()

@@ -176,13 +176,7 @@ func (c *chat) queuePickerRows() []string {
 
 		line := fmt.Sprintf("%s · %s", group, queueItemText(item))
 
-		prefix := "   "
-		if start+idx == i {
-			prefix = terminal.Marker.Render(" ❯ ")
-			line = terminal.Accent.Render(line)
-		}
-
-		rows = append(rows, ansi.Truncate(prefix+line, c.width, "…"))
+		rows = append(rows, ansi.Truncate(panelSelection(line, start+idx == i), c.width, "…"))
 	}
 
 	if h > n {

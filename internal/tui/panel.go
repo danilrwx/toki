@@ -64,12 +64,22 @@ func menuHint(hint string, width int) string {
 	return ansi.Truncate(strings.Join(parts, "   "), width, "…")
 }
 
-func panelSelection(text string, selected bool) string {
+const selectionWidth = 2
+
+func selectionPrefix(selected bool) string {
 	if selected {
-		return terminal.Marker.Render(" ❯ ") + terminal.Accent.Render(text)
+		return terminal.Marker.Render("❯ ")
 	}
 
-	return "   " + text
+	return "  "
+}
+
+func panelSelection(text string, selected bool) string {
+	if selected {
+		text = terminal.Accent.Render(text)
+	}
+
+	return selectionPrefix(selected) + text
 }
 
 // The title replaces the top border on compact screens. Keep hints outside

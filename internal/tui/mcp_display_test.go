@@ -33,14 +33,14 @@ func TestMCPDisplay(t *testing.T) {
 		call("mcp__loop__read_post")
 	}
 
-	const want = "• MCP   tool_search\n• Loop  search_posts ×4\n• Loop  read_post ×6"
+	const want = "  •        │ MCP     tool_search\n  •        │ Loop    search_posts ×4\n  •        │ Loop    read_post ×6"
 	if got := ansi.Strip(c.content); got != want {
 		t.Fatalf("compact view:\n%s", got)
 	}
 
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 
-	full := "• tool_search" + strings.Repeat("\n• mcp__loop__search_posts", 4) + strings.Repeat("\n• mcp__loop__read_post", 6)
+	full := "  •        │ tool_search" + strings.Repeat("\n  •        │ mcp__loop__search_posts", 4) + strings.Repeat("\n  •        │ mcp__loop__read_post", 6)
 	if got := ansi.Strip(c.content); got != full {
 		t.Fatalf("expanded view:\n%s", got)
 	}
@@ -49,7 +49,7 @@ func TestMCPDisplay(t *testing.T) {
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	call("mcp__loop__search_posts")
 
-	if got := ansi.Strip(c.content); got != want+"\n• Loop  search_posts" {
+	if got := ansi.Strip(c.content); got != want+"\n  •        │ Loop    search_posts" {
 		t.Fatal(got)
 	}
 }
@@ -68,7 +68,7 @@ func TestMCPBoundaries(t *testing.T) {
 	c.Update(read)
 
 	got := ansi.Strip(c.content)
-	if strings.Count(got, "Loop  read_post") != 5 || strings.Contains(got, "×2") || !strings.Contains(got, "Wiki  read_post") || !strings.Contains(got, "Bash  ×1") {
+	if strings.Count(got, "Loop    read_post") != 5 || strings.Contains(got, "×2") || !strings.Contains(got, "Wiki    read_post") || !strings.Contains(got, "│ Bash") {
 		t.Fatal(got)
 	}
 
@@ -95,7 +95,7 @@ func TestMCPResize(t *testing.T) {
 
 	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
 
-	if got := ansi.Strip(c.content); got != "• Loop  search_posts ×12" {
+	if got := ansi.Strip(c.content); got != "  •        │ Loop    search_posts ×12" {
 		t.Fatal(got)
 	}
 }
@@ -147,12 +147,12 @@ func TestMixedToolList(t *testing.T) {
 	call("bash", 1)
 	call("mcp__loop__search_posts", 6)
 
-	const want = `• Bash  ×2
-• MCP   tool_search ×3
-• Bash  ×1
-• Loop  search_posts ×4
-• Bash  ×1
-• Loop  search_posts ×6`
+	const want = `  •        │ Bash  ×2
+  •        │ MCP     tool_search ×3
+  •        │ Bash
+  •        │ Loop    search_posts ×4
+  •        │ Bash
+  •        │ Loop    search_posts ×6`
 	if got := ansi.Strip(c.content); got != want {
 		t.Fatal(got)
 	}
@@ -160,7 +160,28 @@ func TestMixedToolList(t *testing.T) {
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
 	c.Update(agent.ToolEvent{Name: "bash", Command: "cat main.go"})
 
-	if got := ansi.Strip(c.view.View()); !strings.HasPrefix(got, "• Bash  ×1 · cat main.go") || strings.Contains(got, "Loop") {
+	if got := ansi.Strip(c.view.View()); !strings.HasPrefix(got, "  •        │ Bash    cat main.go") || strings.Contains(got, "Loop") {
+		t.Fatal(got)
+	}
+}
+
+func TestToolColumnWidth(t *testing.T) {
+	c := testChat(t)
+	for _, name := range []string{"bash", "tool_search", "mcp__kaiten__get_card"} {
+		c.Update(agent.ToolEvent{Name: name, Command: "pwd"})
+	}
+
+	const want = `  •        │ Bash
+  •        │ MCP     tool_search
+  •        │ Kaiten  get_card`
+	if got := ansi.Strip(c.content); got != want {
+		t.Fatal(got)
+	}
+
+	c.view.Width = 15
+	c.Update(agent.ToolEvent{Name: "mcp__very_long_server__search"})
+
+	if got := ansi.Strip(c.content); !strings.HasPrefix(got, "• Bash\n• MCP   tool") {
 		t.Fatal(got)
 	}
 }
@@ -173,7 +194,7 @@ func TestToolStatusColumns(t *testing.T) {
 	}
 
 	line := ansi.Strip(c.content)
-	if !strings.HasPrefix(line, "○ Loop  search ×2") || !strings.HasSuffix(line, "2.0s") || ansi.StringWidth(line) != c.view.Width {
+	if line != "  ✗   2.0s │ Loop    search ×2" {
 		t.Fatal(line)
 	}
 
@@ -191,6 +212,19 @@ func TestToolLabelsShareColor(t *testing.T) {
 
 		c := testChat(t)
 
+		for _, details := range []bool{false, true} {
+			for _, done := range []int{0, 1} {
+				const name = "mcp__kaiten__get_card"
+
+				entries := []entry{{mcp: true, calls: []string{name}, tools: toolSummary{done: done}}}
+
+				line := toolBlock(entries, 80, true, details, false, theme.Appearance{})
+				if !strings.Contains(line, ink(blue, name)) {
+					t.Fatalf("MCP name color (details=%t, done=%d): %q", details, done, line)
+				}
+			}
+		}
+
 		for _, name := range []string{"bash", "tool_search", "mcp__kaiten__create_comment"} {
 			c.Update(agent.ToolEvent{Name: name, Command: "pwd"})
 			c.Update(agent.ToolFinished{Name: name, Success: true, Elapsed: time.Second})
@@ -201,7 +235,7 @@ func TestToolLabelsShareColor(t *testing.T) {
 			t.Fatalf("got %d lines: %q", len(lines), c.content)
 		}
 
-		for i, label := range []string{"Bash", "MCP ", "Kaiten"} {
+		for i, label := range []string{"Bash", "MCP", "Kaiten"} {
 			if !strings.Contains(lines[i], ink(blue, label)) || !strings.Contains(lines[i], ink(green, "✓")) {
 				t.Fatalf("unexpected styling: %q", lines[i])
 			}
@@ -336,7 +370,67 @@ func TestDetailedToolCallsAreSeparate(t *testing.T) {
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 
 	text := ansi.Strip(c.content)
-	if !strings.Contains(text, "✓ Bash  1/2") || !strings.Contains(text, "• Bash  2/2") || !strings.Contains(text, "$ echo one\n\n") {
+	if !strings.Contains(text, "✓   1.0s │ Bash  1/2") || !strings.Contains(text, "•        │ Bash  2/2") || !strings.Contains(text, "$ echo one\n\n") {
 		t.Fatal(text)
+	}
+}
+
+func TestMCPCallDetailCycle(t *testing.T) {
+	c := testChat(t)
+
+	const name = "mcp__kaiten__kaiten_get_card"
+	for _, args := range []string{`{"card_id":12}`, `{"card_id":34}`} {
+		c.Update(agent.ToolEvent{Name: name, Arguments: args})
+		c.Update(agent.ToolFinished{Name: name, Success: true, Elapsed: time.Second})
+	}
+
+	grouped := ansi.Strip(c.content)
+	if !strings.HasSuffix(grouped, "Kaiten  get_card ×2") {
+		t.Fatal(grouped)
+	}
+
+	next := func() string {
+		c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+		return ansi.Strip(c.content)
+	}
+	if brief := next(); strings.Count(brief, name) != 2 || strings.Contains(brief, "card_id") {
+		t.Fatal(brief)
+	}
+
+	parts := strings.Split(next(), name)
+	if len(parts) != 3 || !strings.Contains(parts[1], `"card_id": 12`) || !strings.Contains(parts[2], `"card_id": 34`) {
+		t.Fatal(parts)
+	}
+
+	if got := next(); got != grouped {
+		t.Fatal(got)
+	}
+}
+
+func TestGroupedClockColumn(t *testing.T) {
+	for _, elapsed := range []time.Duration{0, time.Second, time.Minute, 99 * time.Hour} {
+		status := toolSummary{live: elapsed}
+		line := ansi.Strip(status.groupedLine("Kaiten", "get_card", 1, 80, theme.Appearance{}))
+
+		prefix, _, ok := strings.Cut(line, "Kaiten")
+		if !ok || ansi.StringWidth(prefix) != 13 {
+			t.Fatal(line)
+		}
+	}
+}
+
+func TestToolColumnsAcrossModes(t *testing.T) {
+	c := testChat(t)
+	c.Update(agent.ToolEvent{Name: "bash", Command: "pwd"})
+	c.Update(agent.ToolFinished{Name: "bash", Success: true, Elapsed: time.Second})
+	c.Update(agent.ToolEvent{Name: "tool_search"})
+
+	for range 3 {
+		text := ansi.Strip(c.content)
+		if !strings.HasPrefix(text, "  ✓   1.0s │ Bash") || !strings.Contains(text, "\n  •        │ ") {
+			t.Fatal(text)
+		}
+
+		c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	}
 }

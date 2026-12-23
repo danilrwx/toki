@@ -30,6 +30,9 @@ func surfaceColor(name string, p *theme.Palette, background bool) string {
 		}
 
 		name = p[index-1]
+		if name == "" {
+			return ""
+		}
 	}
 
 	return colorSequence(name, background)

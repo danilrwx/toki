@@ -156,12 +156,8 @@ func (t *toolPanel) view(width, height, offset int) string {
 
 		start := max(0, min(t.selected-n/2, len(t.calls)-n))
 		for i, call := range t.calls[start : start+n] {
-			prefix := "   "
-			if start+i == t.selected {
-				prefix = terminal.Marker.Render(" ❯ ")
-			}
-
-			rows[i] = prefix + toolLabel(call, inner-3)
+			prefix := selectionPrefix(start+i == t.selected)
+			rows[i] = prefix + toolLabel(call, inner-selectionWidth)
 		}
 	} else {
 		title = toolLabel(t.calls[t.selected], max(1, inner-9))

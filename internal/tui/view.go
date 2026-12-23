@@ -105,6 +105,16 @@ func (c *chat) inputAreaTop() int {
 	return max(rows, c.height-c.inputAreaRows())
 }
 
+func (c *chat) inputLine(text string) string {
+	if text == "" {
+		return ""
+	}
+
+	box := c.inputSurface()
+
+	return strings.Repeat(" ", box.Left) + ansi.Truncate(text, max(1, box.Width-box.Left-box.Right), "…")
+}
+
 func (c *chat) viewScreen() string {
 	if c.drag != nil {
 		return c.drag.highlight()
@@ -213,10 +223,7 @@ func (c *chat) viewScreen() string {
 				item.detail = ""
 			}
 
-			name := "   " + label
-			if row.index == c.selected {
-				name = terminal.Marker.Render(" ❯ ") + terminal.Accent.Render(label)
-			}
+			name := panelSelection(label, row.index == c.selected)
 
 			if searchFrame {
 				rows = append(rows, panelRow(name, c.width))
@@ -263,12 +270,12 @@ func (c *chat) viewScreen() string {
 				}
 
 				line := terminal.Accent.Foreground(color).Render("• "+prefix) + queueItemText(item)
-				rows = append(rows, ansi.Truncate(line, c.width, "…"))
+				rows = append(rows, c.inputLine(line))
 			}
 		}
 
 		if both && h == 1 {
-			rows = append(rows, ansi.Truncate(ink(cyan, fmt.Sprintf("• Steering: %d", len(pending)))+" · "+ink(gold, fmt.Sprintf("Queued: %d", len(c.queue))), c.width, "…"))
+			rows = append(rows, c.inputLine(ink(cyan, fmt.Sprintf("• Steering: %d", len(pending)))+" · "+ink(gold, fmt.Sprintf("Queued: %d", len(c.queue)))))
 		} else {
 			n := min(len(pending), max((count+1)/2, count-len(c.queue)))
 			show("Steering", cyan, pending, n)
@@ -280,28 +287,35 @@ func (c *chat) viewScreen() string {
 		}
 
 		if h > count {
-			rows = append(rows, ansi.Truncate(terminal.Marker.Render("• Alt+↑")+terminal.Dim.Render(" manage pending messages"), c.width, "…"))
+			rows = append(rows, c.inputLine(terminal.Marker.Render("• Alt+↑")+terminal.Dim.Render(" manage pending messages")))
 		}
 	}
 
 	if c.activityRows() > 0 {
 		label := c.activityLabel()
 		if c.ibisShortcut() {
-			label = columns(label, menuHint("↓ Toki", c.width), c.width)
+			box := c.inputSurface()
+			label = columns(label, menuHint("↓ Toki", c.width), box.Width-box.Left-box.Right)
 		}
 
-		rows = append(rows, label)
+		rows = append(rows, c.inputLine(label))
 	}
 
 	rows = append(rows, c.ibisView()...)
 
-	hint := c.editorHint()
+	box := c.inputSurface()
+	if box.Top {
+		rows = append(rows, box.Rule())
+		box.Top = false
+	}
+
+	hint := c.inputLine(c.editorHint())
 	if len(c.images) > 0 && hint != "" {
 		rows = append(rows, hint)
 		hint = ""
 	}
 
-	rows = append(rows, c.editorView())
+	rows = append(rows, box.Frame(strings.Split(c.editor.View(), "\n")))
 	if hint != "" {
 		rows = append(rows, hint)
 	}
@@ -602,7 +616,7 @@ func (c *chat) editorHint() string {
 			label += " · Esc Remove last"
 		}
 
-		spacer = terminal.Dim.Render(ansi.Truncate("  "+label, c.width, "…"))
+		spacer = terminal.Dim.Render(ansi.Truncate(label, c.width, "…"))
 	}
 
 	if c.toast != nil && len(c.images) == 0 && !c.pasting && c.height >= 8 {

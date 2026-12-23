@@ -180,7 +180,7 @@ func TestBashDisplay(t *testing.T) {
 	c.execute("/bash")
 	check(false)
 
-	if !strings.Contains(c.View(), "Bash  ×1") {
+	if !strings.Contains(c.View(), "│ Bash") {
 		t.Fatal(c.View())
 	}
 }
@@ -198,7 +198,7 @@ func TestChatRoles(t *testing.T) {
 	c.add("! error")
 
 	view := ansi.Strip(c.View())
-	for _, want := range []string{"┃ проверь", "• Bash  ×1", "  ответ", "  ещё", "! error"} {
+	for _, want := range []string{"┃ проверь", "  •        │ Bash", "  ответ", "  ещё", "! error"} {
 		if !strings.Contains(view, want) {
 			t.Fatal(view)
 		}
@@ -386,7 +386,7 @@ func TestClearScreen(t *testing.T) {
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 
-	if v := c.View(); strings.Contains(v, "previous") || !strings.Contains(v, "Bash  ×1") {
+	if v := c.View(); strings.Contains(v, "previous") || !strings.Contains(v, "│ Bash") {
 		t.Fatal(v)
 	}
 }
@@ -1408,6 +1408,12 @@ func TestWidgetClick(t *testing.T) {
 	c.agent.Session().PromptTokens = 123
 	c.view.MouseWheelEnabled = true
 	c.setInput("draft")
+
+	rows := strings.Split(ansi.Strip(c.View()), "\n")
+	if last := rows[len(rows)-1]; last != ansi.Strip(c.status()) || strings.HasPrefix(last, " ") || ansi.StringWidth(last) != c.width {
+		t.Fatal(last)
+	}
+
 	c.mouse(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: c.width - 1, Y: c.height - 1})
 
 	if c.statsPanel == nil || c.editor.Value() != "draft" {
@@ -2306,5 +2312,77 @@ func TestPreviewTimeoutClearsPlaceholder(t *testing.T) {
 
 	if panel.loading || !strings.Contains(panel.recap, "timed out") {
 		t.Fatalf("stuck placeholder: %+v", panel)
+	}
+}
+
+func TestInputBlockPadding(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.send("work")
+	defer c.finish()
+
+	c.Update(terminal.ClipboardResult{Image: "fixture"})
+	c.appearance.Input.X = new(3)
+	c.appearance.Input.Rules = "top"
+	c.layout()
+	c.setInput("caption")
+	rows := strings.Split(ansi.Strip(c.View()), "\n")
+
+	n := slices.Index(rows, strings.Repeat("─", c.width))
+	if n < 1 || n+3 >= len(rows) || !strings.HasPrefix(rows[n+1], "   [Image]") || !strings.HasPrefix(rows[n+2], "   ┃ caption") {
+		t.Fatal(rows)
+	}
+
+	for _, i := range []int{n - 1, n + 1, n + 2, n + 3} {
+		if !strings.HasPrefix(rows[i], "   ") || strings.HasPrefix(rows[i], "    ") || ansi.StringWidth(rows[i]) > c.width-3 {
+			t.Fatal(rows[i])
+		}
+	}
+
+	if _, id := c.statusAt(2); id != "" {
+		t.Fatal(id)
+	}
+
+	if _, id := c.statusAt(3); id != config.WidgetModel {
+		t.Fatal(id)
+	}
+}
+
+func TestTranscriptNoticePadding(t *testing.T) {
+	c := testChat(t)
+	c.add("Cancelled")
+	c.add("Not sent · restored to draft")
+	c.add("! Warning\ncontinued")
+
+	if got := ansi.Strip(c.content); got != "  · Cancelled\n\n  · Not sent · restored to draft\n\n  ! Warning\n    continued" {
+		t.Fatal(got)
+	}
+
+	c.appearance.Reply.X = new(4)
+	c.reflow()
+
+	if got := ansi.Strip(c.content); !strings.HasSuffix(got, "    ! Warning\n      continued") {
+		t.Fatal(got)
+	}
+}
+
+func TestMenuGutters(t *testing.T) {
+	for _, width := range []int{36, 80} {
+		size := screenSize{width: width, height: 12}
+		inner, _ := panelSize(width, 11)
+		filter := new(choiceList).choiceFrame(size, "", nil)[0]
+		body := []string{filter, choiceRow{heading: "Other", count: 2}.title(inner), panelSelection("alpha", false), panelSelection("beta", true)}
+		rows := strings.Split(ansi.Strip(panelScreen("Menu", body, "", width, 11)), "\n")
+
+		edge := ""
+		if width == 80 {
+			edge = "│ "
+		}
+
+		for i, want := range []string{"Filter", "Other", "  alpha", "❯ beta"} {
+			if !strings.HasPrefix(rows[i+1], edge+want) || ansi.StringWidth(rows[i+1]) > width {
+				t.Fatal(rows[i+1])
+			}
+		}
 	}
 }
