@@ -33,7 +33,7 @@ func TestMCPDisplay(t *testing.T) {
 		call("mcp__loop__read_post")
 	}
 
-	const want = "  •        │ MCP     tool_search\n  •        │ Loop    search_posts ×4\n  •        │ Loop    read_post ×6"
+	const want = "  •        │ ×1 MCP tool_search\n  •        │ ×4 Loop search_posts\n  •        │ ×6 Loop read_post"
 	if got := ansi.Strip(c.content); got != want {
 		t.Fatalf("compact view:\n%s", got)
 	}
@@ -49,7 +49,7 @@ func TestMCPDisplay(t *testing.T) {
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	call("mcp__loop__search_posts")
 
-	if got := ansi.Strip(c.content); got != want+"\n  •        │ Loop    search_posts" {
+	if got := ansi.Strip(c.content); got != want+"\n  •        │ ×1 Loop search_posts" {
 		t.Fatal(got)
 	}
 }
@@ -68,7 +68,7 @@ func TestMCPBoundaries(t *testing.T) {
 	c.Update(read)
 
 	got := ansi.Strip(c.content)
-	if strings.Count(got, "Loop    read_post") != 5 || strings.Contains(got, "×2") || !strings.Contains(got, "Wiki    read_post") || !strings.Contains(got, "│ Bash") {
+	if strings.Count(got, "Loop read_post") != 5 || strings.Contains(got, "×2") || !strings.Contains(got, "Wiki read_post") || !strings.Contains(got, "│ Bash") {
 		t.Fatal(got)
 	}
 
@@ -89,13 +89,13 @@ func TestMCPResize(t *testing.T) {
 
 	c.Update(tea.WindowSizeMsg{Width: 16, Height: 12})
 
-	if ansi.StringWidth(c.content) > 16 || !strings.HasSuffix(ansi.Strip(c.content), "… ×12") {
+	if ansi.StringWidth(c.content) > 16 || !strings.HasPrefix(ansi.Strip(c.content), "• ×12 ") || !strings.HasSuffix(ansi.Strip(c.content), "…") {
 		t.Fatal(c.content)
 	}
 
 	c.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
 
-	if got := ansi.Strip(c.content); got != "  •        │ Loop    search_posts ×12" {
+	if got := ansi.Strip(c.content); got != "  •        │ ×12 Loop search_posts" {
 		t.Fatal(got)
 	}
 }
@@ -147,12 +147,12 @@ func TestMixedToolList(t *testing.T) {
 	call("bash", 1)
 	call("mcp__loop__search_posts", 6)
 
-	const want = `  •        │ Bash  ×2
-  •        │ MCP     tool_search ×3
-  •        │ Bash
-  •        │ Loop    search_posts ×4
-  •        │ Bash
-  •        │ Loop    search_posts ×6`
+	const want = `  •        │ ×2 Bash
+  •        │ ×3 MCP tool_search
+  •        │ ×1 Bash
+  •        │ ×4 Loop search_posts
+  •        │ ×1 Bash
+  •        │ ×6 Loop search_posts`
 	if got := ansi.Strip(c.content); got != want {
 		t.Fatal(got)
 	}
@@ -160,7 +160,7 @@ func TestMixedToolList(t *testing.T) {
 	c.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
 	c.Update(agent.ToolEvent{Name: "bash", Command: "cat main.go"})
 
-	if got := ansi.Strip(c.view.View()); !strings.HasPrefix(got, "  •        │ Bash    cat main.go") || strings.Contains(got, "Loop") {
+	if got := ansi.Strip(c.view.View()); !strings.HasPrefix(got, "  •        │ Bash cat main.go") || strings.Contains(got, "Loop") {
 		t.Fatal(got)
 	}
 }
@@ -172,8 +172,8 @@ func TestToolColumnWidth(t *testing.T) {
 	}
 
 	const want = `  •        │ Bash
-  •        │ MCP     tool_search
-  •        │ Kaiten  get_card`
+  •        │ MCP tool_search
+  •        │ Kaiten get_card`
 	if got := ansi.Strip(c.content); got != want {
 		t.Fatal(got)
 	}
@@ -181,7 +181,7 @@ func TestToolColumnWidth(t *testing.T) {
 	c.view.Width = 15
 	c.Update(agent.ToolEvent{Name: "mcp__very_long_server__search"})
 
-	if got := ansi.Strip(c.content); !strings.HasPrefix(got, "• Bash\n• MCP   tool") {
+	if got := ansi.Strip(c.content); !strings.HasPrefix(got, "• Bash\n• MCP tool") {
 		t.Fatal(got)
 	}
 }
@@ -194,7 +194,7 @@ func TestToolStatusColumns(t *testing.T) {
 	}
 
 	line := ansi.Strip(c.content)
-	if line != "  ✗   2.0s │ Loop    search ×2" {
+	if line != "  ✗   2.0s │ ×2 Loop search" {
 		t.Fatal(line)
 	}
 
@@ -385,7 +385,7 @@ func TestMCPCallDetailCycle(t *testing.T) {
 	}
 
 	grouped := ansi.Strip(c.content)
-	if !strings.HasSuffix(grouped, "Kaiten  get_card ×2") {
+	if !strings.HasSuffix(grouped, "│ ×2 Kaiten get_card") {
 		t.Fatal(grouped)
 	}
 
@@ -410,7 +410,7 @@ func TestMCPCallDetailCycle(t *testing.T) {
 func TestGroupedClockColumn(t *testing.T) {
 	for _, elapsed := range []time.Duration{0, time.Second, time.Minute, 99 * time.Hour} {
 		status := toolSummary{live: elapsed}
-		line := ansi.Strip(status.groupedLine("Kaiten", "get_card", 1, 80, theme.Appearance{}))
+		line := ansi.Strip(status.groupedLine("Kaiten", "get_card", 1, 0, 0, 80, theme.Appearance{}))
 
 		prefix, _, ok := strings.Cut(line, "Kaiten")
 		if !ok || ansi.StringWidth(prefix) != 13 {
@@ -432,5 +432,63 @@ func TestToolColumnsAcrossModes(t *testing.T) {
 		}
 
 		c.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+	}
+}
+
+func TestToolCountColumnGrowsWithinBlock(t *testing.T) {
+	c := testChat(t)
+	call := func(name string) { c.Update(agent.ToolEvent{Name: name}) }
+	check := func(want string) {
+		t.Helper()
+
+		if got := ansi.Strip(c.content); got != want {
+			t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+		}
+	}
+
+	call("tool_search")
+
+	const single = "  •        │ MCP tool_search"
+	check(single)
+
+	call("mcp__loop__search")
+	check("  •        │ MCP tool_search\n  •        │ Loop search")
+
+	call("mcp__loop__search")
+	check("  •        │ ×1 MCP tool_search\n  •        │ ×2 Loop search")
+
+	for range 8 {
+		call("mcp__loop__search")
+	}
+
+	check("  •        │ ×1  MCP tool_search\n  •        │ ×10 Loop search")
+
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
+	call("tool_search")
+
+	if got := ansi.Strip(c.view.View()); !strings.HasPrefix(got, single) {
+		t.Fatal(got)
+	}
+}
+
+func TestToolCountAndNameAppearance(t *testing.T) {
+	entries := []entry{
+		{mcp: true, calls: []string{"tool_search"}},
+		{mcp: true, calls: []string{"mcp__kaiten__get_card"}},
+		{mcp: true, calls: []string{"mcp__kaiten__get_card"}},
+	}
+
+	for _, tc := range []struct {
+		appearance theme.Appearance
+		first      string
+	}{
+		{theme.Appearance{}, "×1 MCP tool_search"},
+		{theme.Appearance{HideSingleToolCount: true}, "   MCP tool_search"},
+		{theme.Appearance{ToolColumn: 1}, "×1 MCP    tool_search"},
+	} {
+		want := "  •        │ " + tc.first + "\n  •        │ ×2 Kaiten get_card"
+		if got := ansi.Strip(toolBlock(entries, 80, false, false, true, tc.appearance)); got != want {
+			t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+		}
 	}
 }

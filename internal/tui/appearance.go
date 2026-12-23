@@ -227,7 +227,23 @@ func (e *appearanceEditor) rows() []appearanceRow {
 	pick("Left marker", &a.ToolMarker, theme.Markers)
 	toggle("Execution time", &a.HideToolTime, true)
 	pad("Group margin", &a.ToolMargin, 8)
-	number("Name width", &a.ToolColumn, []int{6, 8, 10, 12, 4})
+
+	nameWidth := "Compact"
+
+	switch a.ToolColumn {
+	case 0:
+	case 1:
+		nameWidth = "Auto"
+	default:
+		nameWidth = strconv.Itoa(a.ToolColumn)
+	}
+
+	add("Name width", nameWidth, func(step int) {
+		values := []int{0, 8, 10, 12, 4, 6, 1}
+		i := max(0, slices.Index(values, a.ToolColumn))
+		a.ToolColumn = values[(i+step+len(values))%len(values)]
+	})
+	toggle("Show ×1", &a.HideSingleToolCount, true)
 	add("Group divider", cmp.Or(a.ToolDivider, "middle"), func(step int) { a.ToolDivider = cycle(theme.ToolDividers, a.ToolDivider, step) })
 	toggle("Time before status", &a.ToolTimeFirst, false)
 	toggle("Group totals", &a.ToolTotals, false)

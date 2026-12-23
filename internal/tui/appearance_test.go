@@ -255,12 +255,13 @@ func TestAppearanceToolDisplayAndHighlight(t *testing.T) {
 	}
 	set("Group margin", 3)
 	set("Name width", 1)
+	set("Show ×1", 1)
 	set("Group divider", 1)
 	set("Time before status", 1)
 	set("Group totals", 1)
 
 	grouped := ansi.Strip(strings.Join(c.appearancePreview("Tools", 80, 15), "\n"))
-	if !strings.Contains(grouped, "  │   0.4s  ✓ Bash      git status") || !strings.Contains(grouped, "2 calls · 1.6s") {
+	if !strings.Contains(grouped, "  │   0.4s  ✓ Bash     git status") || !strings.Contains(grouped, "2 calls · 1.6s") {
 		t.Fatal(grouped)
 	}
 
@@ -293,7 +294,7 @@ func TestAppearanceToolDisplayAndHighlight(t *testing.T) {
 		t.Fatal(saved.UI, err)
 	}
 
-	if a := saved.UI.Appearance; a.ToolMargin == nil || *a.ToolMargin != 2 || a.ToolColumn != 8 || a.ToolDivider != "left" || !a.ToolTimeFirst || !a.ToolTotals || !a.OriginalTools || a.ToolIndent != 4 || a.ToolWidth != 120 {
+	if a := saved.UI.Appearance; a.ToolMargin == nil || *a.ToolMargin != 2 || a.ToolColumn != 8 || !a.HideSingleToolCount || a.ToolDivider != "left" || !a.ToolTimeFirst || !a.ToolTotals || !a.OriginalTools || a.ToolIndent != 4 || a.ToolWidth != 120 {
 		t.Fatal(a)
 	}
 

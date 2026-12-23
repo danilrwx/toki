@@ -165,7 +165,7 @@ func TestBashDisplay(t *testing.T) {
 		t.Helper()
 
 		v := c.View()
-		if (!strings.Contains(v, "Bash  ×2") && !strings.Contains(v, "Bash  1/2")) || strings.Contains(v, `$ ls`) != expanded || strings.Contains(v, `$ pwd`) != expanded {
+		if (!strings.Contains(v, "│ ×2 Bash") && !strings.Contains(v, "Bash  1/2")) || strings.Contains(v, `$ ls`) != expanded || strings.Contains(v, `$ pwd`) != expanded {
 			t.Fatal(v)
 		}
 	}

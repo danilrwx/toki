@@ -16,7 +16,6 @@ package tui
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -406,7 +405,7 @@ func toolTime(d time.Duration) string {
 	}
 }
 
-func (s toolSummary) prefix(count, width int, a theme.Appearance) string {
+func (s toolSummary) prefix(count, countWidth, width int, a theme.Appearance) string {
 	mark := ink(green, "✓")
 	icon := "✅"
 
@@ -453,6 +452,16 @@ func (s toolSummary) prefix(count, width int, a theme.Appearance) string {
 		prefix += " "
 	}
 
+	if countWidth > 0 {
+		label := ""
+		if count != 1 || !a.HideSingleToolCount {
+			label = "×" + strconv.Itoa(count)
+			prefix += terminal.Dim.Render(label)
+		}
+
+		prefix += strings.Repeat(" ", countWidth-ansi.StringWidth(label)+1)
+	}
+
 	return prefix
 }
 
@@ -468,21 +477,8 @@ func toolMargin(width int, a theme.Appearance) string {
 	return strings.Repeat(" ", chatInset(width))
 }
 
-func (s toolSummary) groupedLine(server, action string, count, width int, a theme.Appearance) string {
-	prefix := s.prefix(count, width, a)
-
-	column := cmp.Or(a.ToolColumn, 6)
-	if width < 32 {
-		column = 4
-	}
-
-	suffix := ""
-	if count > 1 {
-		suffix = fmt.Sprintf(" ×%d", count)
-		if action == "" {
-			suffix = " " + suffix
-		}
-	}
+func (s toolSummary) groupedLine(server, action string, count, countWidth, nameWidth, width int, a theme.Appearance) string {
+	prefix := s.prefix(count, countWidth, width, a)
 
 	label := toolName(server)
 	if server == "Agent" {
@@ -490,18 +486,61 @@ func (s toolSummary) groupedLine(server, action string, count, width int, a them
 	}
 
 	if action != "" {
-		label += strings.Repeat(" ", 2+max(0, column-ansi.StringWidth(server))) + terminal.Dim.Render(action)
+		label += strings.Repeat(" ", 1+max(0, nameWidth-ansi.StringWidth(server))) + terminal.Dim.Render(action)
 	}
 
-	room := max(0, width-ansi.StringWidth(prefix)-ansi.StringWidth(suffix))
-
-	return ansi.Truncate(prefix+ansi.Truncate(label, room, "…")+terminal.Dim.Render(suffix), width, "…")
+	return ansi.Truncate(prefix+label, width, "…")
 }
 
-func groupedTools(entries []entry, width int, a theme.Appearance) string {
-	var lines []string
+// In compact mode only adjacent calls to the same MCP tool share a row.
+func toolGroupSize(entries []entry) int {
+	first := entries[0]
+
+	n := 1
+	for first.mcp && first.childID == 0 && n < len(entries) && entries[n].mcp && entries[n].childID == 0 && entries[n].calls[0] == first.calls[0] {
+		n++
+	}
+
+	return n
+}
+
+func toolCountWidth(entries []entry, expanded, details bool) int {
+	largest := 1
+
+	for len(entries) > 0 {
+		n, count := 1, 1
+		if !expanded {
+			n = toolGroupSize(entries)
+
+			count = n
+		}
+
+		if !entries[0].mcp && (!expanded || !details) {
+			count = len(entries[0].calls)
+		}
+
+		largest = max(largest, count)
+		entries = entries[n:]
+	}
+
+	if largest == 1 {
+		return 0
+	}
+
+	return 1 + len(strconv.Itoa(largest))
+}
+
+func groupedTools(entries []entry, countWidth, width int, a theme.Appearance) string {
+	type toolRow struct {
+		server, action string
+		count          int
+		summary        toolSummary
+	}
+
+	var groups []toolRow
 
 	row := entries[0].row
+	nameWidth := 0
 
 	var (
 		total, done int
@@ -509,9 +548,9 @@ func groupedTools(entries []entry, width int, a theme.Appearance) string {
 	)
 
 	for len(entries) > 0 {
+		n := toolGroupSize(entries)
 		item := &entries[0]
 		item.row = row
-		entries = entries[1:]
 		count := len(item.calls)
 		summary := item.tools
 		server, action := "Bash", ""
@@ -524,16 +563,16 @@ func groupedTools(entries []entry, width int, a theme.Appearance) string {
 				server, action = "Agent", item.text
 			}
 
-			for item.childID == 0 && len(entries) > 0 && entries[0].mcp && entries[0].calls[0] == name {
-				entries[0].row = row
-				next := entries[0].tools
+			for i := 1; i < n; i++ {
+				entries[i].row = row
+				next := entries[i].tools
 				summary.done += next.done
 				summary.elapsed += next.elapsed
 				summary.live += next.live
 				summary.failed = summary.failed || next.failed
-				count++
-				entries = entries[1:]
 			}
+
+			count = n
 		} else {
 			quoted := make([]string, count)
 			for i, call := range item.calls {
@@ -543,11 +582,32 @@ func groupedTools(entries []entry, width int, a theme.Appearance) string {
 			action = terminal.ExpandTabs(strings.TrimPrefix(terminal.BashSummary(quoted), " · "))
 		}
 
-		lines = append(lines, summary.groupedLine(server, action, count, width, a))
+		entries = entries[n:]
+
+		if a.ToolColumn == 1 && action != "" {
+			nameWidth = max(nameWidth, ansi.StringWidth(server))
+		}
+
+		groups = append(groups, toolRow{server, action, count, summary})
 		row++
 		total += count
 		done += summary.done
 		elapsed += summary.elapsed
+	}
+
+	if a.ToolColumn > 1 {
+		nameWidth = a.ToolColumn
+	}
+
+	if width < 32 {
+		nameWidth = min(nameWidth, 4)
+	} else if a.ToolColumn == 1 {
+		nameWidth = min(nameWidth, 6)
+	}
+
+	lines := make([]string, 0, len(groups)+1)
+	for _, group := range groups {
+		lines = append(lines, group.summary.groupedLine(group.server, group.action, group.count, countWidth, nameWidth, width, a))
 	}
 
 	if a.ToolTotals && done == total && total > 1 {
@@ -566,11 +626,12 @@ func groupedTools(entries []entry, width int, a theme.Appearance) string {
 func toolBlock(entries []entry, width int, expanded, details, noColor bool, a theme.Appearance) string {
 	var lines []string
 
+	countWidth := toolCountWidth(entries, expanded, details)
 	if !expanded {
-		return groupedTools(entries, width, a)
+		return groupedTools(entries, countWidth, width, a)
 	}
 
-	indent := strings.Repeat(" ", ansi.StringWidth(toolSummary{}.prefix(1, width, a)))
+	indent := strings.Repeat(" ", ansi.StringWidth(toolSummary{}.prefix(1, countWidth, width, a)))
 	inner := max(1, width-len(indent))
 
 	row := entries[0].row
@@ -610,7 +671,7 @@ func toolBlock(entries []entry, width int, expanded, details, noColor bool, a th
 						status = item.tools
 					}
 
-					lines = append(lines, ansi.Truncate(status.prefix(1, width, a)+label, width, "…"))
+					lines = append(lines, ansi.Truncate(status.prefix(1, countWidth, width, a)+label, width, "…"))
 					row++
 
 					pad := indent[:max(0, len(indent)-2)]
@@ -621,7 +682,7 @@ func toolBlock(entries []entry, width int, expanded, details, noColor bool, a th
 				continue
 			}
 
-			lines = append(lines, item.tools.groupedLine("Bash", "", len(item.calls), width, a))
+			lines = append(lines, item.tools.groupedLine("Bash", "", len(item.calls), countWidth, 0, width, a))
 			row++
 
 			summaries := make([]string, 0, len(item.calls))
@@ -661,7 +722,7 @@ func toolBlock(entries []entry, width int, expanded, details, noColor bool, a th
 			label = toolName(label)
 		}
 
-		lines = append(lines, item.tools.prefix(1, width, a)+label)
+		lines = append(lines, item.tools.prefix(1, countWidth, width, a)+label)
 		row += 1 + strings.Count(line, "\n")
 
 		if details && item.arguments != "" {
