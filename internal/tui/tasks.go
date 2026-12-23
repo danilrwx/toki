@@ -199,27 +199,39 @@ func (c *chat) backWork() {
 	c.closeWork()
 }
 
-// The main chat is the first item in the same cycle as its subagents.
-func (c *chat) cycleAgent(step int) tea.Cmd {
-	list := c.taskList(true)
-	if len(list) == 0 {
-		return nil
-	}
-
-	index := 0
-	if p := c.taskPanel; p != nil && p.agents {
-		index = 1 + slices.IndexFunc(list, func(j agent.TaskInfo) bool { return j.ID == p.selected })
-	}
-
+// The main chat is first. Finished agents keep their place for navigation
+// from an open transcript, but are not destinations in the cycle.
+func adjacentAgent(list []agent.TaskInfo, current, step int) int {
 	n := len(list) + 1
-	next := (index + step + n) % n
+	index := 1 + slices.IndexFunc(list, func(j agent.TaskInfo) bool { return j.ID == current })
 
-	if next == 0 {
+	for distance := 1; distance < n; distance++ {
+		next := (index + step*distance + n) % n
+		if next == 0 {
+			return 0
+		}
+
+		j := list[next-1]
+		if j.Ended.IsZero() && !j.Stopped && !j.Failed {
+			return j.ID
+		}
+	}
+
+	return 0
+}
+
+func (c *chat) cycleAgent(step int) tea.Cmd {
+	current := 0
+	if p := c.taskPanel; p != nil && p.agents {
+		current = p.selected
+	}
+
+	id := adjacentAgent(c.taskList(true), current, step)
+	if id == 0 {
 		c.closeWork()
 		return nil
 	}
 
-	id := list[next-1].ID
 	if p := c.taskPanel; p != nil && p.agents && p.detail {
 		p.switchAgent(id)
 		return nil

@@ -101,7 +101,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		inAgentChat := screen == taskOverlay && c.taskPanel.agents && c.taskPanel.detail
 		inMainChat := screen == noOverlay && c.picker == "" && c.editor.Value() == "" && len(c.images) == 0 && c.editIndex == 0
 
-		if inAgentChat || inMainChat && len(c.taskList(true)) > 0 {
+		if inAgentChat || inMainChat {
 			if k.Type == tea.KeyLeft {
 				return c.cycleAgent(-1)
 			}

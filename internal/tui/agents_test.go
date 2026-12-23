@@ -186,23 +186,18 @@ func TestAgentNotificationWithoutBashTasks(t *testing.T) {
 	c.setInput("")
 	c.Update(tea.KeyMsg{Type: tea.KeyRight, Alt: true})
 
-	if c.taskPanel == nil || c.taskPanel.selected != panel.selected || c.taskPanel.offset != 2 {
-		t.Fatal("Alt+Right must reopen the first agent at its previous offset")
-	}
-
-	if !strings.Contains(ansi.Strip(c.View()), "Esc Main chat") {
-		t.Fatal("agent chat opened by Alt must advertise return to the main chat")
-	}
-
-	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
-
-	if c.taskPanel != nil {
-		t.Fatal("Esc from an agent opened by Alt must return directly to the main chat")
+	if c.taskPanel != nil || c.agentPanel.positions[panel.selected] != 2 {
+		t.Fatal("Alt+Right must skip the completed agent without losing its position")
 	}
 
 	c.setInput("/agents")
 	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.taskPanel == nil || !c.taskPanel.detail || c.taskPanel.offset != 2 {
+		t.Fatal("the completed agent must reopen from /agents at its previous position")
+	}
+
 	c.setInput("keep this draft")
 	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
 

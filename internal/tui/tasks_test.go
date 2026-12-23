@@ -265,3 +265,29 @@ func firstWorkResult(cmd tea.Cmd) tea.Msg {
 		msg = batch[0]()
 	}
 }
+
+func TestAdjacentAgentSkipsFinishedChats(t *testing.T) {
+	list := []agent.TaskInfo{
+		{ID: -1, Ended: time.Unix(1, 0)},
+		{ID: -2},
+		{ID: -3, Stopped: true},
+		{ID: -4, Failed: true},
+		{ID: -5},
+	}
+
+	for _, tc := range []struct{ current, step, want int }{
+		{0, 1, -2},
+		{0, -1, -5},
+		{-2, 1, -5},
+		{-2, -1, 0},
+		{-5, 1, 0},
+		{-5, -1, -2},
+		{-3, 1, -5},
+		{-3, -1, -2},
+		{-1, -1, 0},
+	} {
+		if got := adjacentAgent(list, tc.current, tc.step); got != tc.want {
+			t.Errorf("from %d, step %d: got %d, want %d", tc.current, tc.step, got, tc.want)
+		}
+	}
+}
