@@ -82,6 +82,11 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return tea.Suspend
 	}
 
+	if c.taskPanel != nil && !k.Paste && k.Type == tea.KeyEsc {
+		c.closeWork()
+		return nil
+	}
+
 	if c.ibis != nil {
 		switch k.String() {
 		case "pgup", "pgdown", "alt+pgup", "alt+pgdown", "ctrl+home", "ctrl+end":
@@ -92,6 +97,18 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	}
 
 	screen := c.activeOverlay()
+	if !k.Paste && k.Alt && (k.Type == tea.KeyLeft || k.Type == tea.KeyRight) {
+		inAgentChat := screen == taskOverlay && c.taskPanel.agents && c.taskPanel.detail
+		inMainChat := screen == noOverlay && c.picker == "" && c.editor.Value() == "" && len(c.images) == 0 && c.editIndex == 0
+
+		if inAgentChat || inMainChat && len(c.taskList(true)) > 0 {
+			if k.Type == tea.KeyLeft {
+				return c.cycleAgent(-1)
+			}
+
+			return c.cycleAgent(1)
+		}
+	}
 
 	if screen == appearanceOverlay {
 		return c.appearanceKey(k)
@@ -123,7 +140,10 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 
 		return nil
 	case taskOverlay:
-		c.taskKey(k.String())
+		if !k.Paste {
+			c.taskKey(k.String())
+		}
+
 		return nil
 	case asideOverlay:
 		c.btw.key(k, c.height)
@@ -438,21 +458,21 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 		if !k.Paste {
 			if c.cancel != nil {
 				if id := c.agent.DetachChild(); id != 0 {
-					return c.showNotice(fmt.Sprintf("Background agent a%d · /tasks", id))
+					return c.showNotice(fmt.Sprintf("Background agent a%d · /agents", id))
 				}
 			}
 
 			if c.tasks == nil && c.cfg.Agents.Enabled && c.agent.Children() != nil && len(c.agent.Children().List()) > 0 {
-				return c.openTasks()
+				return c.openWork(true)
 			}
 		}
 
 		if c.tasks != nil && !k.Paste {
 			if id := c.tasks.Detach(); id != 0 {
-				return c.showNotice(fmt.Sprintf("Background task %d · /tasks", id))
+				return c.showNotice(fmt.Sprintf("Background job %d · /jobs", id))
 			}
 
-			return c.openTasks()
+			return c.openWork(false)
 		}
 	case "ctrl+d":
 		if c.modelMenu() && len(c.menu) > 0 {

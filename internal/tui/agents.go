@@ -11,7 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/terminal"
 )
@@ -37,11 +39,16 @@ func (c *chat) listenChildren() tea.Cmd {
 	}
 }
 
-func (c *chat) taskList() []agent.TaskInfo {
-	var list []agent.TaskInfo
-	if c.tasks != nil {
-		list = c.tasks.List()
+func (c *chat) taskList(agents bool) []agent.TaskInfo {
+	if !agents {
+		if c.tasks != nil {
+			return c.tasks.List()
+		}
+
+		return nil
 	}
+
+	var list []agent.TaskInfo
 
 	if pool := c.agent.Children(); pool != nil {
 		for _, j := range pool.List() {
@@ -52,43 +59,58 @@ func (c *chat) taskList() []agent.TaskInfo {
 	return list
 }
 
-func (c *chat) childTranscript(id int) string {
-	var lines []string
-
-	pool := c.agent.Children()
-	if pool == nil {
-		return ""
-	}
-
-	for _, j := range pool.List() {
-		if j.ID == id {
-			if j.Interrupted {
-				lines = append(lines, "Interrupted · verify effects before retrying")
-			}
-
-			lines = append(lines, fmt.Sprintf("a%d · %s · %s · %d requests%s", id, j.Model, cmp.Or(j.Complexity, "inherit"), j.Usage.Requests, tokenStats(j.Usage)), j.Task)
-			if j.Failed && !j.Interrupted {
-				lines = append(lines, j.Result)
+func (c *chat) childTranscript(id, width, height int) *transcript {
+	if pool := c.agent.Children(); pool != nil {
+		for _, job := range pool.List() {
+			if job.ID == id {
+				return c.childHistory(job, pool.Transcript(id), width, height)
 			}
 		}
 	}
 
-	for _, e := range pool.Transcript(id) {
-		switch e.Kind {
-		case agent.UserEntry:
-			lines = append(lines, "❯ "+e.Text)
-		case agent.CommandEntry:
-			lines = append(lines, "$ "+e.Text)
-		case agent.ResultEntry:
-			lines = append(lines, e.Arguments, e.Text)
-		case agent.FailureEntry:
-			lines = append(lines, "! "+e.Text)
-		case agent.AnswerEntry:
-			lines = append(lines, e.Text)
-		}
+	return c.childHistory(agent.ChildInfo{}, nil, width, height)
+}
+
+func (c *chat) childHistory(job agent.ChildInfo, entries []agent.Entry, width, height int) *transcript {
+	t := transcript{
+		appearance: c.appearance, palette: c.palette, codeBackground: c.codeBackground,
+		promptBackground: c.promptBackground, noColor: c.noColor,
+		view: viewport.New(width, height),
+	}
+	if p := c.taskPanel; p != nil {
+		t.expanded, t.toolDetails = p.tools > 0, p.tools == 2
 	}
 
-	return strings.Join(lines, "\n")
+	if (len(entries) == 0 || entries[0].Kind != agent.UserEntry) && job.Task != "" {
+		entries = append([]agent.Entry{{Kind: agent.UserEntry, Text: job.Task}}, entries...)
+	}
+
+	failed := false
+
+	for _, e := range entries {
+		e.Text = ansi.Strip(e.Text)
+		if agent.PossibleSecret(e.Text) {
+			e.Text = "[Possible secret hidden]"
+		}
+
+		failed = failed || e.Kind == agent.FailureEntry
+		t.appendHistoryEntry(e)
+	}
+
+	if job.Interrupted {
+		t.thread = append(t.thread, entry{prefix: "!", text: "Interrupted · verify effects before retrying"})
+	} else if job.Failed && !failed && job.Result != "" {
+		text := strings.Join(taskTextLines(job.Result, width, "Failed"), "\n")
+		t.thread = append(t.thread, entry{prefix: "!", text: text})
+	}
+
+	if len(t.thread) == 0 {
+		t.thread = append(t.thread, entry{prefix: "·", text: "No transcript yet"})
+	}
+
+	t.reflow()
+
+	return &t
 }
 
 type routeEditor struct {
@@ -172,7 +194,7 @@ func (c *chat) routeView() string {
 	return panelScreen("Agents · "+singleLine(p.alias), rows, "Space Assign · ←→ Reasoning · Ctrl+S Save · Esc Cancel", c.width, c.height)
 }
 
-func (c *chat) recordAgent(id int, task, args string) {
+func (c *transcript) recordAgent(id int, task, args string) {
 	c.thread = append(c.thread, entry{mcp: true, childID: id, arguments: safeToolArguments(args), text: singleLine(strings.Map(terminal.Clean, task)), calls: []string{"agent"}})
 	if agent.PossibleSecret(task) {
 		c.thread[len(c.thread)-1].text = "[hidden]"

@@ -158,29 +158,45 @@ func (c *chat) viewScreen() string {
 	case queueOverlay: // Draw inline above the composer.
 	}
 
+	return c.chatScreen(&c.transcript, false)
+}
+
+func (c *chat) chatScreen(history *transcript, readOnly bool) string {
 	var rows []string
 
-	asideHeight := c.asideRows(c.inputAreaRows())
-	top := c.inputAreaTop() - asideHeight
+	asideHeight := 0
+	top := c.height - c.statusRows()
 
-	switch height := c.visibleRows(); {
-	case c.showMascot():
+	var hints []string
+	if readOnly {
+		hints = c.agentChatHints()
+		top -= len(hints)
+	} else {
+		asideHeight = c.asideRows(c.inputAreaRows())
+		top = c.inputAreaTop() - asideHeight
+	}
+
+	switch height := history.visibleRows(); {
+	case !readOnly && c.showMascot():
 		rows = append(rows, c.mascot(top))
 	case height > 0:
-		v := c.view
+		v := history.view
 		v.Height = height
 
-		hint := ""
-		if !c.view.AtBottom() {
-			hint = terminal.Dim.Render(ansi.Truncate("↓ Ctrl+End · latest", c.width, "…"))
+		rows = append(rows, strings.Split(v.View(), "\n")...)
+		if !history.view.AtBottom() {
+			rows = append(rows, terminal.Dim.Render(ansi.Truncate("↓ Ctrl+End · latest", c.width, "…")))
 		}
 
-		rows = append(rows, v.View(), hint)
-		for range top - height - 1 {
+		for len(rows) < top {
 			rows = append(rows, "")
 		}
 	default:
 		rows = make([]string, top)
+	}
+
+	if readOnly {
+		return c.finishChatScreen(append(rows, hints...))
 	}
 
 	if asideHeight > 0 {
@@ -320,6 +336,25 @@ func (c *chat) viewScreen() string {
 		rows = append(rows, hint)
 	}
 
+	return c.finishChatScreen(rows)
+}
+
+func (c *chat) agentChatHints() []string {
+	const shortcuts = "Esc Main chat · Enter Agents · Alt+←/→ Switch · Ctrl+O Tools · Ctrl+N/P Line · Ctrl+D/U Half page · Ctrl+F/B Page"
+
+	box := c.inputSurface()
+	width := max(1, box.Width-box.Left-box.Right)
+	lines := strings.Split(ansi.Wrap(menuHint(shortcuts, len(shortcuts)*2), width, ""), "\n")
+	lines = lines[:min(len(lines), max(1, c.height-c.statusRows()-2))]
+
+	for i, line := range lines {
+		lines[i] = c.inputLine(line)
+	}
+
+	return lines
+}
+
+func (c *chat) finishChatScreen(rows []string) string {
 	if c.statusRows() > 0 {
 		rows = append(rows, c.status())
 	}

@@ -94,6 +94,7 @@ type chat struct {
 	routes            *routeEditor
 	tasks             *agent.Tasks
 	taskPanel         *taskPanel
+	agentPanel        *taskPanel
 	taskReady         bool
 	taskListening     *agent.Tasks
 	confirmRecapModel string
@@ -477,6 +478,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		defer c.syncBackgrounds()
 	}
 
+	if key, ok := extendedKey(msg); ok {
+		msg = key
+	}
+
 	var cmd tea.Cmd
 
 	wasDraftOnly := c.operation.draftOnly()
@@ -796,16 +801,14 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.cacheAlerts()
 		}
 	case tea.MouseMsg:
-		if c.taskPanel != nil {
-			break
-		}
-
 		c.lastActive = time.Now()
 		if c.ibis != nil && m.Button != tea.MouseButtonWheelUp && m.Button != tea.MouseButtonWheelDown {
 			break
 		}
 
 		switch c.activeOverlay() {
+		case taskOverlay:
+			cmd = c.taskMouse(m)
 		case diagOverlay:
 			if c.view.MouseWheelEnabled {
 				switch m.Button {
@@ -905,11 +908,6 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.drag = nil
 		cmd = c.key(m)
 	default:
-		if isCtrlEnter(msg) {
-			cmd = c.key(tea.KeyMsg{Type: tea.KeyCtrlQ})
-			break
-		}
-
 		before := c.editor.Value()
 
 		c.editor, cmd = c.editor.Update(msg)
@@ -940,7 +938,7 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if r, ok := msg.(result); ok && r.err != nil {
 				c.taskReady = false
 				if c.tasks != nil && len(c.tasks.Events()) > 0 || len(c.agent.ChildEvents()) > 0 {
-					c.add("Background events not sent · inspect /tasks")
+					c.add("Background events not sent · inspect /jobs or /agents")
 				}
 			} else if _, key := msg.(tea.KeyMsg); !key || cmd == nil {
 				cmd = tea.Batch(cmd, c.deliverTasks())

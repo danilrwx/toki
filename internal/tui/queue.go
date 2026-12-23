@@ -319,20 +319,29 @@ func (c *chat) continueWork(ok bool) tea.Cmd {
 }
 
 // Bubble Tea v1 exposes unrecognized CSI sequences as a printable byte list.
-// Only check non-key messages: pasted text must never trigger this shortcut.
-func isCtrlEnter(msg tea.Msg) bool {
+// Only check non-key messages: pasted text must never trigger shortcuts.
+func extendedKey(msg tea.Msg) (tea.KeyMsg, bool) {
+	if _, ok := msg.(tea.KeyMsg); ok {
+		return tea.KeyMsg{}, false
+	}
+
 	seq, ok := msg.(fmt.Stringer)
 	if !ok {
-		return false
+		return tea.KeyMsg{}, false
 	}
 
 	switch seq.String() {
 	case "?CSI[49 51 59 53 117]?", // CSI 13;5u (CSI-u)
 		"?CSI[50 55 59 53 59 49 51 126]?": // CSI 27;5;13~ (xterm)
-		return true
+		return tea.KeyMsg{Type: tea.KeyCtrlQ}, true
+	case "?CSI[50 55 117]?", // CSI 27u
+		"?CSI[50 55 59 49 117]?",          // CSI 27;1u
+		"?CSI[50 55 59 49 58 49 117]?",    // CSI 27;1:1u (press, not release)
+		"?CSI[50 55 59 49 59 50 55 126]?": // CSI 27;1;27~ (xterm)
+		return tea.KeyMsg{Type: tea.KeyEsc}, true
 	}
 
-	return false
+	return tea.KeyMsg{}, false
 }
 
 func (c *chat) queueHeight() int {

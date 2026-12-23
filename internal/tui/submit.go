@@ -103,7 +103,7 @@ func (c *chat) submitCommand(value string) tea.Cmd {
 
 	name = canonicalCommand(name)
 	switch name {
-	case "/paste", "/queue", "/steer", "/clip", "/copy", "/ibis":
+	case "/paste", "/queue", "/steer", "/clip", "/copy", "/ibis", "/jobs", "/agents":
 		return c.execute(command)
 	}
 

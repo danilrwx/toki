@@ -55,7 +55,7 @@ Use an isolated HOME. Do not contact a model or publish the changes.
   consume it once in the parent journal. Test idle and busy delivery, partial
   writes and cancellation races. Never poll the model. Stop and join all
   children before session switch, lock release or skill cleanup.
-- Combine typed rows in `/tasks`, not executors. Enter opens a read-only
+- Keep child agents in `/agents` and background commands in `/jobs`. Enter opens a read-only
   transcript, Ctrl+S stops work, Esc returns. Use purple Agent rows, task prefix,
   elapsed time and status. Ctrl+O cycles through model, complexity, calls and
   usage, then task details. `/settings` controls policies, limits and routes.

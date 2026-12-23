@@ -98,18 +98,22 @@ func (s *selection) track(m tea.MouseMsg) {
 }
 
 func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
+	return c.selectHistoryText(m, &c.transcript, false)
+}
+
+func (c *chat) selectHistoryText(m tea.MouseMsg, history *transcript, readOnly bool) tea.Cmd {
 	if m.Action == tea.MouseActionPress {
 		c.flash = nil
 		c.drag = nil
 		drag := &selection{screen: c.View(), start: m, end: m}
 
-		height := c.visibleRows()
-		if m.Y >= 0 && m.Y < height && c.content != "" {
-			drag.history = &selectionHistory{content: c.content, offset: c.view.YOffset, height: height, width: c.view.Width}
+		height := history.visibleRows()
+		if m.Y >= 0 && m.Y < height && history.content != "" {
+			drag.history = &selectionHistory{content: history.content, offset: history.view.YOffset, height: height, width: history.view.Width}
 		}
 
 		if m.Button == tea.MouseButtonLeft && m.Y >= 0 && m.Y < height {
-			if button, ok := c.buttons[c.view.YOffset+m.Y]; ok && m.X >= button.Start && m.X < button.End {
+			if button, ok := history.buttons[history.view.YOffset+m.Y]; ok && m.X >= button.Start && m.X < button.End {
 				drag.button = &button
 			}
 		}
@@ -137,7 +141,7 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 		return c.copyClipboard(b.Text, true)
 	}
 
-	if m.Action == tea.MouseActionRelease && c.drag.start.Button == tea.MouseButtonLeft && !c.drag.moved && c.modelMenu() && (c.cancel == nil || c.operation == answering) && c.drag.start.X == m.X && c.drag.start.Y == m.Y && c.drag.end.X == m.X && c.drag.end.Y == m.Y {
+	if !readOnly && m.Action == tea.MouseActionRelease && c.drag.start.Button == tea.MouseButtonLeft && !c.drag.moved && c.modelMenu() && (c.cancel == nil || c.operation == answering) && c.drag.start.X == m.X && c.drag.start.Y == m.Y && c.drag.end.X == m.X && c.drag.end.Y == m.Y {
 		row := m.Y - c.inputAreaTop()
 
 		n := c.visible()
@@ -174,7 +178,7 @@ func (c *chat) selectText(m tea.MouseMsg) tea.Cmd {
 	}
 
 	if quote {
-		if c.picker == "" {
+		if !readOnly && c.picker == "" {
 			c.quoteDraft(text)
 		}
 
@@ -224,8 +228,13 @@ func (c *chat) flashLine(screen string) string {
 		return screen
 	}
 
-	y := c.flash.row - c.view.YOffset
-	if y < 0 || y >= c.visibleRows() {
+	history := &c.transcript
+	if p := c.taskPanel; p != nil && p.agents && p.detail {
+		history = c.agentTaskHistory(p)
+	}
+
+	y := c.flash.row - history.view.YOffset
+	if y < 0 || y >= history.visibleRows() {
 		return screen
 	}
 

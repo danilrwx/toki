@@ -4,6 +4,7 @@
 package tui
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -30,7 +31,7 @@ func TestBackgroundNotification(t *testing.T) {
 				t.Error("missing background tool")
 			}
 
-			_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"job","type":"function","function":{"name":"background","arguments":"{\"action\":\"start\",\"command\":\"echo LOCAL$((2+3)); exit 7\"}"}}]},"finish_reason":"tool_calls"}]}`)
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"job","type":"function","function":{"name":"background","arguments":"{\"action\":\"start\",\"command\":\"seq 120; echo LOCAL$((2+3)); exit 7\"}"}}]},"finish_reason":"tool_calls"}]}`)
 
 			return
 		case 3:
@@ -72,16 +73,58 @@ func TestBackgroundNotification(t *testing.T) {
 		t.Fatal("missing completion")
 	}
 
-	c.setInput("draft")
-	c.openTasks()
+	_ = c.begin(answering, func(context.Context) tea.Msg { return nil })
+	defer c.finish()
+
+	c.setInput("/jobs")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.taskPanel == nil || c.cancel == nil || c.editor.Value() != "" {
+		t.Fatal("/jobs did not open during the response", c.View())
+	}
+
 	c.taskKey("enter")
 
 	if !strings.Contains(c.View(), "LOCAL5") || calls.Load() != 2 {
 		t.Fatal(c.View())
 	}
 
-	c.taskKey("esc")
-	c.taskKey("esc")
+	_, page := panelSize(c.width, c.height)
+	page = max(1, page-1)
+
+	for _, tc := range []struct {
+		key  tea.KeyType
+		want int
+	}{
+		{tea.KeyCtrlU, (page + 1) / 2},
+		{tea.KeyCtrlB, (page+1)/2 + page},
+		{tea.KeyCtrlF, (page + 1) / 2},
+		{tea.KeyCtrlD, 0},
+		{tea.KeyCtrlF, 0},
+	} {
+		c.key(tea.KeyMsg{Type: tc.key})
+
+		if c.taskPanel.offset != tc.want || c.cancel == nil {
+			t.Fatalf("%v: offset %d, want %d", tc.key, c.taskPanel.offset, tc.want)
+		}
+	}
+
+	for range 200 {
+		c.key(tea.KeyMsg{Type: tea.KeyCtrlB})
+	}
+
+	if view := ansi.Strip(c.View()); !strings.Contains(view, "Job 1 · Exit 7") || !strings.Contains(view, "Output · lines 1–") {
+		t.Fatal(view)
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if c.cancel == nil || c.taskPanel != nil {
+		t.Fatal("closing /jobs interrupted the response or left the panel open")
+	}
+
+	c.finish()
+	c.setInput("draft")
 	c.taskListening = c.tasks
 
 	_, cmd := c.Update(taskWake{c.tasks})
@@ -90,10 +133,7 @@ func TestBackgroundNotification(t *testing.T) {
 	}
 	defer c.finish()
 
-	batch := cmd().(tea.BatchMsg)
-	work := batch[0]().(tea.BatchMsg)
-	msg := work[0]()
-	c.Update(msg)
+	c.Update(firstWorkResult(cmd))
 
 	if calls.Load() != 3 || c.editor.Value() != "draft" || c.lastAnswer != "ok" {
 		t.Fatal(calls.Load(), c.editor.Value(), c.lastAnswer)
@@ -127,7 +167,7 @@ func TestBackgroundTasksToggle(t *testing.T) {
 	}
 
 	c.Update(taskWake{old})
-	c.setInput("/tasks")
+	c.setInput("/jobs")
 
 	if c.taskReady || len(c.menu) > 0 {
 		t.Fatal("disabled tasks still active", c.menu)
@@ -153,5 +193,69 @@ func TestBackgroundToolLabel(t *testing.T) {
 		if !strings.Contains(text, "Monitor") || strings.Contains(text, "Bash background") || strings.Contains(text, "MCP background") || !expanded && !strings.Contains(text, "Demo background") {
 			t.Fatal(text)
 		}
+	}
+}
+
+func TestTasksDuringResponseWithoutJobs(t *testing.T) {
+	c := testChat(t)
+
+	_ = c.begin(answering, func(context.Context) tea.Msg { return nil })
+	defer c.finish()
+
+	before := len(c.thread)
+	for range 2 {
+		c.setInput("/jobs")
+		c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+		if len(c.thread) != before || c.toast == nil || c.toast.text != "No background jobs" || c.cancel == nil {
+			t.Fatal(c.View())
+		}
+	}
+}
+
+func TestJobsAndAgentsReplaceTasks(t *testing.T) {
+	c := testChat(t)
+	for _, name := range []string{"/jobs", "/agents"} {
+		c.setInput(name)
+
+		if len(c.menu) == 0 || c.menu[0].value != name {
+			t.Fatalf("missing %s in command menu", name)
+		}
+	}
+
+	c.setInput("/tasks")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.taskPanel != nil || !strings.Contains(c.content, "Unknown command") {
+		t.Fatal("/tasks must not be an alias", c.View())
+	}
+}
+
+func TestAgentSwitchRestoresScrollPosition(t *testing.T) {
+	p := taskPanel{selected: -1, offset: 7, positions: make(map[int]int)}
+	p.switchAgent(-2)
+
+	if p.selected != -2 || p.offset != 0 {
+		t.Fatal(p)
+	}
+
+	p.offset = 4
+	p.switchAgent(-1)
+
+	if p.selected != -1 || p.offset != 7 || p.positions[-2] != 4 {
+		t.Fatal(p)
+	}
+}
+
+// The work is first; pulse commands may be batched with it.
+func firstWorkResult(cmd tea.Cmd) tea.Msg {
+	msg := cmd()
+	for {
+		batch, ok := msg.(tea.BatchMsg)
+		if !ok {
+			return msg
+		}
+
+		msg = batch[0]()
 	}
 }

@@ -49,7 +49,8 @@ var commands = []choice{
 	{"/session", "Current session and model"},
 	{"/retry", "Retry a failed request · no tools after execution"},
 	{"/tools", "Inspect individual tool results in this chat"},
-	{"/tasks", "Inspect or stop agents, Bash and monitors · Ctrl+B"},
+	{"/jobs", "Inspect or stop background Bash and monitors · Ctrl+B"},
+	{"/agents", "Switch between subagent chats"},
 	{"/search", "Find messages in this chat"},
 	{"/btw", "Ask even while Toki answers · 1 request, no tools"},
 	{"/reload", "Reload config, skills and MCP"},
@@ -165,7 +166,7 @@ func (c *chat) suggest() {
 		name = strings.ToLower(name)
 
 		for _, item := range commands {
-			if item.value == "/tasks" && !c.cfg.BackgroundTasksEnabled() && !c.cfg.Agents.Enabled && (c.agent.Children() == nil || len(c.agent.Children().List()) == 0) {
+			if item.value == "/jobs" && !c.cfg.BackgroundTasksEnabled() {
 				continue
 			}
 

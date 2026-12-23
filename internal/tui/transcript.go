@@ -310,6 +310,41 @@ func (c *transcript) reflow() {
 	}
 }
 
+func (c *transcript) appendHistoryEntry(item agent.Entry) {
+	switch item.Kind {
+	case agent.UserEntry:
+		c.thread = append(c.thread, promptEntry(item.Text, len(item.Images)))
+	case agent.AnswerEntry:
+		c.appendReply(item.Text)
+
+		if item.Reply != nil {
+			c.thread = append(c.thread, replyEntry(*item.Reply))
+		}
+	case agent.FailureEntry:
+		label := strings.Map(terminal.Clean, item.Text)
+		if item.RanTool {
+			label += " · commands may already have run"
+		}
+
+		c.thread = append(c.thread, entry{prefix: "!", text: label})
+	case agent.ShellEntry:
+		c.thread = append(c.thread, entry{prefix: "·", text: strings.Map(terminal.Clean, item.Text)})
+	case agent.CommandEntry:
+		c.recordCommand("$ " + item.Text)
+	case agent.ResultEntry:
+		if item.Finished != nil {
+			if item.Finished.ChildID != 0 {
+				c.recordAgent(item.Finished.ChildID, item.Finished.Task, item.Arguments)
+			} else if item.Finished.Name != "bash" {
+				c.recordTool(item.Finished.Name, true)
+				c.thread[len(c.thread)-1].arguments = safeToolArguments(item.Arguments)
+			}
+
+			c.finishTool(*item.Finished)
+		}
+	}
+}
+
 func (c *transcript) recordCommand(line string) {
 	c.recordTool(line, false)
 }

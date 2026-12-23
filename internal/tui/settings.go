@@ -44,7 +44,7 @@ var settingLabels = map[string]string{
 	"discovery":        "Skill discovery",
 	"appearance":       "Appearance",
 	"ibis_shortcut":    "Toki game shortcut",
-	"background_tasks": "Background tasks",
+	"background_tasks": "Background jobs",
 	"resume":           "Resume last viewed", "statusline": "Status line", "model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
 	"code_background": "Code background", "prompt_background": "Prompt background", "input_background": "Input background", "transparent_background": "Transparent background", "welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "action": "When context fills", "extended": "Extended context",
 }
