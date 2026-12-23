@@ -13,6 +13,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/danilrwx/toki/internal/agent"
 )
 
@@ -137,5 +138,20 @@ func TestBackgroundTasksToggle(t *testing.T) {
 	saved, err = c.cfg.Paths.Inspect(c.cfg.Path)
 	if err != nil || !saved.BackgroundTasksEnabled() || c.tasks == nil || c.tasks == old {
 		t.Fatal("enable", err)
+	}
+}
+
+func TestBackgroundToolLabel(t *testing.T) {
+	c := testChat(t)
+	c.recordTool("background", true)
+	c.recordTool("mcp__demo__background", true)
+
+	for _, expanded := range []bool{false, true} {
+		block := toolBlock(c.thread, 90, expanded, false, true, c.appearance)
+
+		text := strings.Join(strings.Fields(ansi.Strip(block)), " ")
+		if !strings.Contains(text, "Monitor") || strings.Contains(text, "Bash background") || strings.Contains(text, "MCP background") || !expanded && !strings.Contains(text, "Demo background") {
+			t.Fatal(text)
+		}
 	}
 }

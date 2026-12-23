@@ -125,6 +125,10 @@ func toolLabel(call agent.ToolRecord, width int) string {
 		if call.Command != "" && !agent.PossibleSecret(call.Command) {
 			label += "  " + terminal.Dim.Render(singleLine(call.Command))
 		}
+	} else if call.Name == "background" {
+		label = toolName("Monitor")
+	} else if call.Name == "agent" {
+		label = ink(violet, "Agent")
 	} else if rest, ok := strings.CutPrefix(singleLine(call.Name), "mcp__"); ok {
 		label = toolName("MCP") + "   " + terminal.Dim.Render(strings.Replace(rest, "__", " · ", 1))
 	}

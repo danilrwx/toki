@@ -374,6 +374,10 @@ func (c *transcript) finishTool(done agent.ToolFinished) {
 }
 
 func toolParts(name string) (string, string) {
+	if name == "background" {
+		return "Monitor", ""
+	}
+
 	if rest, ok := strings.CutPrefix(name, "mcp__"); ok {
 		if id, action, found := strings.Cut(rest, "__"); found && id != "" && action != "" && !strings.Contains(action, "__") {
 			if short, ok := strings.CutPrefix(action, id+"_"); ok && short != "" {
@@ -640,6 +644,10 @@ func toolBlock(entries []entry, width int, expanded, details, noColor bool, a th
 		}
 
 		name := item.calls[0]
+		if name == "background" {
+			name = "Monitor"
+		}
+
 		if item.childID != 0 {
 			name = "Agent  " + agentSummary(item)
 		}
