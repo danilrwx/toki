@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -26,6 +27,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/danilrwx/toki/internal/diag"
 )
 
 func TestRepairArguments(t *testing.T) {
@@ -145,5 +148,27 @@ func TestRejectedCallHistory(t *testing.T) {
 				t.Fatalf("reopened: %q, ran tool: %t, want %q without execution", failure.Text, failure.RanTool, tc.want)
 			}
 		})
+	}
+}
+
+// Both classifiers must pick the same wrapped error, whatever the nesting order.
+func TestRejectedCallClassification(t *testing.T) {
+	for _, tc := range []struct {
+		err     error
+		message string
+		reason  diag.Reason
+	}{
+		{fmt.Errorf("%w: %w", errAgentCall, errArguments), "Invalid agent call", diag.RejectedReason},
+		{fmt.Errorf("%w: %w", errAgentCall, errRemote), "Invalid agent call", diag.RejectedReason},
+		{fmt.Errorf("%w: %w", errArguments, errAgentCall), "Invalid agent call", diag.RejectedReason},
+		{fmt.Errorf("%w: %w", errRemote, errArguments), "Invalid MCP call", diag.RemoteReason},
+	} {
+		if got := safeFailure(tc.err); got != tc.message {
+			t.Fatalf("got %q, want %q", got, tc.message)
+		}
+
+		if _, reason := diagFailure(tc.err); reason != tc.reason {
+			t.Fatalf("got %v, want %v", reason, tc.reason)
+		}
 	}
 }

@@ -107,12 +107,12 @@ func diagFailure(err error) (diag.Outcome, diag.Reason) {
 	switch {
 	case errors.As(err, &transport):
 		return diag.Failed, diag.TransportReason
-	case errors.Is(err, errArguments):
-		return diag.Failed, diag.ArgumentsReason
 	case errors.Is(err, errAgentCall):
 		return diag.Failed, diag.RejectedReason
 	case errors.Is(err, errRemote):
 		return diag.Failed, diag.RemoteReason
+	case errors.Is(err, errArguments):
+		return diag.Failed, diag.ArgumentsReason
 	default:
 		return diag.Failed, diag.InternalReason
 	}
