@@ -203,8 +203,9 @@ func TestMCPImageResult(t *testing.T) {
 		t.Fatalf("got %d attachments and %d text bytes", len(shot.Images), len(shot.Content))
 	}
 
-	if !strings.Contains(shot.Content, `"mimeType":"image/tiff"`) || !strings.Contains(shot.Content, `"data":"b3RoZXI="`) {
-		t.Error("lost unsupported image content")
+	// Unsupported formats keep their position and type, never their bytes.
+	if !strings.Contains(shot.Content, "[Image omitted: unsupported image/tiff]") || strings.Contains(shot.Content, "b3RoZXI=") {
+		t.Error("unsupported image bytes reached the text preview")
 	}
 
 	items := a.model.responsesBody(history)["input"].([]any)

@@ -370,8 +370,23 @@ func (t *Tools) invoke(ctx context.Context, target target, args json.RawMessage)
 		}
 	}
 
-	// Keep image positions in mixed results without passing their bytes through
-	// the text preview. Other content, structured data and errors stay intact.
+	images := extractImages(result)
+
+	data, err := json.Marshal(result)
+
+	return Result{Text: string(data), Images: images, IsError: result.IsError}, err
+}
+
+// Images travel as attachments, never as bytes inside the text preview. Only
+// successful results carry them: an error keeps its text and loses the bytes.
+const (
+	maxImages    = 8
+	maxImageSize = 3 << 20
+)
+
+// Every image block becomes a placeholder, so unsupported, oversized, excess
+// and error images cost a caption instead of 48,000 bytes of Base64 text.
+func extractImages(result *sdk.CallToolResult) []string {
 	var images []string
 
 	for i, part := range result.Content {
@@ -380,19 +395,45 @@ func (t *Tools) invoke(ctx context.Context, target target, args json.RawMessage)
 			continue
 		}
 
-		media := http.DetectContentType(img.Data)
-		if media != "image/png" && media != "image/jpeg" && media != "image/gif" && media != "image/webp" {
-			continue
+		var (
+			media = http.DetectContentType(img.Data)
+			label string
+		)
+
+		switch {
+		// Responses, Anthropic and Chat Completions reject every other format.
+		case !slices.Contains([]string{"image/png", "image/jpeg", "image/gif", "image/webp"}, media):
+			label = "[Image omitted: unsupported " + contentType(img.MIMEType, media) + "]"
+		case result.IsError:
+			label = "[Image omitted: tool error]"
+		case len(img.Data) > maxImageSize:
+			label = fmt.Sprintf("[Image omitted: %d bytes over limit]", len(img.Data))
+		case len(images) >= maxImages:
+			label = fmt.Sprintf("[Image omitted: limit of %d images]", maxImages)
+		default:
+			images = append(images, "data:"+media+";base64,"+base64.StdEncoding.EncodeToString(img.Data))
+			label = fmt.Sprintf("[Image %d]", len(images))
 		}
 
-		images = append(images, "data:"+media+";base64,"+base64.StdEncoding.EncodeToString(img.Data))
-		label := fmt.Sprintf("[Image %d]", len(images))
 		result.Content[i] = &sdk.TextContent{Text: label, Meta: img.Meta, Annotations: img.Annotations}
 	}
 
-	data, err := json.Marshal(result)
+	return images
+}
 
-	return Result{Text: string(data), Images: images, IsError: result.IsError}, err
+// Servers label unsupported images with MIME types Go cannot sniff.
+func contentType(declared, sniffed string) string {
+	declared = strings.ToLower(strings.TrimSpace(declared))
+	if i := strings.IndexByte(declared, ';'); i >= 0 {
+		declared = strings.TrimSpace(declared[:i])
+	}
+
+	if len(declared) > 32 || !strings.Contains(declared, "/") ||
+		strings.Trim(declared, "abcdefghijklmnopqrstuvwxyz0123456789/+-.") != "" {
+		return sniffed
+	}
+
+	return declared
 }
 
 // Some servers repeat the structured result as JSON text. Compare object
