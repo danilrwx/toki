@@ -314,7 +314,7 @@ func TestANSISurfaceColors(t *testing.T) {
 }
 
 func TestANSIReport(t *testing.T) {
-	if parseShade("00/00/00") != "#0f0f0f" || parseShade("zz/00/00") != "" || envShade("0;15") != "#f0f0f0" {
+	if parseShade("00/00/00") != "#242424" || parseShade("zz/00/00") != "" || envShade("0;15") != "#f0f0f0" {
 		t.Fatal("unexpected color")
 	}
 
@@ -331,7 +331,7 @@ func TestANSIReport(t *testing.T) {
 
 	var buf [64]byte
 
-	for _, part := range []struct{ input, want string }{{"hi\x1b]11;rgb:00/", "hi"}, {"00/00\x1b\\ok", "ok"}} {
+	for _, part := range []struct{ input, want string }{{"hi\x1b]11;rgb:ff/", "hi"}, {"ff/ff\x1b\\ok", "ok"}, {"\x1b[I\x1b]11;rgb:00/00/00\a\x1b", "\x1b[I\x1b"}} {
 		if _, err := out.WriteString(part.input); err != nil {
 			t.Fatal(err)
 		}
@@ -342,7 +342,23 @@ func TestANSIReport(t *testing.T) {
 		}
 	}
 
-	if color != "#0f0f0f" {
+	if color != "#242424" {
 		t.Fatal(color)
+	}
+}
+
+func TestANSIShadeUpdatesMessageBackground(t *testing.T) {
+	c := testChat(t)
+	c.cfg.UI.PromptBackground = true
+	c.message(inputPrompt, "prompt")
+	c.Update(parseShade("eeee/eeee/eeee"))
+	c.Update(parseShade("0000/0000/0000"))
+
+	if !strings.Contains(c.content, "48;2;36;36;36m") || strings.Contains(c.content, "48;2;224;224;224m") {
+		t.Fatalf("message retained light background: %q", c.content)
+	}
+
+	if got := shadeQuery(true); got != "\x1bPtmux;\x1b\x1b]11;?\a\x1b\\"+ansi.RequestBackgroundColor {
+		t.Fatalf("tmux probe: %q", got)
 	}
 }

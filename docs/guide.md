@@ -221,7 +221,7 @@ Input, sent messages, replies and code have separate controls for backgrounds, t
 
 Use `/theme` to preview built-in and valid custom themes in the chat. Type to filter, move with ↑/↓, press Space to toggle the code background, Tab to shade sent messages, or Shift+Tab to shade the input field. Enter saves the theme and all three switches. Esc cancels the preview. You can also toggle **Code background**, **Prompt background** and **Input background** independently in `/settings`. Choose `ansi` to restore terminal colors. `--no-color` and `NO_COLOR` disable the color preview.
 
-The default `ui.theme: ansi` keeps the terminal palette. Toki requests the background color at startup (OSC 11) and uses `COLORFGBG` as a fallback. It lightens dark backgrounds and darkens light ones for shaded blocks. If neither source is available, set **Fill color** to a hex color in `/appearance`. Select a built-in Base16 palette in the config:
+The default `ui.theme: ansi` keeps the terminal palette. Toki requests the background color at startup and when the terminal regains focus (OSC 11) and uses `COLORFGBG` as a fallback. It lightens dark backgrounds and darkens light ones for shaded blocks. If neither source is available, set **Fill color** to a hex color in `/appearance`. Select a built-in Base16 palette in the config:
 
 ```yaml
 ui:

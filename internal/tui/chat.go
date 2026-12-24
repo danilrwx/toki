@@ -304,12 +304,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 }
 
 func (c *chat) Init() tea.Cmd {
-	var probe tea.Cmd
-	if c.probeShade {
-		probe = func() tea.Msg { _, _ = io.WriteString(c.terminal, ansi.RequestBackgroundColor); return nil }
-	}
-
-	focus := tea.Batch(probe, c.editor.Focus(), checkIdle(), c.autoUpdate(), c.pollLimits(time.Now(), 5*time.Minute), c.refreshGit(), c.listenTasks(), c.listenChildren())
+	focus := tea.Batch(c.requestShade(), c.editor.Focus(), checkIdle(), c.autoUpdate(), c.pollLimits(time.Now(), 5*time.Minute), c.refreshGit(), c.listenTasks(), c.listenChildren())
 	c.warnIdle(time.Now())
 
 	if IsSlashCommand(c.initial) {
@@ -519,12 +514,12 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.panel.recap = "Recap timed out · reopen the preview"
 		}
 	case tea.FocusMsg:
-		cmd = c.retryLoadingPreview()
+		cmd = tea.Batch(c.retryLoadingPreview(), c.requestShade())
 		c.returnToChat(time.Now())
 		c.notices.focusKnown = true
 		c.notices.focused = true
 	case tea.ResumeMsg:
-		cmd = c.retryLoadingPreview()
+		cmd = tea.Batch(c.retryLoadingPreview(), c.requestShade())
 	case tea.BlurMsg:
 		c.lastActive = time.Now()
 		c.notices.focusKnown = true
@@ -566,9 +561,13 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.frame++
 			cmd = c.animate()
 		}
+	case shadeRefresh:
+		cmd = c.refreshShade()
 	case surfaceColor:
-		c.ansiSurface = &theme.Palette{1: string(m)}
-		c.applyAppearance()
+		if c.ansiSurface == nil || c.ansiSurface[1] != string(m) {
+			c.ansiSurface = &theme.Palette{1: string(m)}
+			c.applyAppearance()
+		}
 	case tea.WindowSizeMsg:
 		c.flash = nil
 		c.lineClick = lineClick{}
