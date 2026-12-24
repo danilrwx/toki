@@ -191,7 +191,7 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 			c.cancel()
 
 			return nil
-		case "enter", "ctrl+q", "ctrl+enter":
+		case "enter", "ctrl+q", "ctrl+enter", "alt+enter", "f20", "f19":
 			return c.showNotice("Draft kept · send after the operation finishes")
 		}
 	}
@@ -228,7 +228,7 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 	}
 
 	key := k.String()
-	if key != "enter" && key != "ctrl+q" && key != "ctrl+enter" {
+	if key != "enter" && key != "ctrl+q" && key != "ctrl+enter" && key != "alt+enter" && key != "f20" && key != "f19" {
 		c.confirmation = [32]byte{}
 	}
 
@@ -385,7 +385,15 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 		}
 
 		return nil
-	case "ctrl+q", "ctrl+enter":
+	case "ctrl+q", "ctrl+enter", "f20", "alt+enter", "f19":
+		if key == "ctrl+q" && !c.cfg.QueueCtrlQEnabled() {
+			return nil
+		}
+
+		if (key == "ctrl+enter" || key == "f20") && !c.cfg.QueueCtrlEnterEnabled() || (key == "alt+enter" || key == "f19") && !c.cfg.QueueAltEnterEnabled() {
+			return c.composerKey(tea.KeyMsg{Type: tea.KeyCtrlJ}, previousEscape)
+		}
+
 		if c.pasting || !c.validImages() {
 			return nil
 		}
@@ -587,7 +595,7 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 		return nil
 	case "enter":
 		return c.submit(value)
-	case "ctrl+j", "alt+enter":
+	case "ctrl+j":
 		k = tea.KeyMsg{Type: tea.KeyEnter}
 	}
 

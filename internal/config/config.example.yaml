@@ -37,6 +37,9 @@ aliases:
 #   input_background: false # shade the input field with a named theme
 #   prompt_background: false # shade sent prompts with a named theme
 #   resume_last_viewed: false  # true: -r and -c reopen the last chat viewed
+#   queue_ctrl_q: true         # enable Ctrl+Q to queue a message
+#   queue_ctrl_enter: true     # enable Ctrl+Enter to queue a message
+#   queue_alt_enter: true      # enable Alt+Enter to queue a message
 #   statusline:
 #     left: [model, effort, git]
 #     right: [context, cost, limits]

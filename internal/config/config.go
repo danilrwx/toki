@@ -110,6 +110,9 @@ type File struct {
 		ShowBash              bool             `yaml:"show_bash"`
 		Welcome               *bool            `yaml:"welcome"`
 		IbisShortcut          *bool            `yaml:"ibis_shortcut"`
+		QueueCtrlQ            *bool            `yaml:"queue_ctrl_q"`
+		QueueCtrlEnter        *bool            `yaml:"queue_ctrl_enter"`
+		QueueAltEnter         *bool            `yaml:"queue_alt_enter"`
 		BackgroundTasks       *bool            `yaml:"background_tasks"`
 		SubscriptionRefresh   *bool            `yaml:"subscription_refresh"`
 		Statusline            Statusline       `yaml:"statusline"`
@@ -338,6 +341,18 @@ func (cfg File) BackgroundTasksEnabled() bool {
 
 func (cfg File) IbisShortcutEnabled() bool {
 	return cfg.UI.IbisShortcut == nil || *cfg.UI.IbisShortcut
+}
+
+func (cfg File) QueueCtrlQEnabled() bool {
+	return cfg.UI.QueueCtrlQ == nil || *cfg.UI.QueueCtrlQ
+}
+
+func (cfg File) QueueCtrlEnterEnabled() bool {
+	return cfg.UI.QueueCtrlEnter == nil || *cfg.UI.QueueCtrlEnter
+}
+
+func (cfg File) QueueAltEnterEnabled() bool {
+	return cfg.UI.QueueAltEnter == nil || *cfg.UI.QueueAltEnter
 }
 
 func (cfg File) WelcomeEnabled() bool {

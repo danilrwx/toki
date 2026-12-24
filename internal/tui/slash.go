@@ -302,7 +302,7 @@ func (c *chat) execute(text string) tea.Cmd {
 			lines = append(lines, item.value+"  "+item.detail)
 		}
 
-		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\nCtrl+Q queue · Alt+↑ manage queue · Ctrl+End latest · Shift+drag select\nEnter while working: steer · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Alt+PgUp/PgDn jump between prompts · Ctrl+J newline · Esc cancel · Ctrl+D save draft and quit · Ctrl+Z suspend\n!cmd adds output to context · !!cmd stays local\nBash and MCP run without confirmation.")
+		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\nCtrl+Q / Ctrl+Enter / Alt+Enter queue · Alt+↑ manage queue · Ctrl+End latest · Shift+drag select\nEnter while working: steer · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Alt+PgUp/PgDn jump between prompts · Ctrl+J newline · Esc cancel · Ctrl+D save draft and quit · Ctrl+Z suspend\n!cmd adds output to context · !!cmd stays local\nBash and MCP run without confirmation.")
 	case "/session":
 		c.showSession()
 	case "/skills":

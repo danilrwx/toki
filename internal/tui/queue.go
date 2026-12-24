@@ -328,7 +328,10 @@ func extendedKey(msg tea.Msg) (tea.KeyMsg, bool) {
 	switch seq.String() {
 	case "?CSI[49 51 59 53 117]?", // CSI 13;5u (CSI-u)
 		"?CSI[50 55 59 53 59 49 51 126]?": // CSI 27;5;13~ (xterm)
-		return tea.KeyMsg{Type: tea.KeyCtrlQ}, true
+		return tea.KeyMsg{Type: tea.KeyF20}, true
+	case "?CSI[49 51 59 51 117]?", // CSI 13;3u (Alt+Enter)
+		"?CSI[50 55 59 51 59 49 51 126]?": // CSI 27;3;13~ (xterm)
+		return tea.KeyMsg{Type: tea.KeyF19}, true
 	case "?CSI[50 55 117]?", // CSI 27u
 		"?CSI[50 55 59 49 117]?",          // CSI 27;1u
 		"?CSI[50 55 59 49 58 49 117]?",    // CSI 27;1:1u (press, not release)
@@ -388,4 +391,30 @@ func (c *chat) recoverPending() {
 	c.picker = ""
 	c.reviewDrafts(recoveryDrafts(inputs))
 	c.draftDirty = true
+}
+
+// queueShortcutLabel lists the enabled key bindings for queuing a message.
+func (c *chat) queueShortcutLabel() string {
+	var keys []string
+	if c.cfg.QueueCtrlQEnabled() {
+		keys = append(keys, "Ctrl+Q")
+	}
+
+	if c.cfg.QueueCtrlEnterEnabled() {
+		keys = append(keys, "Ctrl+Enter")
+	}
+
+	if c.cfg.QueueAltEnterEnabled() {
+		keys = append(keys, "Alt+Enter")
+	}
+
+	if len(keys) == 0 {
+		return "type /queue"
+	}
+
+	return strings.Join(keys, "/")
+}
+
+func (c *chat) queueShortcutHint() string {
+	return "Enter Redirect this task · " + c.queueShortcutLabel() + " Queue next task"
 }

@@ -191,3 +191,45 @@ func TestIndependentSteeringAndQueue(t *testing.T) {
 		t.Fatal("queue displaced steering")
 	}
 }
+
+func TestQueueShortcutSettings(t *testing.T) {
+	c := testChat(t)
+	if !c.cfg.QueueCtrlQEnabled() || !c.cfg.QueueCtrlEnterEnabled() || !c.cfg.QueueAltEnterEnabled() {
+		t.Fatal("queue shortcuts should be enabled by default")
+	}
+
+	c.setInput("/settings queue_ctrl_q")
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.cfg.QueueCtrlQEnabled() {
+		t.Fatal("Ctrl+Q setting did not toggle off")
+	}
+
+	saved, err := c.cfg.Paths.Inspect(c.cfg.Path)
+	if err != nil || saved.QueueCtrlQEnabled() {
+		t.Fatal("Ctrl+Q setting was not persisted", err)
+	}
+
+	_ = c.send("start")
+	defer c.cancel()
+
+	c.setInput("disabled shortcut")
+	c.key(tea.KeyMsg{Type: tea.KeyCtrlQ})
+
+	if len(c.queue) != 0 || c.editor.Value() != "disabled shortcut" {
+		t.Fatal("disabled Ctrl+Q queued or discarded the draft")
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyF20})
+
+	if len(c.queue) != 1 || c.queue[0].Text != "disabled shortcut" {
+		t.Fatal("Ctrl+Enter did not queue the draft")
+	}
+
+	c.setInput("alt enter")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
+
+	if len(c.queue) != 2 || c.queue[1].Text != "alt enter" {
+		t.Fatal("Alt+Enter did not queue the draft")
+	}
+}

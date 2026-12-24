@@ -562,7 +562,7 @@ func (c *chat) editorHint() string {
 		case c.cancel == nil && strings.HasPrefix(value, "!"):
 			spacer = "Local Bash · Command and output shared with the model"
 		case c.operation == answering && !c.stopping && strings.TrimSpace(value) != "" && !IsSlashCommand(strings.TrimSpace(value)) && !strings.HasPrefix(value, "!"):
-			spacer = "Enter Redirect this task · Ctrl+Q Queue next task"
+			spacer = c.queueShortcutHint()
 		}
 
 		if spacer != "" {
@@ -645,7 +645,7 @@ func (c *chat) editorHint() string {
 			}
 
 			if c.operation == answering {
-				label += " · Enter Redirect · Ctrl+Q Queue"
+				label += " · Enter Redirect · " + c.queueShortcutLabel() + " Queue"
 			} else {
 				label += " · Enter Send"
 			}
