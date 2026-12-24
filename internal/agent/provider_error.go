@@ -122,6 +122,12 @@ func safeFailure(err error) string {
 		return diagnostic.Error()
 	case errors.As(err, &transport):
 		return "Provider connection failed"
+	case errors.Is(err, errDelegationDisabled):
+		return "Agent delegation disabled"
+	case errors.Is(err, errAgentLimit):
+		return "Agent turn limit reached"
+	case errors.Is(err, errAgentCall):
+		return "Invalid agent call"
 	case errors.Is(err, errRemote):
 		return "Invalid MCP call"
 	case errors.Is(err, errArguments):

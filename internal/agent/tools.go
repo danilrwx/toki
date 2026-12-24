@@ -37,8 +37,11 @@ type invocation struct {
 }
 
 var (
-	errRemote    = errors.New("invalid MCP call")
-	errArguments = errors.New("invalid Bash arguments")
+	errRemote             = errors.New("invalid MCP call")
+	errAgentCall          = errors.New("invalid agent call")
+	errDelegationDisabled = fmt.Errorf("%w: delegation disabled", errAgentCall)
+	errAgentLimit         = fmt.Errorf("%w: agent turn limit reached", errAgentCall)
+	errArguments          = errors.New("invalid Bash arguments")
 )
 
 func (a *Agent) commands(calls []call, remote tools, before, delegated int) ([]invocation, error) {
@@ -53,18 +56,18 @@ func (a *Agent) commands(calls []call, remote tools, before, delegated int) ([]i
 
 		seen[c.ID] = true
 		if c.Function.Name == "agent" && !a.delegation.Enabled {
-			return nil, fmt.Errorf("%w: delegation disabled", errRemote)
+			return nil, errDelegationDisabled
 		}
 
 		if c.Function.Name == "agent" {
 			delegated++
 			if delegated > a.delegation.PerTurn {
-				return nil, fmt.Errorf("%w: agent turn limit", errRemote)
+				return nil, errAgentLimit
 			}
 
 			child, err := a.prepareChild(c.Function.Arguments, before)
 			if err != nil {
-				return nil, fmt.Errorf("%w: %w", errRemote, err)
+				return nil, fmt.Errorf("%w: %w", errAgentCall, err)
 			}
 
 			result = append(result, invocation{call: c, child: child})
