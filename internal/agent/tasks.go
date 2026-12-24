@@ -304,6 +304,30 @@ func (t *Tasks) Events() []TaskEvent {
 	return events
 }
 
+// Running counts background processes without copying their output buffers.
+func (t *Tasks) Running() (jobs, monitors int) {
+	if t == nil {
+		return 0, 0
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	for _, j := range t.jobs {
+		if !j.Ended.IsZero() || j.Stopped || j.Matched || j.Failed {
+			continue
+		}
+
+		if j.Match != "" {
+			monitors++
+		} else {
+			jobs++
+		}
+	}
+
+	return jobs, monitors
+}
+
 func (t *Tasks) List() []TaskInfo {
 	t.mu.Lock()
 	defer t.mu.Unlock()

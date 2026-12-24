@@ -308,12 +308,7 @@ func (c *chat) chatScreen(history *transcript, readOnly bool) string {
 	}
 
 	if c.activityRows() > 0 {
-		label := c.activityLabel()
-		if c.ibisShortcut() {
-			box := c.inputSurface()
-			label = columns(label, menuHint("↓ Toki", c.width), box.Width-box.Left-box.Right)
-		}
-
+		label, _ := c.activityLine(-1)
 		rows = append(rows, c.inputLine(label))
 	}
 

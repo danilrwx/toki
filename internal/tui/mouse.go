@@ -368,8 +368,14 @@ func (c *chat) mouse(m tea.MouseMsg) tea.Cmd {
 		return c.statuslineMouse(m)
 	}
 
-	if c.view.MouseWheelEnabled && c.statusRows() > 0 && m.Y == c.height-1 && m.Button == tea.MouseButtonLeft && m.Action == tea.MouseActionPress {
-		return c.clickWidget(m.X)
+	if c.view.MouseWheelEnabled && m.Button == tea.MouseButtonLeft && m.Action == tea.MouseActionPress {
+		if c.statusRows() > 0 && m.Y == c.height-1 {
+			return c.clickWidget(m.X)
+		}
+
+		if kind := c.activityHit(m.X, m.Y); kind != "" {
+			return c.openRunning(kind)
+		}
 	}
 	// Legacy X10 releases do not identify a button. Only accept one if
 	// Toki already owns an active selection.

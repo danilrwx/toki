@@ -170,3 +170,21 @@ func TestTaskStreamChunks(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRunningCounts(t *testing.T) {
+	tasks := &Tasks{front: &task{}}
+	for _, info := range []TaskInfo{
+		{}, {Match: "watch"}, {Match: "watch", Matched: true}, {Stopped: true}, {Failed: true}, {Ended: time.Now()},
+	} {
+		tasks.add(&task{TaskInfo: info})
+	}
+
+	if jobs, monitors := tasks.Running(); jobs != 1 || monitors != 1 {
+		t.Fatal(jobs, monitors)
+	}
+
+	pool := &Children{active: 1, jobs: []*childJob{{}, {}, {}}}
+	if got := pool.Running(); got != 1 {
+		t.Fatal(got)
+	}
+}

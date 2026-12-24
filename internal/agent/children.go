@@ -203,6 +203,18 @@ func (p *Children) release() {
 	p.notify()
 }
 
+// Running excludes children waiting for a parallelism slot.
+func (p *Children) Running() int {
+	if p == nil {
+		return 0
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return p.active
+}
+
 func (p *Children) List() []ChildInfo {
 	if p == nil {
 		return nil

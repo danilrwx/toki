@@ -291,3 +291,117 @@ func TestAdjacentAgentSkipsFinishedChats(t *testing.T) {
 		}
 	}
 }
+
+func TestActivityCounters(t *testing.T) {
+	c := testChat(t)
+	if c.activityRows() != 0 {
+		t.Fatal("idle activity row")
+	}
+
+	c.runningWork = workCounts{agents: 2, jobs: 1, monitors: 3}
+	check := func(want string) {
+		t.Helper()
+
+		line, _ := c.activityLine(-1)
+		line = ansi.Strip(line)
+
+		box := c.inputSurface()
+		if !strings.HasSuffix(line, want) || ansi.StringWidth(line) != box.Width-box.Left-box.Right || c.activityRows() != 1 {
+			t.Fatal(line)
+		}
+
+		for _, kind := range []workKind{workAgents, workJobs, workMonitors} {
+			at := strings.Index(line, string(kind))
+			if at < 0 {
+				at = strings.Index(line, string(kind[:1])+":")
+			}
+
+			if at < 0 {
+				t.Fatal(line, kind)
+			}
+
+			if _, hit := c.activityLine(box.Left + ansi.StringWidth(line[:at])); hit != kind {
+				t.Fatal(line, kind, hit)
+			}
+		}
+	}
+	check("Agents 2 · Jobs 1 · Monitors 3")
+
+	c.cancel = func() {}
+	c.operation = answering
+	c.started = time.Now()
+
+	check("Agents 2 · Jobs 1 · Monitors 3")
+
+	c.width = 28
+
+	check("A:2 J:1 M:3")
+
+	c.cancel = nil
+
+	c.runningWork = workCounts{monitors: 1}
+	if line, _ := c.activityLine(-1); !strings.HasSuffix(ansi.Strip(line), "Monitors 1") {
+		t.Fatal(line)
+	}
+}
+
+func TestClickRunningMonitor(t *testing.T) {
+	var calls atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"job","type":"function","function":{"name":"background","arguments":"{\"action\":\"start\",\"command\":\"sleep 30\"}"}},{"id":"watch","type":"function","function":{"name":"background","arguments":"{\"action\":\"monitor\",\"command\":\"sleep 30\",\"match\":\"ready\"}"}}]},"finish_reason":"tool_calls"}]}`)
+			return
+		}
+
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+	}))
+	defer server.Close()
+
+	c := localChat(t)
+	if err := c.agent.ApproveConnection("main", agent.Model{ID: "test", URL: server.URL, NoAuth: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	c.resetTasks(c.agent)
+	defer c.agent.DisableTasks()
+
+	if _, err := c.agent.Turn(t.Context(), "run job and monitor"); err != nil {
+		t.Fatal(err)
+	}
+
+	c.view.MouseWheelEnabled = true
+	c.setInput("keep draft")
+	c.layout()
+
+	screen := ansi.Strip(c.View())
+	if !strings.Contains(screen, "Jobs 1 · Monitors 1") {
+		t.Fatal(screen)
+	}
+
+	for y, line := range strings.Split(screen, "\n") {
+		if x := strings.Index(line, "Monitors 1"); x >= 0 {
+			c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: ansi.StringWidth(line[:x]), Y: y})
+			break
+		}
+	}
+
+	if c.taskPanel == nil || c.taskPanel.selected != 2 || c.taskPanel.agents || c.editor.Value() != "keep draft" {
+		t.Fatal(c.View())
+	}
+
+	c.taskKey("ctrl+s")
+	c.closeWork()
+	c.layout()
+
+	if c.runningWork != (workCounts{jobs: 1}) {
+		t.Fatal(c.runningWork)
+	}
+
+	c.tasks.Stop(1)
+	c.layout()
+
+	if c.activityRows() != 0 {
+		t.Fatal(c.View())
+	}
+}

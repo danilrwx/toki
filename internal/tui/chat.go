@@ -93,6 +93,7 @@ type chat struct {
 	childListening    *agent.Children
 	routes            *routeEditor
 	tasks             *agent.Tasks
+	runningWork       workCounts
 	taskPanel         *taskPanel
 	agentPanel        *taskPanel
 	taskReady         bool
@@ -345,7 +346,7 @@ func (c *chat) Init() tea.Cmd {
 
 // In tiny terminals use the editor hint for activity instead of adding a row.
 func (c *chat) activityRows() int {
-	if c.cancel == nil {
+	if c.cancel == nil && c.runningWork == (workCounts{}) {
 		return 0
 	}
 
@@ -399,6 +400,10 @@ func (c *chat) editorLimit() int {
 }
 
 func (c *chat) layout() {
+	// Freeze the counters for this frame so layout, drawing and hit testing agree.
+	c.runningWork.agents = c.agent.Children().Running()
+	c.runningWork.jobs, c.runningWork.monitors = c.tasks.Running()
+
 	box := c.inputSurface()
 	c.editor.SetPromptFunc(ansi.StringWidth(box.Marker), box.Prefix)
 	c.editor.SetWidth(max(3, c.width-box.Left-box.Right))
