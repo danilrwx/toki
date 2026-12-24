@@ -57,7 +57,7 @@ func (input modelRequest) anthropicBody() map[string]any {
 			if msg.Content != "" {
 				system = append(system, msg.Content)
 			}
-		case "user":
+		case "user", "tool":
 			for _, img := range msg.Images {
 				prefix, data, ok := strings.Cut(img, ",")
 				media, inline := strings.CutPrefix(prefix, "data:")
@@ -71,6 +71,15 @@ func (input modelRequest) anthropicBody() map[string]any {
 				blocks = append(blocks, map[string]any{"type": "image", "source": map[string]string{"type": "base64", "media_type": media, "data": data}})
 			}
 
+			if msg.Role == "tool" {
+				var content any = msg.Content
+				if len(msg.Images) > 0 {
+					content = blocks
+				}
+
+				blocks = []map[string]any{{"type": "tool_result", "tool_use_id": msg.CallID, "content": content}}
+			}
+
 			add("user", blocks)
 		case "assistant":
 			for _, c := range msg.Calls {
@@ -78,8 +87,6 @@ func (input modelRequest) anthropicBody() map[string]any {
 			}
 
 			add("assistant", blocks)
-		case "tool":
-			add("user", []map[string]any{{"type": "tool_result", "tool_use_id": msg.CallID, "content": msg.Content}})
 		}
 	}
 

@@ -16,11 +16,13 @@ package mcp
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -337,6 +339,7 @@ func schemaTarget(server string, tool *sdk.Tool) (target, error) {
 }
 
 type Result struct {
+	Images  []string
 	Text    string
 	IsError bool
 }
@@ -365,7 +368,27 @@ func (t *Tools) invoke(ctx context.Context, target target, args json.RawMessage)
 		}
 	}
 
+	// Keep image positions in mixed results without passing their bytes through
+	// the text preview. Other content, structured data and errors stay intact.
+	var images []string
+
+	for i, part := range result.Content {
+		img, ok := part.(*sdk.ImageContent)
+		if !ok {
+			continue
+		}
+
+		media := http.DetectContentType(img.Data)
+		if media != "image/png" && media != "image/jpeg" && media != "image/gif" && media != "image/webp" {
+			continue
+		}
+
+		images = append(images, "data:"+media+";base64,"+base64.StdEncoding.EncodeToString(img.Data))
+		label := fmt.Sprintf("[Image %d]", len(images))
+		result.Content[i] = &sdk.TextContent{Text: label, Meta: img.Meta, Annotations: img.Annotations}
+	}
+
 	data, err := json.Marshal(result)
 
-	return Result{Text: string(data), IsError: result.IsError}, err
+	return Result{Text: string(data), Images: images, IsError: result.IsError}, err
 }

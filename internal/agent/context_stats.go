@@ -47,13 +47,16 @@ func (a *Agent) ContextStats() ContextStats {
 	archived := make(map[int]bool)
 	for _, e := range a.session.Archived {
 		archived[e.Index] = true
-		switch m := a.session.Messages[e.Index]; m.Role {
+		m := a.session.Messages[e.Index]
+		stats.ArchivedImages += len(m.Images)
+
+		switch m.Role {
 		case "assistant":
 			stats.ArchivedReplies++
-		case "user":
-			stats.ArchivedImages += len(m.Images)
 		case "tool":
-			stats.ArchivedTools++
+			if len(m.Images) == 0 {
+				stats.ArchivedTools++
+			}
 		}
 
 		if e.Stale {
@@ -78,17 +81,17 @@ func (a *Agent) ContextStats() ContextStats {
 			}
 		}
 
+		stats.Attachments += len(m.Images)
+		for _, url := range m.Images {
+			stats.Images += len(url)
+		}
+
 		switch m.Role {
 		case "system":
 			stats.Instructions += len(m.Content)
 		case "user":
 			stats.Prompts++
 			stats.User += len(m.Content)
-
-			stats.Attachments += len(m.Images)
-			for _, url := range m.Images {
-				stats.Images += len(url)
-			}
 		case "tool":
 			i += shift
 			stats.Results++

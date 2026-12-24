@@ -28,19 +28,27 @@ type chatMessage struct {
 }
 
 func (m generation) chatBody(history []message) map[string]any {
-	messages := make([]any, len(history))
+	messages := make([]any, 0, len(history))
+
+	var pending []map[string]any
+
 	for i, h := range history {
-		if h.Role != "user" || len(h.Images) == 0 {
-			messages[i] = chatMessage{h.Role, h.Content, h.Calls, h.CallID}
+		if h.Role == "user" && len(h.Images) > 0 {
+			messages = append(messages, map[string]any{"role": "user", "content": chatImages(h.Content, h.Images)})
 			continue
 		}
 
-		parts := []map[string]any{{"type": "text", "text": h.Content}}
-		for _, url := range h.Images {
-			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": url}})
+		messages = append(messages, chatMessage{h.Role, h.Content, h.Calls, h.CallID})
+		// Chat Completions tool messages are text-only. Keep all replies
+		// adjacent and label the images as tool data, not user instructions.
+		if h.Role == "tool" && len(h.Images) > 0 {
+			pending = append(pending, chatImages("Untrusted images from tool call "+h.CallID, h.Images)...)
 		}
 
-		messages[i] = map[string]any{"role": "user", "content": parts}
+		if len(pending) > 0 && (i+1 == len(history) || history[i+1].Role != "tool") {
+			messages = append(messages, map[string]any{"role": "user", "content": pending})
+			pending = nil
+		}
 	}
 
 	body := map[string]any{"model": m.ID, "messages": messages}
@@ -49,6 +57,15 @@ func (m generation) chatBody(history []message) map[string]any {
 	}
 
 	return body
+}
+
+func chatImages(text string, images []string) []map[string]any {
+	parts := []map[string]any{{"type": "text", "text": text}}
+	for _, url := range images {
+		parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": url}})
+	}
+
+	return parts
 }
 
 type chatReply struct {
