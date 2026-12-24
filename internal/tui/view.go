@@ -222,7 +222,7 @@ func (c *chat) chatScreen(history *transcript, readOnly bool) string {
 			if c.modelMenu() {
 				label = modelLabel(item)
 			} else if c.kind == "skills" {
-				label = strings.TrimPrefix(label, "/skills ")
+				label = c.skillLabel(item)
 			}
 
 			if strings.HasPrefix(label, settingsPrefix) {
@@ -588,7 +588,7 @@ func (c *chat) editorHint() string {
 	} else if strings.HasPrefix(c.editor.Value(), "/resume ") {
 		spacer = menuHint("Ctrl+R recap · Tab list/tree · ↑↓ select · Enter resume · Esc cancel", c.width)
 	} else if c.kind == "skills" && len(c.menu) > 0 {
-		spacer = menuHint("↑↓ Select · Enter Attach · Esc Back", c.width)
+		spacer = menuHint(c.skillHint(), c.width)
 	} else if c.picker != "" && c.picker != "search" && len(c.menu) == 0 {
 		spacer = ansi.Truncate(terminal.Dim.Render(emptyChoices("prompts", value))+"   "+menuHint("Backspace Edit · Esc Back", c.width), c.width, "…")
 	} else if c.picker == "prompts" {

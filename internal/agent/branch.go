@@ -60,6 +60,7 @@ func (a *Agent) branch(fork, inheritEffort bool, instructions string) (*Session,
 	child.newTools = a.newTools
 	child.remote = a.newTools()
 
+	child.loadSkills = a.loadSkills
 	child.bashEnv = a.bashEnv
 
 	child.policy = a.policy

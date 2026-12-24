@@ -19,19 +19,47 @@ func (c *chat) skillsPanel() bool {
 	return c.kind == "skills" && c.height >= 8 && c.width >= 32 && c.editIndex == 0 && len(c.images) == 0
 }
 
+func (c *chat) skillHint() string {
+	if c.cancel != nil {
+		return "↑↓ Select · Esc Back"
+	}
+
+	if len(c.menu) > 0 {
+		info := c.selectedSkill()
+		if info.Disabled {
+			return "Ctrl+T Enable · Esc Back"
+		}
+
+		if info.Plugin != "" {
+			return "Ctrl+T Disable · Enter Attach · Esc Back"
+		}
+	}
+
+	return "↑↓ Select · Enter Attach · Esc Back"
+}
+
+func (c *chat) skillLabel(item choice) string {
+	name := strings.TrimPrefix(item.value, "/skills ")
+	if c.skillInfo[name].Disabled {
+		return "[disabled] " + name
+	}
+
+	return name
+}
+
 func (c *chat) skillsView() string {
 	query := strings.TrimPrefix(c.editor.Value(), "/skills ")
 	inner, _ := panelSize(c.width, c.height-1)
 	width := 0
 
 	for _, item := range c.menu {
-		if w := ansi.StringWidth(strings.TrimPrefix(item.value, "/skills ")); w <= inner/2 {
+		if w := ansi.StringWidth(c.skillLabel(item)); w <= inner/2 {
 			width = max(width, w)
 		}
 	}
 
 	help := "Filter by name or description"
-	hint := "↑↓ Select · Enter Attach · Esc Back"
+	hint := c.skillHint()
 
 	switch {
 	case c.skillError != "":
@@ -48,7 +76,8 @@ func (c *chat) skillsView() string {
 	}
 
 	return c.choicePanel("Skills", query, hint, []string{singleLine(help)}, func(item choice) string {
-		name := strings.TrimPrefix(item.value, "/skills ")
+		name := c.skillLabel(item)
+
 		return name + strings.Repeat(" ", max(0, width-ansi.StringWidth(name))+2) + terminal.Dim.Render(item.detail)
 	})
 }

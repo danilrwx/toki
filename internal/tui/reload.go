@@ -18,6 +18,7 @@ import (
 	_ "embed"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -44,6 +45,7 @@ func (c *chat) reload() tea.Cmd {
 	}
 
 	workspace := skills.Discover(filepath.Join(paths.Config, "skills"), paths.Home, paths.Project)
+	workspace.Usage = c.workspace.Usage
 
 	workspace, err = c.catalogs.Prepare(workspace, cfg.Skills.Discovery)
 	if err != nil {
@@ -51,7 +53,7 @@ func (c *chat) reload() tea.Cmd {
 		return nil
 	}
 
-	cfg.Bash.SkillDir = workspace.SkillDir
+	workspace.Tool, workspace.Command = cfg.BindSkills(workspace.SkillDir, workspace.Load)
 
 	instructions, err := workspace.Startup(c.startupSkills)
 	if err != nil {
@@ -93,4 +95,43 @@ func (c *chat) reload() tea.Cmd {
 	}
 
 	return tea.Batch(tea.DisableMouse, c.refreshGit())
+}
+
+func (c *chat) selectedSkill() skills.SkillInfo {
+	return c.skillInfo[strings.TrimPrefix(c.menu[c.selected].value, "/skills ")]
+}
+
+func (c *chat) toggleSkill() {
+	info := c.selectedSkill()
+	if info.Plugin == "" {
+		return
+	}
+
+	if err := c.workspace.SetDisabled(info.Plugin, info.Skill, !info.Disabled); err != nil {
+		c.skillError = err.Error()
+		return
+	}
+
+	w, err := c.catalogs.Prepare(c.workspace, c.cfg.Skills.Discovery)
+	c.skillInfo = nil
+	c.suggest()
+
+	if err != nil {
+		c.skillError = "Saved, but cannot refresh skill links · try /reload"
+		return
+	}
+
+	c.startupSkills = w.RetainSelections(c.workspace, c.startupSkills)
+	w.Tool, w.Command = c.cfg.BindSkills(w.SkillDir, w.Load)
+	c.workspace = w
+	c.agent.SetSkillLoader(c.cfg.LoadSkills)
+	c.agent.SetBashEnv(c.cfg.Bash)
+
+	for i, item := range c.menu {
+		next := c.skillInfo[strings.TrimPrefix(item.value, "/skills ")]
+		if next.Plugin == info.Plugin && next.Skill == info.Skill {
+			c.selected = i
+			break
+		}
+	}
 }

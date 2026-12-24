@@ -158,3 +158,17 @@ These papers motivate the design. They are not head-to-head evaluations of Toki,
 - **Can shorter prompts preserve useful information?** Jiang et al., [LLMLingua](https://arxiv.org/abs/2310.05736) (EMNLP 2023), measured compression and task performance together. Their method uses a model to select tokens. Toki uses deterministic rules and keeps the original output available. Recoverability alone does not prove the agent will retrieve a missing detail.
 
 Caching is separate from compression. [OpenAI’s prompt caching guide](https://platform.openai.com/docs/guides/prompt-caching) describes exact prefix matching. Toki abbreviates the **later** copy of repeated output because changing the first copy would change the prefix. A stable prefix makes reuse possible, not certain.
+
+## Experimental skill loading
+
+Run `make build` and `node benchmarks/skills.cjs` with `js-tiktoken` 1.0.21 available to Node. Each run uses a temporary HOME and workspace, a loopback Responses mock and two synthetic skills. The [57 runs](../benchmarks/skills.csv) compare legacy Bash `cat`, the separate `skill` tool and the internal `skill NAME...` command through Bash. The runner checks the prompt, tool schema and skill contents in request order.
+
+| Scenario | cat | Tool | Command |
+|---|---:|---:|---:|
+| Original 16 tasks, no skill reads (147 requests) | 714,328 | 721,825 | 714,328 |
+| Same tasks excluding simulated cache reads | 107,352 | 110,497 | 107,352 |
+| One skill | 1,152 | 1,258 | 1,110 |
+| Two skills in one call | 1,243 | 1,328 | 1,175 |
+| Three reads of one skill | 2,425 | 2,488 | 2,257 |
+
+`compare.cjs` counts `o200k_base` tokens in JSON `{instructions, tools, input}` and generated response items. The runner normalizes temporary paths and generated output filenames before counting. The simulation credits identical prefixes of consecutive inputs within a run from 1,024 tokens in blocks of 128. The tool adds 51 tokens to the first request. The command saves 278 tokens across the three skill scenarios (5.77% versus `cat`). Calls are scripted. These counts do not measure model choices, live cache hits or provider billing.

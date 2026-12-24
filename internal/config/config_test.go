@@ -216,3 +216,62 @@ bash: {allow: ['*_KEY'], deny: [PRIVATE]}
 		t.Fatal("wrong default inheritance or missing key exclusion")
 	}
 }
+
+func TestSkillCommandBinding(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "config.yaml")
+
+	data := exampleConfig + "\nskills:\n  command: true\n"
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := (Paths{}).Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	load := func([]string) (string, error) { return "", nil }
+
+	tool, command := cfg.BindSkills(home, load)
+	if !command || tool || cfg.Bash.SkillCommand == nil || cfg.LoadSkills != nil {
+		t.Fatal("command binding")
+	}
+
+	cfg.Skills.Command = new(bool)
+	_, command = cfg.BindSkills(home, load)
+
+	if command || cfg.Bash.SkillCommand != nil {
+		t.Fatal("stale command")
+	}
+
+	if err := os.WriteFile(path, []byte(data+"  tool: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := (Paths{}).Read(path); err == nil || !strings.Contains(err.Error(), "skills.command") {
+		t.Fatal(err)
+	}
+}
+
+func TestSkillModes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	for _, tc := range []struct {
+		yaml          string
+		tool, command bool
+	}{{"", false, true}, {"\nskills:\n  command: false\n", false, false}, {"\nskills:\n  tool: true\n", true, false}} {
+		if err := os.WriteFile(path, []byte(exampleConfig+tc.yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		cfg, err := (Paths{}).Read(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		tool, command := cfg.BindSkills("skills", func([]string) (string, error) { return "", nil })
+		if tool != tc.tool || command != tc.command {
+			t.Fatalf("%q: tool=%v command=%v", tc.yaml, tool, command)
+		}
+	}
+}

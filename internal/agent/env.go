@@ -24,12 +24,13 @@ import (
 
 // BashEnv controls inheritance, not access to files or other processes.
 type BashEnv struct {
-	ModelKeys map[string]bool `yaml:"-"`
-	SkillDir  string          `yaml:"-"`
-	HTTPProxy string          `yaml:"-"`
-	Inherit   string          `yaml:"inherit"`
-	Allow     []string        `yaml:"allow"`
-	Deny      []string        `yaml:"deny"`
+	ModelKeys    map[string]bool `yaml:"-"`
+	SkillCommand SkillLoader     `yaml:"-"`
+	SkillDir     string          `yaml:"-"`
+	HTTPProxy    string          `yaml:"-"`
+	Inherit      string          `yaml:"inherit"`
+	Allow        []string        `yaml:"allow"`
+	Deny         []string        `yaml:"deny"`
 }
 
 var envPattern = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*\*?|\*[A-Za-z0-9_]+)$`)

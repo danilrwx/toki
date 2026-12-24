@@ -403,7 +403,7 @@ func (a *Agent) launchChild(c *delegationCall) (*childJob, error) {
 		return nil, err
 	}
 
-	child.Configure(Settings{AuthDir: a.authDir, Transport: a.transport, Bash: a.bashEnv, Cache: a.policy, Context: c.policy})
+	child.Configure(Settings{LoadSkills: a.loadSkills, AuthDir: a.authDir, Transport: a.transport, Bash: a.bashEnv, Cache: a.policy, Context: c.policy})
 	child.now = a.now
 	child.newTools = a.newTools
 	child.remote = a.newTools()

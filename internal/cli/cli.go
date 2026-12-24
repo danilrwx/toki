@@ -145,6 +145,7 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 
 	cfg.NoColor = c.Bool("no-color") || os.Getenv("NO_COLOR") != ""
 	workspace := skills.Discover(filepath.Join(root, "skills"), home, cwd)
+	workspace.Usage = skills.UsageStore{Path: filepath.Join(paths.Cache, "toki", "skill-usage.json")}
 
 	info, err := in.Stat()
 	if err != nil {
@@ -187,6 +188,8 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 	if err != nil || session == nil {
 		return err
 	}
+
+	workspace.Usage.Chat = session.ID()
 
 	resume := session.Saved()
 	defer session.Close()
@@ -250,7 +253,7 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 		return err
 	}
 
-	cfg.Bash.SkillDir = workspace.SkillDir
+	workspace.Tool, workspace.Command = cfg.BindSkills(workspace.SkillDir, workspace.Load)
 
 	instructions, err := workspace.Startup(names)
 	if err != nil {

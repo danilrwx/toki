@@ -10,6 +10,8 @@ default: work
 #   inherit: all # default; use minimal or none to restrict inheritance
 
 # skills:
+#   tool: false # experimental skill tool
+#   command: true # set false for cat; omit when tool is true
 #   discovery: compact # compact, names or full
 
 # Per-turn model request limits. Set to 0 to disable a limit.

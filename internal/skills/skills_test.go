@@ -260,6 +260,11 @@ func TestPluginLifecycle(t *testing.T) {
 		t.Fatal(text, err)
 	}
 
+	w := Workspace{Root: skills}
+	if err := w.SetDisabled("shared", "first", true); err != nil {
+		t.Fatal(err)
+	}
+
 	commit(`{"mcpServers":{"bad":{"url":"file:///tmp"}}}`)
 
 	if _, err := (Installer{}).InstallPlugin(t.Context(), plugins, "", "shared", true, mcp.StagePlugin); err == nil {
@@ -274,6 +279,10 @@ func TestPluginLifecycle(t *testing.T) {
 
 	if _, err := (Installer{}).InstallPlugin(t.Context(), plugins, "", "shared", true, mcp.StagePlugin); err != nil {
 		t.Fatal(err)
+	}
+
+	if names, err := w.Available(); err != nil || !slices.Equal(names, []string{"second"}) {
+		t.Fatal(names, err)
 	}
 
 	if _, err := Remove(plugins, []string{"shared"}); err != nil {

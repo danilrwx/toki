@@ -839,6 +839,15 @@ Personal `~/AGENTS.md`, individual skill directories and `SKILL.md` files can be
 
 Set `skills.discovery` in YAML or choose `/settings discovery` for new chats. `compact` (default) lists names and up to 120 characters from the optional YAML `summary` or, if absent, `description`. `names` lists names only. `full` includes paths and descriptions (up to 512 characters). `/skills` keeps the original descriptions. These settings do not shorten instructions or explicitly selected skills.
 
+In `/skills`, select a plugin skill and press **Ctrl+T** while the chat is idle. Disabled entries stay in the picker as `[disabled] plugin:name`. Press **Ctrl+T** again to enable one. Enter attaches enabled skills only. Toki saves each choice under `~/.config/toki/disabled-skills/<plugin>/<skill>` across projects and plugin updates. Plugin files and MCP servers stay intact.
+
+Disabling removes both the qualified name and its short alias from new chat prompts and new Bash catalogs. Another enabled skill may take over the short name. Use `/new` for a fresh prompt; existing chat history and already loaded instructions stay intact.
+
+By default, the model runs `skill review` or `skill review ports` as a standalone Bash call. Toki handles it internally. Set `skills.command: false` to use `cat` instead. To use the separate `skill` tool, set `skills.tool: true` and omit `skills.command`. Both loaders accept qualified plugin names and reject the entire batch if any name is unavailable.
+
+`/skills` shows successful loads, distinct chats and the last load time. Toki stores these counts locally in `skill-usage.json` in its cache. Direct `cat` reads do not count.
+
+
 Bash can read a skill with `cat "$TOKI_SKILLS/<name>/SKILL.md"`. The private directory contains links, not copies. `/reload` creates a new directory. Running commands retain their old links until exit. Changes to the linked files are still visible.
 
 **Use trusted workspaces.** The provider receives applicable instructions and the selected catalog metadata. The model can read relevant skill bodies with Bash. Use `--skill` or `/skills` to explicitly load a full skill. These instructions can cause the model to run commands.

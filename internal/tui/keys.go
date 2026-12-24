@@ -232,7 +232,15 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 		c.confirmation = [32]byte{}
 	}
 
-	if c.skillsPanel() && key == "enter" && (len(c.menu) == 0 || c.cancel != nil) {
+	if c.kind == "skills" && key == "ctrl+t" && len(c.menu) > 0 {
+		if c.cancel == nil {
+			c.toggleSkill()
+		}
+
+		return nil
+	}
+
+	if c.kind == "skills" && key == "enter" && (len(c.menu) == 0 || c.cancel != nil || c.selectedSkill().Disabled) {
 		return nil
 	}
 

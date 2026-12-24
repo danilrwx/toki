@@ -278,3 +278,117 @@ func TestCatalogGenerations(t *testing.T) {
 
 	read(root, "test", "installed")
 }
+
+func TestPluginSkillPreferences(t *testing.T) {
+	home := t.TempDir()
+	discover := func() Workspace { return Discover(filepath.Join(home, "skills"), home, home) }
+
+	for _, path := range []string{"alpha/skills/test", "alpha/skills/solo", "beta/skills/test"} {
+		fixtureFile(t, filepath.Join(home, "plugins", path, "SKILL.md"), path)
+	}
+
+	var catalogs Catalogs
+	defer func() { _ = catalogs.Close() }()
+
+	old, err := catalogs.Prepare(discover(), "full")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"test", "solo"} {
+		if err := old.SetDisabled("alpha", name, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w, err := catalogs.Prepare(discover(), "full")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if names, err := w.Available(); err != nil || !slices.Equal(names, []string{"test"}) {
+		t.Fatal(names, err)
+	}
+
+	if text, err := w.Startup(nil); err != nil || strings.Contains(text, "alpha") || !strings.Contains(text, "beta") {
+		t.Fatal(text, err)
+	}
+
+	for _, name := range []string{"alpha:test", "alpha:solo", "solo"} {
+		if _, err := w.Instructions([]string{name}); err == nil {
+			t.Fatal(name)
+		}
+
+		if _, err := os.Lstat(filepath.Join(w.SkillDir, name)); !os.IsNotExist(err) {
+			t.Fatal(name, err)
+		}
+
+		if _, err := os.Stat(filepath.Join(old.SkillDir, name, "SKILL.md")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, name := range []string{"beta:test", "test"} {
+		if b, err := os.ReadFile(filepath.Join(w.SkillDir, name, "SKILL.md")); err != nil || string(b) != "beta/skills/test" {
+			t.Fatal(name, err)
+		}
+	}
+
+	if err := w.SetDisabled("alpha", "test", false); err != nil {
+		t.Fatal(err)
+	}
+
+	if names, err := discover().Available(); err != nil || !slices.Equal(names, []string{"alpha:test", "beta:test"}) {
+		t.Fatal(names, err)
+	}
+}
+
+func TestSkillLoadCatalog(t *testing.T) {
+	home := t.TempDir()
+	fixtureFile(t, filepath.Join(home, "plugins/team/skills/review/SKILL.md"), "rules")
+	fixtureFile(t, filepath.Join(home, ".skills/check/SKILL.md"), "checks")
+
+	var catalogs Catalogs
+	defer func() { _ = catalogs.Close() }()
+
+	w, err := catalogs.Prepare(Discover(filepath.Join(home, "skills"), home, home), "compact")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w.Tool = true
+	if text, err := w.Startup(nil); err != nil || !strings.Contains(text, "skill tool") || strings.Contains(text, "run cat") {
+		t.Fatal(text, err)
+	}
+
+	for _, name := range []string{"review", "team:review"} {
+		if text, err := w.Load([]string{name, "check"}); err != nil || !strings.Contains(text, "rules\ncheck:\nchecks") {
+			t.Fatal(text, err)
+		}
+	}
+
+	w.Tool, w.Command = false, true
+	if text, err := w.Startup(nil); err != nil || !strings.Contains(text, "skill NAME [NAME...]") || strings.Contains(text, "run cat") {
+		t.Fatal(text, err)
+	}
+
+	fixtureFile(t, filepath.Join(home, "plugins/other/skills/review/SKILL.md"), "other")
+
+	if text, err := w.Load([]string{"check", "review"}); err == nil || text != "" {
+		t.Fatal("accepted newly ambiguous alias", text, err)
+	}
+
+	if text, err := w.Load([]string{"team:review"}); err != nil || text != "rules" {
+		t.Fatal(text, err)
+	}
+
+	if err := w.SetDisabled("team", "review", true); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"review", "team:review", "../check", "missing"} {
+		if text, err := w.Load([]string{"check", name}); err == nil || text != "" {
+			t.Fatal(name, text, err)
+		}
+	}
+}

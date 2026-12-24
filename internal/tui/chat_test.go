@@ -2386,3 +2386,98 @@ func TestMenuGutters(t *testing.T) {
 		}
 	}
 }
+
+func TestTogglePluginSkill(t *testing.T) {
+	c := testChat(t)
+	defer func() { _ = c.catalogs.Close() }()
+
+	root := t.TempDir()
+	c.workspace = skills.Discover(filepath.Join(root, "skills"), root, root)
+
+	dir := filepath.Join(root, "plugins/team/skills/review")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("Review changes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c.setInput("/skills rev")
+
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+
+	if !strings.Contains(c.View(), "Ctrl+T Disable") {
+		t.Fatal(c.View())
+	}
+
+	press(tea.KeyCtrlT)
+
+	if !strings.Contains(c.View(), "[disabled] team:review") || !strings.Contains(c.View(), "Ctrl+T Enable") {
+		t.Fatal(c.View())
+	}
+
+	press(tea.KeyEnter)
+
+	if !c.skillsPanel() {
+		t.Fatal(c.View())
+	}
+
+	if text, err := c.workspace.Startup(nil); err != nil || text != "" || c.cfg.Bash.SkillDir != "" {
+		t.Fatal(text, err)
+	}
+
+	press(tea.KeyCtrlT)
+
+	if text, err := c.workspace.Startup(nil); err != nil || !strings.Contains(text, "review") || c.cfg.Bash.SkillDir == "" {
+		t.Fatal(text, err)
+	}
+
+	press(tea.KeyEnter)
+
+	if !strings.Contains(c.View(), "Skill · review") {
+		t.Fatal(c.View())
+	}
+}
+
+func TestSkillUsagePanel(t *testing.T) {
+	c := testChat(t)
+	defer func() { _ = c.catalogs.Close() }()
+
+	root := t.TempDir()
+
+	dir := filepath.Join(root, "skills", "review")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("Review changes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	w, err := c.catalogs.Prepare(skills.Discover(filepath.Dir(dir), root, root), "compact")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w.Usage = skills.UsageStore{Path: filepath.Join(root, "usage.json"), Chat: "one"}
+	if _, err = w.Load([]string{"review", "missing"}); err == nil {
+		t.Fatal("accepted invalid batch")
+	}
+
+	if _, err = w.Load([]string{"review", "review"}); err != nil {
+		t.Fatal(err)
+	}
+
+	w.Usage.Chat = "two"
+	if _, err = w.Startup([]string{"review"}); err != nil {
+		t.Fatal(err)
+	}
+
+	c.workspace = w
+	c.setInput("/skills rev")
+
+	if !strings.Contains(c.View(), "2 loads · 2 chats · last ") {
+		t.Fatal(c.View())
+	}
+}

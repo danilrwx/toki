@@ -165,7 +165,16 @@ func (w Workspace) Instructions(names []string) (string, error) {
 		return "", err
 	}
 
-	return instructions(paths, names)
+	text, err := instructions(paths, names)
+	if err != nil {
+		return "", err
+	}
+
+	if err := w.Usage.Record(names, paths); err != nil {
+		return "", err
+	}
+
+	return text, nil
 }
 
 func instructions(paths map[string]string, names []string) (string, error) {

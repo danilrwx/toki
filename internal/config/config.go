@@ -66,13 +66,29 @@ func (cfg File) AgentSettings(alias string) agent.Settings {
 
 	cfg.Agents.Efforts = cfg.Models[alias].Efforts
 
-	return agent.Settings{Agents: cfg.Agents, AuthDir: dir, Transport: cfg.Transport, Servers: cfg.Servers, Bash: cfg.Bash, Cache: cfg.Cache, Context: cfg.ContextPolicy(cfg.Models[alias]), Limits: cfg.Limits}
+	return agent.Settings{LoadSkills: cfg.LoadSkills, Agents: cfg.Agents, AuthDir: dir, Transport: cfg.Transport, Servers: cfg.Servers, Bash: cfg.Bash, Cache: cfg.Cache, Context: cfg.ContextPolicy(cfg.Models[alias]), Limits: cfg.Limits}
+}
+
+func (cfg *File) BindSkills(dir string, load agent.SkillLoader) (tool, command bool) {
+	cfg.Bash.SkillDir = dir
+	cfg.LoadSkills, cfg.Bash.SkillCommand = nil, nil
+
+	if cfg.Skills.Tool && dir != "" {
+		cfg.LoadSkills = load
+	} else if !cfg.Skills.Tool && (cfg.Skills.Command == nil || *cfg.Skills.Command) {
+		cfg.Bash.SkillCommand = load
+	}
+
+	return cfg.LoadSkills != nil, cfg.Bash.SkillCommand != nil
 }
 
 type File struct {
-	Agents agent.Delegation `yaml:"agents"`
-	Skills struct {
+	LoadSkills agent.SkillLoader `yaml:"-"`
+	Agents     agent.Delegation  `yaml:"agents"`
+	Skills     struct {
 		Discovery string `yaml:"discovery"`
+		Tool      bool   `yaml:"tool"`
+		Command   *bool  `yaml:"command"`
 	} `yaml:"skills"`
 	Recap               agent.RecapSettings `yaml:"recap"`
 	HTTPProxy           string              `yaml:"http_proxy"`
@@ -156,6 +172,10 @@ func (cfg File) decode(config string, data []byte) (File, error) {
 	palette, err := theme.Load(cfg.Paths.ThemeDir(), cfg.UI.Theme)
 	if err != nil {
 		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
+
+	if cfg.Skills.Tool && cfg.Skills.Command != nil && *cfg.Skills.Command {
+		return cfg, fmt.Errorf("%s: enable only one of skills.tool and skills.command", config)
 	}
 
 	switch cfg.Skills.Discovery {

@@ -75,14 +75,15 @@ func (a *Agent) OnRetry(fn func(RetryWait)) { a.onRetry = fn }
 
 // Settings contains the policies that may be reapplied between turns.
 type Settings struct {
-	Agents    Delegation
-	AuthDir   string
-	Transport http.RoundTripper
-	Servers   mcp.Servers
-	Bash      BashEnv
-	Cache     CachePolicy
-	Context   ContextPolicy
-	Limits    TurnLimits
+	LoadSkills SkillLoader
+	Agents     Delegation
+	AuthDir    string
+	Transport  http.RoundTripper
+	Servers    mcp.Servers
+	Bash       BashEnv
+	Cache      CachePolicy
+	Context    ContextPolicy
+	Limits     TurnLimits
 }
 
 // TurnLimits bounds model requests in one turn. Nil keeps the default.
@@ -126,6 +127,7 @@ func (a *Agent) Configure(settings Settings) {
 		h.configure(a.transport, a.authDir)
 	}
 
+	a.SetSkillLoader(settings.LoadSkills)
 	a.SetServers(settings.Servers)
 	a.SetBashEnv(settings.Bash)
 	a.SetCachePolicy(settings.Cache)
@@ -174,6 +176,7 @@ type Agent struct {
 	requestUsage  []Usage
 	model         generation
 
+	loadSkills    SkillLoader
 	bashEnv       BashEnv
 	outputDir     string
 	defaultEffort string
@@ -243,7 +246,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 		ctx = turnCtx
 	}
 
-	remote := a.remote
+	remote := a.turnTools()
 	if a.tasks != nil {
 		remote = taskTools{tools: remote, agent: a}
 	}

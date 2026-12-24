@@ -47,6 +47,8 @@ type SkillInfo struct {
 	Description string
 	Project     bool
 	Plugin      string
+	Skill       string
+	Disabled    bool
 }
 
 func (w Workspace) AvailableInfo() ([]string, map[string]SkillInfo, error) {
@@ -59,13 +61,21 @@ func (w Workspace) AvailableInfo() ([]string, map[string]SkillInfo, error) {
 
 	names := visibleNames(paths)
 	for name := range origins {
-		if paths[name] == "" {
+		if origins[name].Disabled {
+			names = append(names, name)
+		} else if paths[name] == "" {
 			delete(origins, name)
 		}
 	}
 
+	slices.Sort(names)
+
 	for _, name := range names {
 		info := origins[name]
+		if info.Disabled {
+			continue
+		}
+
 		info.Description = description(paths[name])
 		origins[name] = info
 	}
@@ -101,15 +111,30 @@ func (w Workspace) discoverAvailable(origins map[string]SkillInfo) (map[string]s
 		for _, n := range names {
 			path := filepath.Join(base, n, "SKILL.md")
 
-			paths[plugin+":"+n] = path
+			id := plugin + ":" + n
+
+			info := SkillInfo{Plugin: plugin, Skill: n}
+			if _, err := os.Lstat(w.disabledPath(plugin, n)); err == nil {
+				if origins != nil {
+					info.Disabled = true
+					info.Description = description(path)
+					origins[id] = info
+				}
+
+				continue
+			} else if !os.IsNotExist(err) {
+				return nil, err
+			}
+
+			paths[id] = path
 			if origins != nil {
-				origins[plugin+":"+n] = SkillInfo{Plugin: plugin}
+				origins[id] = info
 			}
 
 			if _, ok := paths[n]; !ok {
 				paths[n] = path
 				if origins != nil {
-					origins[n] = SkillInfo{Plugin: plugin}
+					origins[n] = info
 				}
 			} else if personal[n] == "" {
 				paths[n] = ""
@@ -272,4 +297,30 @@ func (w Workspace) SkillInfo(name string) (Metadata, error) {
 	}
 
 	return Info(filepath.Dir(plugin), filepath.Base(plugin))
+}
+
+// Independent markers keep preferences outside replaceable plugin snapshots.
+func (w Workspace) disabledPath(plugin, skill string) string {
+	return filepath.Join(filepath.Dir(w.Root), "disabled-skills", plugin, skill)
+}
+
+func (w Workspace) SetDisabled(plugin, skill string, disabled bool) error {
+	if !namePattern.MatchString(plugin) || !namePattern.MatchString(skill) {
+		return fmt.Errorf("invalid plugin or skill name")
+	}
+
+	path := w.disabledPath(plugin, skill)
+	if disabled {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return err
+		}
+
+		if err := os.Mkdir(path, 0o700); !os.IsExist(err) {
+			return err
+		}
+	} else if err := os.Remove(path); !os.IsNotExist(err) {
+		return err
+	}
+
+	return nil
 }

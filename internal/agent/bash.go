@@ -166,6 +166,17 @@ func (o shellOutput) String() string {
 }
 
 func (a *Agent) bash(ctx context.Context, command string) (shellOutput, error) {
+	if load := a.bashEnv.SkillCommand; load != nil {
+		cmd := strings.TrimSpace(command)
+		if words := strings.Fields(cmd); len(words) > 0 && words[0] == "skill" {
+			if len(words) == 1 || strings.ContainsAny(cmd, "\r\n") {
+				return shellOutput{ExitCode: 2, Text: "usage: skill NAME [NAME...]"}, nil
+			}
+
+			return a.skillCommand(ctx, load, words[1:])
+		}
+	}
+
 	result, err := a.runShell(ctx, command, false)
 	if err == nil && result.success() && !result.Limited {
 		before := len(result.Text)
@@ -214,14 +225,7 @@ func (sh systemShell) Run(parent context.Context, command string, env []string) 
 		return shellOutput{}, err
 	}
 
-	text, limited := out.result()
-	text = strings.ToValidUTF8(text, "�")
-
-	result := shellOutput{Text: text, ExitCode: cmd.ProcessState.ExitCode(), Limited: limited}
-	if limited {
-		// Leave room for the exit status when counting bytes on 32-bit builds.
-		result.filteredBytes = int(min(out.total, int64(math.MaxInt-128))) - len(text)
-	}
+	result := out.shellResult(cmd.ProcessState.ExitCode())
 
 	if out.incomplete {
 		result.Limited = true
@@ -229,6 +233,19 @@ func (sh systemShell) Run(parent context.Context, command string, env []string) 
 	}
 
 	return result, nil
+}
+
+func (out *limitedOutput) shellResult(code int) shellOutput {
+	text, limited := out.result()
+	text = strings.ToValidUTF8(text, "�")
+
+	result := shellOutput{Text: text, ExitCode: code, Limited: limited}
+	if limited {
+		// Leave room for the exit status when counting bytes on 32-bit builds.
+		result.filteredBytes = int(min(out.total, int64(math.MaxInt-128))) - len(text)
+	}
+
+	return result
 }
 
 func (a *Agent) runShell(ctx context.Context, command string, private bool) (shellOutput, error) {

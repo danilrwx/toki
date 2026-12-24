@@ -4,8 +4,10 @@
 package skills
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Catalogs owns the link generations for one CLI run. Reload cannot remove
@@ -77,3 +79,51 @@ func (c *Catalogs) Prepare(w Workspace, mode string) (Workspace, error) {
 }
 
 func (w *Workspace) SetDiscovery(mode string) { w.mode = mode }
+
+// Keep explicit --skill selections only while they resolve to the same skill.
+func (w Workspace) RetainSelections(previous Workspace, names []string) []string {
+	var kept []string
+
+	for _, name := range names {
+		if w.paths[name] != "" && w.paths[name] == previous.paths[name] {
+			kept = append(kept, name)
+		}
+	}
+
+	return kept
+}
+
+// Load accepts only names that still match the prepared catalog.
+func (w Workspace) Load(names []string) (string, error) {
+	paths, err := w.available()
+	if err != nil {
+		return "", err
+	}
+
+	for _, name := range names {
+		if paths[name] == "" || paths[name] != w.paths[name] {
+			return "", fmt.Errorf("unknown or ambiguous skill: %q", name)
+		}
+	}
+
+	var b strings.Builder
+
+	for _, name := range names {
+		data, err := os.ReadFile(paths[name])
+		if err != nil {
+			return "", fmt.Errorf("cannot read skill %q", name)
+		}
+
+		if len(names) > 1 {
+			fmt.Fprintf(&b, "\n%s:\n", name)
+		}
+
+		b.Write(data)
+	}
+
+	if err := w.Usage.Record(names, paths); err != nil {
+		return "", err
+	}
+
+	return b.String(), nil
+}

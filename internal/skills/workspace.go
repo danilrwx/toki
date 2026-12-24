@@ -23,6 +23,9 @@ type Workspace struct {
 	paths    map[string]string
 	mode     string
 	SkillDir string
+	Tool     bool
+	Command  bool
+	Usage    UsageStore
 }
 
 // Discover scopes project instructions to the nearest Git worktree. Outside Git
@@ -134,7 +137,7 @@ func (w Workspace) localSkills(paths, personal map[string]string, origins map[st
 }
 
 // Startup includes scoped instructions and a lightweight index. Skill bodies
-// enter the prompt only when selected, or via a subsequent Bash read.
+// enter the prompt only when selected, or via a subsequent tool call.
 func (w Workspace) Startup(names []string) (string, error) {
 	var b strings.Builder
 
@@ -192,6 +195,10 @@ func (w Workspace) Startup(names []string) (string, error) {
 		return "", err
 	}
 
+	if err := w.Usage.Record(names, paths); err != nil {
+		return "", err
+	}
+
 	for _, name := range names {
 		selectedPath := paths[name]
 		for alias, path := range paths {
@@ -202,7 +209,11 @@ func (w Workspace) Startup(names []string) (string, error) {
 	}
 
 	if list := visibleNames(paths); len(list) > 0 {
-		if w.mode == "full" {
+		if w.Tool {
+			b.WriteString("\n\nAvailable skills. Use the skill tool before you apply a skill. Resolve relative paths from $TOKI_SKILLS/<name>/.")
+		} else if w.Command {
+			b.WriteString("\n\nAvailable skills. Before you use a skill, run skill NAME [NAME...] as a standalone Bash command. Resolve relative paths from $TOKI_SKILLS/<name>/.")
+		} else if w.mode == "full" {
 			b.WriteString("\n\nAvailable skills (metadata only). When relevant, read the listed SKILL.md with Bash before using it. Resolve relative paths from its directory.")
 		} else {
 			b.WriteString(`

@@ -16,6 +16,7 @@ package tui
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -41,7 +42,7 @@ var commands = []choice{
 	{"/statusline", "Choose and reorder status line widgets"},
 	{"/login", "Sign in to a provider"},
 	{"/logout", "Remove a saved credential"},
-	{"/skills", "Attach a skill"},
+	{"/skills", "Attach or toggle a skill"},
 	{"/mcp", "MCP servers and sign-in"},
 	{"/resume", "Choose a saved session"},
 	{"/prompts", "Browse reusable prompts"},
@@ -329,8 +330,14 @@ func (c *chat) commandChoices(name, q, prefix string) {
 			return "Personal"
 		}
 
+		usage := c.workspace.Usage.Read()
 		for _, n := range c.skillNames {
-			choices = append(choices, choice{n, c.skillInfo[n].Description})
+			detail := c.skillInfo[n].Description
+			if u, ok := usage[n]; ok {
+				detail = fmt.Sprintf("%d loads · %d chats · last %s", u.Loads, len(u.Chats), u.Last) + "  " + detail
+			}
+
+			choices = append(choices, choice{n, detail})
 		}
 	default:
 		return

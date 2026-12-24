@@ -255,8 +255,8 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 		return err
 	}
 
+	prepared.Tool, prepared.Command = c.cfg.BindSkills(prepared.SkillDir, prepared.Load)
 	c.workspace = prepared
-	c.cfg.Bash.SkillDir = prepared.SkillDir
 
 	a, err := c.startAgent(s, model, alias, names)
 	if err != nil {

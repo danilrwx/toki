@@ -144,7 +144,8 @@ function respond(res, n, item) {
   res.end();
 }
 
-async function run(agent, job) {
+async function run(agent, job, mode) {
+  const skillTool = mode === 'skill';
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-bench-'));
   const home = path.join(root, 'home'),
     cwd = path.join(root, 'work');
@@ -173,12 +174,14 @@ async function run(agent, job) {
       if (body.model !== model || !JSON.stringify(body.input).includes(job.prompt)) throw Error('unexpected model or prompt');
       const names = body.tools.map(t => t.name);
       const name = names.find(v => ['bash', 'exec_command', 'shell_command'].includes(v));
+      if (mode) job.checkPrompt(mode, body);
       if (!name) throw Error('no shell: ' + names);
       if (n > job.steps.length) throw Error('unexpected extra request');
       if (n) {
         const result = body.input.find(i => i.type === 'function_call_output' && i.call_id === 'call_' + n);
         const expected = job.steps[n - 1][1],
           actual = JSON.stringify(result?.output) || '';
+        if (Array.isArray(job.steps[n - 1][0])) job.checkLoad(mode, job.steps[n - 1][0], result?.output);
         const cut = actual.includes('Warning: truncated output');
         if (cut) truncated++;
         if (!result || !(typeof expected === 'string' ? actual.includes(expected) : expected.test(actual))) {
@@ -191,6 +194,7 @@ async function run(agent, job) {
         }
       }
       // Hypothetical warm-cache counter, not a provider usage report.
+      if (mode) job.normalize(body.input, root);
       const ids = encode({
         instructions: body.instructions,
         tools: body.tools,
@@ -204,17 +208,18 @@ async function run(agent, job) {
       input += cost;
       if (!n) first = cost;
       const command = job.steps[n++]?.[0];
+      const load = Array.isArray(command);
       const item = command ? {
         type: 'function_call',
-        name,
+        name: load && skillTool ? 'skill' : name,
         id: 'fc_' + n,
         call_id: 'call_' + n,
         status: 'completed',
-        arguments: JSON.stringify(name === 'exec_command' ? {
+        arguments: JSON.stringify(load && skillTool ? {names: command} : name === 'exec_command' ? {
           cmd: command,
           login: false
         } : {
-          command
+          command: load ? job.readCommand(mode, command) : command
         })
       } : {
         type: 'message',
@@ -238,6 +243,7 @@ async function run(agent, job) {
     job.setup(cwd, env);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const args = launch(agent, home, `http://127.0.0.1:${server.address().port}/v1`, job.prompt, env);
+    if (mode) fs.appendFileSync(path.join(home, 'config.yaml'), `skills:\n  ${job.skillConfig}\n`);
     const child = spawn(bin[agent], args, {
       cwd,
       env,
@@ -255,7 +261,7 @@ async function run(agent, job) {
     if (problem) throw problem;
     if (code !== 0 || !stdout.includes('DONE') || n !== job.steps.length + 1) throw Error(`exit ${code}, ${n} requests: ${stderr.slice(-480)}`);
     job.verify?.(cwd);
-    console.log([job.id, agent, n, first, input, output, input + output, reuse, input + output - reuse, truncated, missing].join(','));
+    console.log([job.id, mode ?? agent, n, first, input, output, input + output, reuse, input + output - reuse, truncated, missing].join(','));
   } finally {
     server.close();
     server.closeAllConnections();
@@ -265,7 +271,8 @@ async function run(agent, job) {
     });
   }
 }
-(async () => {
+module.exports = run;
+if (require.main === module) (async () => {
   for (const id of process.argv.slice(2)) {
     if (!jobs.some(job => job.id === id)) throw Error('Unknown task: ' + id);
   }

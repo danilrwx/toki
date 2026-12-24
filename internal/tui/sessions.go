@@ -79,6 +79,8 @@ func (c *chat) open(a *agent.Agent) {
 	c.codexLimits = agent.Limits{}
 
 	a.SetInteractive()
+	c.workspace.Usage.Chat = a.Session().ID()
+	c.workspace.Tool, c.workspace.Command = c.cfg.BindSkills(c.workspace.SkillDir, c.workspace.Load)
 	a.Configure(c.cfg.AgentSettings(a.Session().Alias))
 	c.transcript = transcript{view: c.view, expanded: c.cfg.UI.ShowBash, toolDetails: c.cfg.UI.ShowBash && c.cfg.UI.Appearance.DetailedTools, noColor: c.cfg.NoColor, appearance: c.cfg.UI.Appearance, palette: c.palette, codeBackground: c.codeBackground, promptBackground: c.promptBackground}
 	c.view.SetContent("")
