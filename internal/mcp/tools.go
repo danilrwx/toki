@@ -15,8 +15,10 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -359,8 +361,8 @@ func (t *Tools) invoke(ctx context.Context, target target, args json.RawMessage)
 		return Result{}, errors.New("MCP call failed; it may already have run. Do not retry blindly")
 	}
 
-	if len(result.Content) == 1 && result.StructuredContent == nil && !result.IsError {
-		if text, ok := result.Content[0].(*sdk.TextContent); ok {
+	if len(result.Content) == 1 && !result.IsError {
+		if text, ok := result.Content[0].(*sdk.TextContent); ok && (result.StructuredContent == nil || duplicateJSON(result, text)) {
 			return Result{Text: text.Text}, nil
 		}
 	}
@@ -368,4 +370,29 @@ func (t *Tools) invoke(ctx context.Context, target target, args json.RawMessage)
 	data, err := json.Marshal(result)
 
 	return Result{Text: string(data), IsError: result.IsError}, err
+}
+
+// Some servers repeat the structured result as JSON text. Compare object
+// members independent of order, without rounding numeric IDs or accepting duplicate keys.
+func duplicateJSON(result *sdk.CallToolResult, text *sdk.TextContent) bool {
+	if result.Meta != nil || text.Meta != nil || text.Annotations != nil ||
+		result.NeedsInput() || result.RequestState != "" || result.InputRequests != nil {
+		return false
+	}
+
+	plain := jsontext.Value(text.Text)
+
+	order := jsontext.ReorderRawObjects(true)
+	if plain.Format(order) != nil {
+		return false
+	}
+
+	data, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		return false
+	}
+
+	structured := jsontext.Value(data)
+
+	return structured.Format(order) == nil && bytes.Equal(plain, structured)
 }
