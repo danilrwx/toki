@@ -14,6 +14,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/config"
 )
 
 func TestRecapModelShortcut(t *testing.T) {
@@ -145,7 +146,7 @@ func TestResumeSavedRecap(t *testing.T) {
 
 	c.key(tea.KeyMsg{Type: tea.KeyCtrlT})
 
-	if c.browser.renameText != "Widget layout" {
+	if c.browser.renameText != "Old" {
 		t.Fatal(c.browser.renameText)
 	}
 
@@ -169,5 +170,85 @@ func TestRecapOriginalTitleSearch(t *testing.T) {
 		if len(choices) != 1 || !strings.Contains(choices[0].detail, "Updated menus") {
 			t.Fatal(choices)
 		}
+	}
+}
+
+func TestSessionTitleFlow(t *testing.T) {
+	var calls atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}]}`)
+		default:
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"Title: Automatic title\nShort summary"},"finish_reason":"stop"}]}`)
+		}
+	}))
+	defer server.Close()
+
+	c := localChat(t)
+	m := agent.Model{ID: "test", URL: server.URL, NoAuth: true}
+
+	c.cfg.Models["main"] = m
+	if err := c.agent.ApproveConnection("main", m); err != nil {
+		t.Fatal(err)
+	}
+
+	c.cfg.Recap = agent.RecapSettings{Enabled: true, Model: "main"}
+	c.cfg.UI.Statusline = config.Statusline{Left: []config.Widget{config.WidgetSession}, Right: []config.Widget{}}
+	c.cfg.NoColor = true
+	enter := func(text string) tea.Cmd {
+		c.setInput(text)
+		return c.key(tea.KeyMsg{Type: tea.KeyEnter})
+	}
+	check := func(title string) {
+		t.Helper()
+
+		if got := c.status(); got != title {
+			t.Fatalf("status %q, want %q", got, title)
+		}
+	}
+	cmd := enter("Initial question")
+
+	check("Initial question")
+	enter("/rename Мой чат")
+	c.Update(cmd())
+	check("Мой чат")
+	enter("/rename")
+
+	if got := c.editor.Value(); got != "/rename Мой чат" {
+		t.Fatal(got)
+	}
+
+	cmd = enter("/recap")
+	enter("/resume")
+	c.Update(cmd())
+
+	if c.browser == nil || len(c.browser.sessions) != 1 || c.browser.sessions[0].SuggestedTitle != "Automatic title" {
+		t.Fatal(c.View())
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyEsc})
+	check("Мой чат")
+	enter("/session")
+
+	for _, want := range []string{"Manual", "Automatic title", "Up to date"} {
+		if !strings.Contains(c.content, want) {
+			t.Fatal(c.content)
+		}
+	}
+
+	enter("/rename --reset")
+	check("Automatic title")
+
+	if calls.Load() != 2 {
+		t.Fatal(calls.Load())
+	}
+}
+
+func TestEditLongPromptTitle(t *testing.T) {
+	title := agent.InputTitle(agent.Input{Text: strings.Repeat("я", 300)})
+	if got := editableTitle(title.Text, title.Source); got != strings.Repeat("я", 254)+"…" {
+		t.Fatal(got)
 	}
 }

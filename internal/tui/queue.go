@@ -276,12 +276,7 @@ func (c *chat) continueWork(ok bool) tea.Cmd {
 		title := *c.nextTitle
 
 		c.nextTitle = nil
-		if err := c.agent.Session().Rename(title); err != nil {
-			c.add("! " + err.Error())
-		} else {
-			c.sessions = nil
-			c.add("Session · " + c.agent.Session().Title)
-		}
+		c.renameSession(title)
 	}
 
 	if c.steer.Len() == 0 && len(c.queue) == 0 {

@@ -54,7 +54,7 @@ var commands = []choice{
 	{"/search", "Find messages in this chat"},
 	{"/btw", "Ask even while Toki answers · 1 request, no tools"},
 	{"/reload", "Reload config, skills and MCP"},
-	{"/rename", "Name this chat"},
+	{"/rename", "Edit title · --reset for automatic title"},
 	{"/bash", "Cycle tool detail · Ctrl+O"},
 	{"/clear", "Clear screen, keep scrollback · Ctrl+L"},
 	{"/new", "Start a new chat"},

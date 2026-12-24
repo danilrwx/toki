@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/danilrwx/toki/internal/agent"
 	"github.com/danilrwx/toki/internal/config"
 	"github.com/danilrwx/toki/internal/terminal"
 )
@@ -44,7 +45,7 @@ type widgetText struct{ full, compact string }
 
 func (c *chat) statusWidget(w config.Widget) widgetText {
 	text := c.widgetValue(w)
-	if c.statuslineEdit == nil || text.full != "" {
+	if c.statuslineEdit == nil || text.full != "" || w == config.WidgetSession {
 		return text
 	}
 
@@ -108,9 +109,20 @@ func (c *chat) widgetValue(w config.Widget) widgetText {
 			return widgetText{path, filepath.Base(path)}
 		}
 	case config.WidgetSession:
+		title := c.sessionTitle()
+		if title.Source != agent.TitleID && !agent.PossibleSecret(title.Text) {
+			return widgetText{full: ansi.Truncate(singleLine(title.Text), 32, "…")}
+		}
+
+		if c.displayStatusline().Has(config.WidgetSessionID) {
+			return widgetText{}
+		}
+
+		fallthrough
+	case config.WidgetSessionID:
 		id := c.agent.Session().ID()
 		if id != "." {
-			return widgetText{full: "#" + id[max(0, len(id)-5):]}
+			return widgetText{full: "#" + shortSessionID(id)}
 		}
 	case config.WidgetGitDirty:
 		return widgetText{full: c.git.dirty}
@@ -211,7 +223,7 @@ func widgetColor(w config.Widget) lipgloss.ANSIColor {
 	switch w {
 	case config.WidgetModel, config.WidgetGitSync, config.WidgetSpeed:
 		return cyan
-	case config.WidgetEffort, config.WidgetSession, config.WidgetQueue:
+	case config.WidgetEffort, config.WidgetSession, config.WidgetSessionID, config.WidgetQueue:
 		return violet
 	case config.WidgetGit, config.WidgetGitDiff, config.WidgetCache:
 		return green
@@ -342,6 +354,24 @@ func (c *chat) statusWithin(x, width int) (string, config.Widget) {
 		return hit(line)
 	}
 
+	// Shrink the title before dropping widgets. Keep the gap between sides.
+	if title := labels[config.WidgetSession].full; title != "" {
+		l, r := join(left), join(right)
+
+		space := width - ansi.StringWidth(l) - ansi.StringWidth(r) + ansi.StringWidth(title)
+		if l != "" && r != "" {
+			space -= 2
+		}
+
+		if space >= 3 {
+			labels[config.WidgetSession] = widgetText{full: ansi.Truncate(title, space, "…")}
+
+			if line, ok := fit(); ok {
+				return hit(line)
+			}
+		}
+	}
+
 	// Keep the model and reasoning effort visible on narrow screens.
 	for _, step := range []struct {
 		id      config.Widget
@@ -349,6 +379,7 @@ func (c *chat) statusWithin(x, width int) (string, config.Widget) {
 	}{
 		{config.WidgetCWD, true},
 		{config.WidgetCache, true},
+		{config.WidgetSessionID, false},
 		{config.WidgetSession, false},
 		{config.WidgetSpeed, false},
 		{config.WidgetGitSync, false},

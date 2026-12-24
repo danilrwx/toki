@@ -292,7 +292,9 @@ ui:
 | `usage` | Session token totals |
 | `cost` | Estimated session cost, if known |
 | `limits` | Subscription limits, if available |
-| `cwd`, `session` | Project path (home abbreviated) and short session ID |
+| `cwd` | Project path (home abbreviated) |
+| `session` | Chat title, shortened to fit up to 32 columns. Falls back to the short ID unless `session_id` is also enabled. |
+| `session_id` | Short session ID, for example `#a83f2`. Use this instead of `session` to keep the old ID-only display. |
 | `cache`, `fresh` | Hit percentage and uncached input tokens for the last measured cache sample |
 | `duration`, `queue` | Active operation duration and pending steering plus queued messages |
 | `turn_cost`, `speed` | Last reply cost and output tokens per second over the entire turn, including tools |
@@ -435,7 +437,9 @@ tk -c -p 'Which tests are left?'  # latest session, one more turn
 | `/ibis` | Play Toki while the agent is answering. |
 | `/btw QUESTION` | Ask a tool-free question, even while Toki is answering. Read the answers in a separate panel (F4) until the chat closes. They do not enter future model requests. The session total includes the request. |
 | `/reload` | Read configuration, skills, project instructions and MCP definitions again. Changed instructions apply to future turns, not past messages. If the active alias now points to another model or connection, Toki keeps the previous configuration. |
-| `/rename TITLE` | Change the title shown in `/resume` without changing the session ID or sending a model request. |
+| `/rename` | Put the current title in the editor. Edit it and press Enter to save. |
+| `/rename TITLE` | Set a manual title. Recap updates do not replace it. |
+| `/rename --reset` | Remove the manual title and show the latest automatic title. |
 
 The rewind picker shows local prompt times and relative ages for today, dates for older prompts, and no time for legacy entries.
 
@@ -460,12 +464,16 @@ After at least five completed turns and 2,000 characters of new text, Toki sends
 
 ### Session picker
 
-`/session` shows the full ID, model and message count. `/resume` opens the picker. The list and tree use the saved recap title (or the first sentence for older recaps) unless you renamed the chat. Search also matches the original title, saved recap, model name and ID. Browsing makes no model requests. To generate a new recap and title, open the chat and run `/recap`.
+`/session` shows the title, its source, the full ID, model, message count and recap status. If you renamed the chat, it also shows the automatic title.
+
+The status line, `/session` and `/resume` use the manual title first, then the saved recap title (the first sentence for older recaps), then a local title from the first prompt, and finally the session ID. Renaming and resetting do not change the ID or send a model request. A new recap updates the automatic title even while a manual title is in use.
+
+`/resume` searches the displayed title, original prompt title, recap title and text, model name and ID. Browsing makes no model requests. To generate a new recap and title, open the chat and run `/recap`.
 
 | Key | Action |
 | --- | --- |
 | Ctrl+F | Pin or unpin |
-| Ctrl+T | Edit the suggested title if available. Ctrl+U clears it, Enter saves and Esc cancels. |
+| Ctrl+T | Edit the displayed title. Ctrl+U clears it, Enter saves and Esc cancels. |
 | Space | Preview a chat in the unfiltered list |
 | Ctrl+R | Preview the saved recap, last prompt, reply, recent tool calls and usage. Times out after 15 seconds |
 | Tab | Switch between recent chats and the branch tree |

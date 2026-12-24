@@ -7,6 +7,7 @@ import (
 	"context"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -124,7 +125,7 @@ func (c *sessionBrowser) key(k tea.KeyMsg) (tea.Cmd, bool) {
 		c.renameID, c.renameText = id, ""
 		for _, s := range c.sessions {
 			if s.ID == id {
-				c.renameText = singleLine(s.SuggestedTitle)
+				c.renameText = editableTitle(s.Title, s.TitleSource)
 				break
 			}
 		}
@@ -365,6 +366,25 @@ func (c *sessionBrowser) selectSession(id string) {
 			break
 		}
 	}
+}
+
+// A clipped prompt can exceed the manual title limit by the final ellipsis.
+func editableTitle(text string, source agent.TitleSource) string {
+	if source == agent.TitleID {
+		return ""
+	}
+
+	text = singleLine(text)
+	if len(text) > 512 {
+		end := 512 - len("…")
+		for !utf8.RuneStart(text[end]) {
+			end--
+		}
+
+		text = text[:end] + "…"
+	}
+
+	return text
 }
 
 func (c *sessionBrowser) renameKey(k tea.KeyMsg) {

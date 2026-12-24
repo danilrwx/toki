@@ -32,7 +32,7 @@ import (
 
 const (
 	maxImages   = 4
-	imagePrompt = "Describe the attached screenshot(s)."
+	imagePrompt = agent.ImagePrompt
 )
 
 // Restoring several queued messages can combine more than four attachments.

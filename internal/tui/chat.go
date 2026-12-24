@@ -117,6 +117,7 @@ type chat struct {
 	nextModel         *modelChoice
 	nextEffort        *string
 	nextTitle         *string
+	runningTitle      agent.SessionTitle
 	quitAfterTurn     bool
 
 	statuslineEdit        *statuslineEditor

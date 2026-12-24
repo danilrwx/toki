@@ -15,7 +15,6 @@
 package tui
 
 import (
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -148,7 +147,12 @@ func (c *chat) execute(text string) tea.Cmd {
 
 	if name == "/btw" || name == "/rename" {
 		if strings.TrimSpace(arg) == "" {
-			c.setInput(name + " ")
+			if name == "/rename" {
+				c.editSessionTitle()
+			} else {
+				c.setInput(name + " ")
+			}
+
 			return nil
 		}
 
@@ -159,12 +163,7 @@ func (c *chat) execute(text string) tea.Cmd {
 			return c.askAside(value)
 		}
 
-		if err := c.agent.Session().Rename(value); err != nil {
-			c.add("! " + err.Error())
-		} else {
-			c.sessions = nil
-			c.add("Session · " + c.agent.Session().Title)
-		}
+		c.renameSession(value)
 
 		return nil
 	}
@@ -305,7 +304,7 @@ func (c *chat) execute(text string) tea.Cmd {
 
 		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\nCtrl+Q queue · Alt+↑ manage queue · Ctrl+End latest · Shift+drag select\nEnter while working: steer · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Alt+PgUp/PgDn jump between prompts · Ctrl+J newline · Esc cancel · Ctrl+D save draft and quit · Ctrl+Z suspend\n!cmd adds output to context · !!cmd stays local\nBash and MCP run without confirmation.")
 	case "/session":
-		c.add(fmt.Sprintf("%s · %s · %s · %d saved messages", c.agent.Session().ID(), c.agent.Session().Alias, c.cfg.Models[c.agent.Session().Alias].ID, c.agent.Session().MessageCount()))
+		c.showSession()
 	case "/skills":
 		skill, err := c.workspace.Instructions([]string{arg})
 		if err != nil {

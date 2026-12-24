@@ -15,6 +15,7 @@
 package tui
 
 import (
+	"fmt"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -221,4 +222,61 @@ func (c *chat) browserKey(k tea.KeyMsg) tea.Cmd {
 	}
 
 	return nil
+}
+
+// Only the writer can inspect mutable session metadata during an operation.
+func (c *chat) sessionTitle() agent.SessionTitle {
+	if c.cancel != nil {
+		return c.runningTitle
+	}
+
+	return c.agent.Session().DisplayTitle()
+}
+
+func (c *chat) editSessionTitle() {
+	title := c.sessionTitle()
+	if title.Text == "--reset" {
+		title.Text = ""
+	}
+
+	c.setInput("/rename " + editableTitle(title.Text, title.Source))
+}
+
+func (c *chat) renameSession(value string) {
+	s := c.agent.Session()
+
+	var err error
+	if value == "--reset" {
+		err = s.ResetTitle()
+	} else {
+		err = s.Rename(value)
+	}
+
+	if err != nil {
+		c.add("! " + err.Error())
+		return
+	}
+
+	c.sessions = nil
+	c.add("Session · " + singleLine(s.DisplayTitle().Text))
+}
+
+func (c *chat) showSession() {
+	s := c.agent.Session()
+	title := s.DisplayTitle()
+
+	info := fmt.Sprintf("Title       %s\nSource      %s", singleLine(title.Text), title.Source)
+	if title.Source == agent.TitleManual {
+		auto := s.AutoTitle()
+		info += fmt.Sprintf("\nAuto title  %s (%s)", singleLine(auto.Text), auto.Source)
+	}
+
+	recap := "None"
+	if text, current := s.SavedRecap(); current {
+		recap = "Up to date"
+	} else if text != "" {
+		recap = "Earlier exchange"
+	}
+
+	c.add(fmt.Sprintf("%s\nID          %s\nModel       %s · %s\nMessages    %d\nRecap       %s", info, s.ID(), s.Alias, c.cfg.Models[s.Alias].ID, s.MessageCount(), recap))
 }

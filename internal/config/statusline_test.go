@@ -20,6 +20,7 @@ func TestStatuslineDefaults(t *testing.T) {
 		left, right []Widget
 	}{
 		{"left: [context, cost]", []Widget{WidgetContext, WidgetCost}, []Widget{WidgetLimits}},
+		{"left: [session], right: [session_id]", []Widget{WidgetSession}, []Widget{WidgetSessionID}},
 		{"right: [git]", []Widget{WidgetModel, WidgetEffort}, []Widget{WidgetGit}},
 	} {
 		cfg, err := (File{}).decode("fixture.yaml", []byte("ui: {statusline: {"+tc.value+"}}"))

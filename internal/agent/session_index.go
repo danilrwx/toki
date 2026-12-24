@@ -33,8 +33,9 @@ type Summary struct {
 	Pinned, Running, Draft    bool
 	Total                     Usage
 	ID, Alias, Title, Parent  string
-	RecapText, SuggestedTitle string `json:"-"`
-	OriginalTitle             string `json:"-"`
+	RecapText, SuggestedTitle string      `json:"-"`
+	OriginalTitle             string      `json:"-"`
+	TitleSource               TitleSource `json:"-"`
 	Updated                   time.Time
 	Current                   bool
 	dir                       string
@@ -150,20 +151,27 @@ func (s *Session) List() ([]Summary, error) {
 			saved.Alias = "imported"
 		}
 
-		if saved.Title == "" && saved.readTitle() != nil {
-			continue
+		if saved.restoreTitle() != nil {
+			if saved.Title == "" || PossibleSecret(saved.Title) {
+				continue
+			}
 		}
 
-		if saved.Title != "" || saved.Digest != nil {
-			list = append(list, Summary{ImportID: saved.ImportID, route: s.routeFrom(&saved), Pinned: saved.Pinned, Running: saved.Running, Draft: saved.DraftOnly, Total: saved.Total, ID: dir.Name(), Title: saved.Title, Parent: saved.Parent, Alias: saved.Alias, Updated: updated, Current: dir.Name() == s.ID(), dir: saved.dir})
-			if d := saved.Digest; d != nil {
-				item := &list[len(list)-1]
+		if saved.Title != "" || saved.Digest != nil || saved.Offset > 0 || saved.HasTurns() {
+			title := saved.DisplayTitle()
 
-				item.RecapText, item.SuggestedTitle = d.Text, d.listTitle()
-				if item.SuggestedTitle != "" && !saved.manualTitle() {
-					item.OriginalTitle, item.Title = item.Title, item.SuggestedTitle
-				}
+			item := Summary{
+				ImportID: saved.ImportID, route: s.routeFrom(&saved), dir: saved.dir,
+				ID: dir.Name(), Alias: saved.Alias, Parent: saved.Parent, Updated: updated,
+				Title: title.Text, TitleSource: title.Source, OriginalTitle: saved.originalTitle(),
+				Pinned: saved.Pinned, Running: saved.Running, Draft: saved.DraftOnly,
+				Total: saved.Total, Current: dir.Name() == s.ID(),
 			}
+			if d := saved.Digest; d != nil {
+				item.RecapText, item.SuggestedTitle = d.Text, d.listTitle()
+			}
+
+			list = append(list, item)
 		}
 	}
 
@@ -271,6 +279,7 @@ func (s *Session) Rename(title string) error {
 	}
 
 	next := s.sessionMeta
+	next.OriginalTitle = s.originalTitle()
 	next.Title = title
 	next.ManualTitle = new(true)
 
@@ -295,6 +304,10 @@ func (s *Session) editListing(id string, change func(*Session) error) error {
 	defer saved.Close()
 
 	if err := saved.loadMeta(); err != nil {
+		return err
+	}
+
+	if err := saved.restoreTitle(); err != nil {
 		return err
 	}
 

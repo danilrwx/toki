@@ -73,6 +73,7 @@ type sessionMeta struct {
 	ContextPaused       bool              `json:"context_paused,omitempty"`
 	Estimated           bool              `json:"context_estimated,omitempty"`
 	Title               string            `json:"title,omitempty"`
+	OriginalTitle       string            `json:"original_title,omitempty"`
 	ManualTitle         *bool             `json:"manual_title,omitempty"`
 	Offset              int64             `json:"journal_bytes,omitempty"`
 	Running             bool              `json:"running,omitempty"`

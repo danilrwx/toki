@@ -96,6 +96,12 @@ func (c *chat) endRecap() {
 	if !job.run.join() {
 		if err := c.agent.SaveRecap(job.update); err != nil {
 			c.add("! Failed to save recap usage")
+		} else if job.update.Text() != "" {
+			c.sessions = nil
+			if c.browser != nil {
+				c.browser.refreshListing(c.browser.selectedID(), nil)
+				c.sessions = c.browser.sessions
+			}
 		}
 	}
 }
@@ -143,11 +149,19 @@ func (c *sessionBrowser) previewSession() tea.Cmd {
 			}
 
 			text := recapText(r)
+
 			if s.RecapText != "" {
-				text = "Saved recap\n" + singleLine(s.RecapText) + "\n\n" + text
+				heading := "Saved recap"
+				if s.SuggestedTitle != "" && s.SuggestedTitle != s.Title {
+					heading += " · " + singleLine(s.SuggestedTitle)
+				}
+
+				text = heading + "\n" + singleLine(s.RecapText) + "\n\n" + text
 			}
 
-			return recapResult{p, text}
+			header := fmt.Sprintf("%s · %s\n#%s · %s", singleLine(s.Title), s.TitleSource, s.ID, singleLine(s.Alias))
+
+			return recapResult{p, header + "\n\n" + text}
 		}
 
 		// Clear the placeholder even if the result message never arrives after wake.

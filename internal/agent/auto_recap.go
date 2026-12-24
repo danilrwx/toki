@@ -54,24 +54,6 @@ func (d recapDigest) listTitle() string {
 	return first
 }
 
-// Older sessions did not distinguish a prompt-derived title from a rename.
-func (s *Session) manualTitle() bool {
-	if s.ManualTitle != nil {
-		return *s.ManualTitle
-	}
-
-	if s.Title == "" {
-		return false
-	}
-
-	original := Session{dir: s.dir, Messages: s.Messages}
-	if len(s.Messages) == 0 {
-		original.Offset = s.Offset
-	}
-
-	return original.readTitle() != nil || original.Title != s.Title
-}
-
 func (a *Agent) ActiveModel() Model { return a.config() }
 
 func (s *Session) SavedRecap() (string, bool) {
@@ -236,7 +218,6 @@ func (a *Agent) SaveRecap(u RecapUpdate) error {
 	}
 
 	if u.digest.Text != "" && u.digest.After == len(a.session.Messages) {
-		a.session.ManualTitle = new(a.session.manualTitle())
 		a.session.Digest = &u.digest
 	} else if u.usage.Requests == 0 {
 		return nil

@@ -85,6 +85,7 @@ type runState struct {
 // Once lets shutdown either prevent a late start or wait for the session writer.
 func (c *chat) begin(kind operation, work func(context.Context) tea.Msg) tea.Cmd {
 	c.endRecap()
+	c.runningTitle = c.agent.Session().DisplayTitle()
 
 	var cmd tea.Cmd
 
@@ -165,9 +166,14 @@ func (c *chat) schedulePulse() tea.Cmd {
 func (c *chat) runTurn(input agent.Input) tea.Cmd {
 	a := c.agent
 
-	return c.startAnswer(func(ctx context.Context, steer func() []agent.Input, preview func(string)) (string, error) {
+	cmd := c.startAnswer(func(ctx context.Context, steer func() []agent.Input, preview func(string)) (string, error) {
 		return a.StreamTurn(ctx, input, steer, preview)
 	})
+	if c.runningTitle.Source == agent.TitleID || a.Session().DraftOnly {
+		c.runningTitle = agent.InputTitle(input)
+	}
+
+	return cmd
 }
 
 func (c *chat) startAnswer(work func(context.Context, func() []agent.Input, func(string)) (string, error)) tea.Cmd {

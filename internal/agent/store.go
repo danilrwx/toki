@@ -21,7 +21,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -198,6 +197,10 @@ func (s *Session) load() error {
 		return errors.New("invalid context summary")
 	}
 
+	if err := s.restoreTitle(); err != nil {
+		return err
+	}
+
 	if s.Running {
 		s.interrupt()
 	}
@@ -249,30 +252,6 @@ func (s *Session) checkpoint(active string) error {
 	return nil
 }
 
-func promptTitle(text string) string {
-	// Keep metadata small even for pasted files.
-	for i := range text {
-		if i >= 512 {
-			text = text[:i] + "…"
-			break
-		}
-	}
-
-	return strings.Join(strings.Fields(text), " ")
-}
-
-func (s *Session) readTitle() error {
-	return s.scan(func(m message) bool {
-		if m.Role != "user" {
-			return true
-		}
-
-		s.Title = promptTitle(m.Content)
-
-		return false
-	})
-}
-
 func (fileStore) commit(s *Session, next *sessionMeta) error {
 	if s.dir == "" {
 		return nil
@@ -294,12 +273,11 @@ func (fileStore) commit(s *Session, next *sessionMeta) error {
 	}
 
 	if meta.Title == "" {
-		for _, m := range s.Messages {
-			if m.Role == "user" {
-				meta.Title = promptTitle(m.Content)
-				break
-			}
-		}
+		meta.Title = s.firstTitle()
+	}
+
+	if meta.ManualTitle == nil && meta.Title != "" && (len(s.Messages) > 0 || s.Offset == 0) {
+		meta.ManualTitle = new(false)
 	}
 
 	if len(s.Messages) > s.stored {
@@ -318,6 +296,10 @@ func (fileStore) commit(s *Session, next *sessionMeta) error {
 
 	if err = writePrivate(s.dir, "session.json", data); err != nil {
 		return err
+	}
+
+	if next.ManualTitle != meta.ManualTitle {
+		next.ManualTitle = meta.ManualTitle
 	}
 
 	if next.Title != meta.Title {

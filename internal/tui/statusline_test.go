@@ -207,3 +207,74 @@ func TestPressureColors(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestStatuslineSessionAndID(t *testing.T) {
+	c := localChat(t)
+	s := c.agent.Session()
+	id := s.ID()
+	short := "#" + id[len(id)-5:]
+	c.cfg.NoColor = true
+
+	c.cfg.UI.Statusline = config.Statusline{Left: []config.Widget{config.WidgetSession}, Right: []config.Widget{}}
+	if got := c.status(); got != short {
+		t.Fatalf("fallback: %q", got)
+	}
+
+	c.cfg.UI.Statusline.Right = []config.Widget{config.WidgetSessionID}
+	if got := strings.TrimSpace(c.status()); got != short {
+		t.Fatalf("duplicate fallback: %q", got)
+	}
+
+	s.Title, s.ManualTitle = "Release notes", new(true)
+	if got := c.status(); !strings.HasPrefix(got, s.Title) || !strings.HasSuffix(got, short) {
+		t.Fatal(got)
+	}
+}
+
+func TestStatuslineSessionWidth(t *testing.T) {
+	c := localChat(t)
+	s := c.agent.Session()
+	s.Title, s.ManualTitle = "A\n\x1b"+strings.Repeat("界", 24), new(true)
+
+	c.cfg.UI.Statusline = config.Statusline{Left: []config.Widget{config.WidgetModel}, Right: []config.Widget{config.WidgetSession}}
+	for _, color := range []bool{false, true} {
+		c.cfg.NoColor = !color
+		for _, width := range []int{23, 29, 80} {
+			got, _ := c.statusWithin(-1, width)
+
+			want := "A" + strings.Repeat("界", min(15, (width-17)/2)) + "…"
+			if line := ansi.Strip(got); !strings.HasPrefix(line, "model-primary  ") || !strings.HasSuffix(line, want) || ansi.StringWidth(line) != width {
+				t.Fatalf("width %d: %q", width, got)
+			}
+
+			if _, w := c.statusWithin(width-1, width); w != config.WidgetSession {
+				t.Fatal(w)
+			}
+		}
+	}
+}
+
+func TestStatuslineSessionWhileRunning(t *testing.T) {
+	c := localChat(t)
+	c.cfg.UI.Statusline = config.Statusline{Left: []config.Widget{config.WidgetSession, config.WidgetSessionID}, Right: []config.Widget{}}
+	s := c.agent.Session()
+	c.runningTitle = agent.SessionTitle{Text: "Before turn", Source: agent.TitleManual}
+	c.cancel = func() {}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+
+		for range 100 {
+			s.Title = "writer update"
+		}
+	}()
+
+	got := ansi.Strip(c.status())
+
+	<-done
+
+	if !strings.HasPrefix(got, "Before turn · #") {
+		t.Fatal(got)
+	}
+}
