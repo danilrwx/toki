@@ -15,10 +15,14 @@
 package agent
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -80,5 +84,66 @@ func TestRepairArguments(t *testing.T) {
 		} else if stats.Corrections != 6 || stats.CorrectionHits != 1 {
 			t.Fatal(stats.Corrections, stats.CorrectionHits)
 		}
+	}
+}
+
+func TestRejectedCallHistory(t *testing.T) {
+	good := delegatedCall("first", `{"task":"private-fixture"}`)
+	for _, tc := range []struct {
+		name  string
+		calls []call
+		want  string
+	}{
+		{"empty task", []call{delegatedCall("a", `{"task":""}`)}, "Invalid agent call"},
+		{"disabled", []call{good}, "Agent delegation disabled"},
+		{"limit", []call{good, delegatedCall("second", `{"task":"another"}`)}, "Agent turn limit reached"},
+		{"MCP", []call{invocationFor("a", "tool_call", `{}`)}, "Invalid MCP call"},
+		{"Bash", []call{invocationFor("a", "bash", `{"command":""}`)}, "Invalid Bash arguments"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			a := persistedAgent(t, home)
+			d := DefaultDelegation()
+			d.Enabled = tc.name != "disabled"
+			d.PerTurn = 1
+			a.SetDelegation(d)
+
+			requests := 0
+
+			a.backend = modelFunc(func(context.Context, modelRequest) (completion, error) {
+				requests++
+				return completion{message: message{Role: "assistant", Calls: tc.calls}}, nil
+			})
+			if _, err := a.Turn(t.Context(), "test"); err == nil || requests != 4 || len(a.Children().List()) != 0 {
+				t.Fatal("expected initial rejection and three corrections without execution", requests, err)
+			}
+
+			a.session.Close()
+
+			s, err := OpenSessionAt(home, home, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+
+			for _, name := range []string{"session.json", "messages.jsonl"} {
+				data, err := os.ReadFile(filepath.Join(s.dir, name))
+				if err != nil || bytes.Contains(data, []byte("private-fixture")) {
+					t.Fatal("could not verify rejected arguments stayed out of", name, err)
+				}
+			}
+
+			var failure Entry
+
+			for entry := range s.Transcript {
+				if entry.Kind == FailureEntry {
+					failure = entry
+				}
+			}
+
+			if failure.Text != tc.want || failure.RanTool {
+				t.Fatalf("reopened: %q, ran tool: %t, want %q without execution", failure.Text, failure.RanTool, tc.want)
+			}
+		})
 	}
 }

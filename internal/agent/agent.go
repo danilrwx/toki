@@ -534,7 +534,8 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 		outcome, reason := diagFailure(err)
 		a.emitDiag(diag.Event{Code: diag.ToolPrepareDone, Turn: turnID, Mode: diag.MainMode, Outcome: outcome, Reason: reason, Count: len(reply.Calls)})
 
-		if (errors.Is(err, errArguments) || errors.Is(err, errRemote)) && repairs < maxRepairs {
+		repairable := errors.Is(err, errArguments) || errors.Is(err, errRemote) || errors.Is(err, errAgentCall)
+		if repairable && repairs < maxRepairs {
 			_, reason := diagFailure(err)
 			a.emitDiag(diag.Event{Code: diag.ToolRejected, Turn: turnID, Mode: diag.MainMode, Outcome: diag.None, Reason: reason, Count: len(reply.Calls)})
 
@@ -554,7 +555,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 		}
 
 		if err != nil {
-			if errors.Is(err, errArguments) || errors.Is(err, errRemote) {
+			if repairable {
 				return "", fmt.Errorf("%w (gave up after %d rejected corrections); none of the last batch ran", err, maxRepairs)
 			}
 
