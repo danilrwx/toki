@@ -813,6 +813,8 @@ Without MCP, the model sees Bash only. With MCP, it also sees `tool_search` and 
 
 Toki validates the entire batch before running any tool. Servers start on demand and disconnect after the turn. Use `/mcp tools NAME` to inspect a server without calling the model.
 
+PNG, JPEG, GIF and WebP images in an MCP result reach the model as images, not as Base64 text: up to eight per result and 3 MiB each. Other images, images from failed calls and anything over the limits become a short placeholder in the text, and the bytes stay out of the conversation. When a server returns the same JSON as both text and structured data, Toki sends it once.
+
 ## Prompt gallery
 
 Use `/prompts` to filter reusable drafts. Space previews, Ctrl+F marks a favorite, Enter inserts text without sending it. Replace placeholders such as `{{target}}` in the editor. Ctrl+S in Ctrl+R history or the rewind picker saves a personal text-only prompt.
