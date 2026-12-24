@@ -622,6 +622,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 
 			var (
 				result   string
+				images   []string
 				original int
 			)
 
@@ -667,7 +668,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 				bashOK = success && !out.Limited
 			} else {
 				response, callErr := tool.remote.Run(ctx)
-				result = response.Text
+				result, images = response.Text, response.Images
 				success = callErr == nil && !response.IsError
 				mcpOK = success && tool.Function.Name != "tool_search"
 
@@ -701,7 +702,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 				a.toolFinished(done)
 			}
 
-			s.Messages = append(s.Messages, message{Role: "tool", CallID: tool.ID, Content: result, Finished: &done, OriginalBytes: &original, Command: tool.command, BashOK: bashOK, MCPOK: mcpOK})
+			s.Messages = append(s.Messages, message{Role: "tool", CallID: tool.ID, Content: result, Images: images, Finished: &done, OriginalBytes: &original, Command: tool.command, BashOK: bashOK, MCPOK: mcpOK})
 
 			if err := a.diagCheckpoint(diag.AfterTool, ""); err != nil {
 				return "", err

@@ -34,13 +34,17 @@ func (m generation) responsesBody(history []message) map[string]any {
 
 	for _, msg := range history {
 		switch {
-		case msg.Role == "user" && len(msg.Images) > 0:
+		case (msg.Role == "user" || msg.Role == "tool") && len(msg.Images) > 0:
 			parts := []map[string]string{{"type": "input_text", "text": msg.Content}}
 			for _, url := range msg.Images {
 				parts = append(parts, map[string]string{"type": "input_image", "image_url": url})
 			}
 
-			input = append(input, map[string]any{"role": "user", "content": parts})
+			if msg.Role == "tool" {
+				input = append(input, map[string]any{"type": "function_call_output", "call_id": msg.CallID, "output": parts})
+			} else {
+				input = append(input, map[string]any{"role": "user", "content": parts})
+			}
 		case msg.Role == "tool":
 			input = append(input, map[string]string{"type": "function_call_output", "call_id": msg.CallID, "output": msg.Content})
 		case len(msg.Items) > 0:

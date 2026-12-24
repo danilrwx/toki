@@ -167,13 +167,13 @@ func (s *Session) projection() []message {
 		}
 
 		m := &history[i]
-		switch m.Role {
-		case "assistant":
+		switch {
+		case m.Role == "assistant":
 			e.projectAssistant(m)
-		case "user":
+		case len(m.Images) > 0:
 			m.Content += fmt.Sprintf("\n[%d earlier images in local journal; /context restore to include them]", len(m.Images))
 			m.Images = nil
-		case "tool":
+		case m.Role == "tool":
 			kind := "Archived result"
 			if e.Stale {
 				kind = "Outdated file read"
@@ -308,8 +308,11 @@ func (a *Agent) candidates(level pressure) []checkpointEntry {
 			continue
 		}
 
-		if i < imageEnd && m.Role == "user" && len(m.Images) > 0 {
-			candidates = append(candidates, checkpointEntry{Index: i})
+		if len(m.Images) > 0 {
+			if i < imageEnd {
+				candidates = append(candidates, checkpointEntry{Index: i})
+			}
+
 			continue
 		}
 
@@ -354,7 +357,7 @@ func (s *Session) materialize(entries []checkpointEntry) error {
 			continue
 		}
 
-		if m.Role == "user" && len(m.Images) > 0 {
+		if (m.Role == "user" || m.Role == "tool") && len(m.Images) > 0 {
 			continue
 		}
 
