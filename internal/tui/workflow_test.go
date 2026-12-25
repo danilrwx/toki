@@ -192,6 +192,21 @@ func TestIndependentSteeringAndQueue(t *testing.T) {
 	}
 }
 
+func TestIdleCtrlEnterSendsDraft(t *testing.T) {
+	c := testChat(t)
+	c.setInput("next task")
+
+	cmd := c.key(tea.KeyMsg{Type: tea.KeyF20})
+	if cmd == nil || c.cancel == nil {
+		t.Fatal("idle Ctrl+Enter did not start a turn")
+	}
+	defer c.cancel()
+
+	if c.submitted == nil || c.submitted.Text != "next task" || c.editor.Value() != "" || len(c.queue) != 0 {
+		t.Fatal("idle Ctrl+Enter did not submit the draft directly")
+	}
+}
+
 func TestQueueShortcutSettings(t *testing.T) {
 	c := testChat(t)
 	if !c.cfg.QueueCtrlQEnabled() || !c.cfg.QueueCtrlEnterEnabled() || c.cfg.QueueAltEnterEnabled() {
