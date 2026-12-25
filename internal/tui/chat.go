@@ -399,6 +399,32 @@ func (c *chat) editorLimit() int {
 	return max(1, min(limit, c.height-3-c.editorPadding()-c.statusRows()-c.activityRows()))
 }
 
+// LineInfo counts wraps only on the cursor line. Visit the other lines on
+// a copy so measuring a draft never moves the user's cursor.
+func draftHeight(editor textarea.Model, limit int) int {
+	lines := editor.LineCount()
+	if lines >= limit {
+		return limit
+	}
+
+	lines += editor.LineInfo().Height - 1
+	above := editor
+
+	for above.Line() > 0 && lines < limit {
+		above.CursorStart()
+		above.CursorUp()
+		lines += above.LineInfo().Height - 1
+	}
+
+	for editor.Line()+1 < editor.LineCount() && lines < limit {
+		editor.CursorEnd()
+		editor.CursorDown()
+		lines += editor.LineInfo().Height - 1
+	}
+
+	return min(lines, limit)
+}
+
 func (c *chat) layout() {
 	// Freeze the counters for this frame so layout, drawing and hit testing agree.
 	c.runningWork.agents = c.agent.Children().Running()
@@ -407,8 +433,7 @@ func (c *chat) layout() {
 	box := c.inputSurface()
 	c.editor.SetPromptFunc(ansi.StringWidth(box.Marker), box.Prefix)
 	c.editor.SetWidth(max(3, c.width-box.Left-box.Right))
-	lines := c.editor.LineCount() + c.editor.LineInfo().Height - 1
-	c.editor.SetHeight(min(lines, c.editorLimit()))
+	c.editor.SetHeight(draftHeight(c.editor, c.editorLimit()))
 
 	base := c.inputAreaRows()
 
