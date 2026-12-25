@@ -145,6 +145,31 @@ func TestChatNewline(t *testing.T) {
 	}
 }
 
+func TestChatWrappedDraft(t *testing.T) {
+	c := testChat(t)
+	c.cfg.UI.QueueAltEnter = new(false)
+	c.Update(tea.WindowSizeMsg{Width: 50, Height: 20})
+
+	const first = "one two three four five six seven eight nine ten eleven twelve"
+	for _, key := range []tea.KeyMsg{
+		{Type: tea.KeyRunes, Runes: []rune(first)},
+		{Type: tea.KeyEnter, Alt: true},
+		{Type: tea.KeyRunes, Runes: []rune("second")},
+	} {
+		c.Update(key)
+		_ = c.View()
+	}
+
+	for _, width := range []int{50, 80, 32} {
+		c.Update(tea.WindowSizeMsg{Width: width, Height: 20})
+
+		view := ansi.Strip(c.View())
+		if c.editor.Value() != first+"\nsecond" || !strings.Contains(view, "second") || !strings.Contains(view, "one two") {
+			t.Fatalf("width %d: %s", width, view)
+		}
+	}
+}
+
 func TestMinimalPrompt(t *testing.T) {
 	t.Setenv("TOKI_WELCOME", "0")
 	c := testChat(t)
