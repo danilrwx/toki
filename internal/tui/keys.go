@@ -404,6 +404,10 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 			return nil
 		}
 
+		if c.cancel == nil && (key == "ctrl+enter" || key == "f20") && !IsSlashCommand(strings.TrimSpace(value)) {
+			return c.submit(value)
+		}
+
 		if c.warnSecret(expanded, "queue") {
 			return nil
 		}

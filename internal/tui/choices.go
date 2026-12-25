@@ -184,7 +184,7 @@ var settingInfo = map[string]struct{ group, help string }{
 	"code_background":        {"Interface", "Shade code blocks and the Copy footer. Choose a non-ANSI theme with /theme."},
 	"ibis_shortcut":          {"Interface", "Show ↓ Toki while the agent is working. /ibis still works when this shortcut is off."},
 	"queue_ctrl_q":           {"Interface", "Queue the current draft while Toki is working with Ctrl+Q."},
-	"queue_ctrl_enter":       {"Interface", "Queue the current draft while Toki is working with Ctrl+Enter."},
+	"queue_ctrl_enter":       {"Interface", "Ctrl+Enter sends a message immediately when idle or queues it while Toki is answering."},
 	"queue_alt_enter":        {"Interface", "Queue the current draft while Toki is working with Alt+Enter."},
 	"welcome":                {"Interface", "Show the animated ibis in new chats."},
 	"appearance":             {"Interface", "Preview layout, icons, colors, code, stats and notifications."},
