@@ -172,3 +172,83 @@ func TestRejectedCallClassification(t *testing.T) {
 		}
 	}
 }
+
+func TestDelegationLimitRecovery(t *testing.T) {
+	for _, retry := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reduce=%t", retry), func(t *testing.T) {
+			a, _, home := delegationFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+				childReply(w, "result")
+			})
+
+			var first, second []call
+			for i := range 5 {
+				first = append(first, delegatedCall(fmt.Sprintf("a%d", i), `{"task":"analyze"}`))
+				second = append(second, delegatedCall(fmt.Sprintf("b%d", i), `{"task":"review"}`))
+			}
+
+			mixed := append([]call{invocationFor("shell", "bash", `{"command":"touch unexpected"}`)}, second...)
+			step := 0
+			a.backend = modelFunc(func(_ context.Context, r modelRequest) (completion, error) {
+				step++
+				canDelegate := false
+
+				for _, tool := range r.tools {
+					if tool.Name == "agent" {
+						canDelegate = true
+					}
+				}
+
+				m := message{Role: "assistant"}
+
+				switch {
+				case step == 1:
+					m.Calls = first
+				case step == 2:
+					m.Calls = mixed
+				case !canDelegate:
+					m.Content = "done"
+				case retry:
+					m.Calls = second[:1]
+				default:
+					m.Calls = mixed
+				}
+
+				if !canDelegate && !retry {
+					text := r.history[len(r.history)-1].Content
+					if step != 2+maxRepairs || !strings.Contains(text, "Continue without agents") || r.mode != withTools {
+						t.Errorf("unexpected fallback at step %d: %s", step, text)
+					}
+				}
+
+				if step == 3 {
+					text := r.history[len(r.history)-1].Content
+					if !strings.Contains(text, "requested: 5") || !strings.Contains(text, "remaining: 1") {
+						t.Errorf("missing delegation counts: %s", text)
+					}
+				}
+
+				return completion{message: m}, nil
+			})
+
+			answer, err := a.Turn(t.Context(), "two rounds")
+
+			want := 5
+			if retry {
+				want++
+			}
+
+			if err != nil || answer != "done" || len(a.Children().List()) != want {
+				t.Fatal(answer, err, len(a.Children().List()))
+			}
+
+			if _, err := os.Stat(filepath.Join(home, "unexpected")); !os.IsNotExist(err) {
+				t.Fatal("ran part of the rejected batch", err)
+			}
+
+			a.backend = oneBatch(delegatedCall("next", `{"task":"next turn"}`))
+			if _, err := a.Turn(t.Context(), "continue"); err != nil || len(a.Children().List()) != want+1 {
+				t.Fatal("delegation did not reset", err)
+			}
+		})
+	}
+}
