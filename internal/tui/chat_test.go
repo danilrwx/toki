@@ -1536,7 +1536,7 @@ func TestContextualHints(t *testing.T) {
 	_ = c.send("work")
 	defer c.finish()
 
-	if !strings.Contains(c.editorHint(), "Ctrl+Q/Ctrl+Enter/Alt+Enter Queue") {
+	if !strings.Contains(c.editorHint(), "Ctrl+Q/Ctrl+Enter Queue") {
 		t.Fatal(c.View())
 	}
 }

@@ -194,8 +194,8 @@ func TestIndependentSteeringAndQueue(t *testing.T) {
 
 func TestQueueShortcutSettings(t *testing.T) {
 	c := testChat(t)
-	if !c.cfg.QueueCtrlQEnabled() || !c.cfg.QueueCtrlEnterEnabled() || !c.cfg.QueueAltEnterEnabled() {
-		t.Fatal("queue shortcuts should be enabled by default")
+	if !c.cfg.QueueCtrlQEnabled() || !c.cfg.QueueCtrlEnterEnabled() || c.cfg.QueueAltEnterEnabled() {
+		t.Fatal("unexpected default queue shortcuts")
 	}
 
 	c.setInput("/settings queue_ctrl_q")
@@ -226,6 +226,15 @@ func TestQueueShortcutSettings(t *testing.T) {
 		t.Fatal("Ctrl+Enter did not queue the draft")
 	}
 
+	c.setInput("draft")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
+
+	if len(c.queue) != 1 || c.editor.Value() != "draft\n" {
+		t.Fatal("default Alt+Enter should insert a newline without queueing")
+	}
+
+	on := true
+	c.cfg.UI.QueueAltEnter = &on
 	c.setInput("alt enter")
 	c.key(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
 

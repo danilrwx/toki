@@ -361,7 +361,7 @@ During local Bash (`!` or `!!`), a standalone `/btw`, `/compact` and `/handoff`,
 **While Toki answers**, choose when your next message should take effect:
 
 - **Enter or `/steer TEXT` steers the current task.** Up to 16 corrections can wait independently of the follow-up queue. The running command finishes. Toki skips unstarted commands in the batch and sends your correction at the next step. If a final answer was already in flight, it follows up automatically.
-- **Ctrl+Q, Ctrl+Enter or Alt+Enter (each can be disabled independently in `/settings`) or `/queue TEXT` schedules a separate task.** Up to 16 tasks wait in order. Each starts after the previous answer is saved. Ctrl+Enter also works when the terminal distinguishes it from Enter.
+- **Ctrl+Q, Ctrl+Enter or `/queue TEXT` schedules a separate task.** Alt+Enter inserts a newline by default. To queue with it instead, enable **Queue with Alt+Enter** in `/settings`. Up to 16 tasks wait in order. Each starts after the previous answer is saved. Ctrl+Enter also works when the terminal distinguishes it from Enter.
 Press **Alt+↑** to manage pending messages. Once Toki accepts a message, you can no longer edit it here.
 
 | Key | Action |
