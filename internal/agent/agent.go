@@ -549,6 +549,17 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 				return "", err
 			}
 
+			if errors.Is(err, errAgentLimit) {
+				// Reserve the last correction for work without delegation.
+				if repairs == maxRepairs {
+					delegated = a.delegation.PerTurn
+				}
+
+				correction = delegationCorrection(reply.Calls, a.delegation.PerTurn-delegated)
+
+				continue
+			}
+
 			correction = err.Error() + ". The last batch was rejected before execution. Retry only that batch. Do not repeat completed commands."
 			if errors.Is(err, errArguments) {
 				correction += ` Use bash with exactly one field: {"command":"..."}.`
@@ -713,6 +724,23 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 			}
 		}
 	}
+}
+
+func delegationCorrection(calls []call, remaining int) string {
+	requested := 0
+
+	for _, c := range calls {
+		if c.Function.Name == "agent" {
+			requested++
+		}
+	}
+
+	action := "Request fewer agents or continue without them."
+	if remaining == 0 {
+		action = "Continue without agents. Report any unfinished work."
+	}
+
+	return fmt.Sprintf("Agent calls requested: %d, remaining: %d this turn. No calls in the last batch ran. Do not repeat completed commands. %s", requested, remaining, action)
 }
 
 func (a *Agent) clock() time.Time {
