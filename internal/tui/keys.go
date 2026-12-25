@@ -562,8 +562,11 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 			c.queuePicker = &queuePicker{}
 			c.refreshQueuePicker()
 
-			if len(c.queuePicker.items) == 0 {
+			switch len(c.queuePicker.items) {
+			case 0:
 				c.queuePicker = nil
+			case 1:
+				c.queuePickerKey("enter")
 			}
 		}
 

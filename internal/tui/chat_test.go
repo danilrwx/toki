@@ -260,6 +260,30 @@ func TestSteeringInput(t *testing.T) {
 	}
 }
 
+func TestAltUpEditsSinglePendingMessage(t *testing.T) {
+	for _, kind := range []string{"queue", "steering"} {
+		t.Run(kind, func(t *testing.T) {
+			c := testChat(t)
+
+			_ = c.send("start")
+			defer c.cancel()
+
+			if kind == "queue" {
+				c.enqueue("edit me")
+			} else {
+				c.pushSteering("edit me")
+			}
+
+			c.setInput("draft")
+			c.Update(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
+
+			if c.queuePicker != nil || c.editor.Value() != "edit me" || len(c.queue) != 0 || c.steer.Len() != 0 || c.queueDraft == nil || c.queueDraft.Text != "draft" {
+				t.Fatal(c.View())
+			}
+		})
+	}
+}
+
 func TestQueuePickerEditMoveRemove(t *testing.T) {
 	c := testChat(t)
 
@@ -2051,7 +2075,8 @@ func TestBrowserOwnsFilterAndIsolatesPreview(t *testing.T) {
 func TestQueuePickerClosesAfterLastDelivery(t *testing.T) {
 	c := testChat(t)
 	_ = c.send("start")
-	c.pushSteering("accepted")
+	c.pushSteering("first")
+	c.pushSteering("second")
 	c.setInput("draft")
 	c.Update(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
 
