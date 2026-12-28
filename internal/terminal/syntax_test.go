@@ -122,3 +122,31 @@ func TestShadedCodeNarrowWidths(t *testing.T) {
 		}
 	}
 }
+
+func TestReplyWordWrap(t *testing.T) {
+	for _, tt := range []struct {
+		raw   string
+		width int
+		want  string
+	}{
+		{"Это **русский** текст", 9, "Это\nрусский\nтекст"},
+		{"a two-word test", 8, "a\ntwo-word\ntest"},
+		{"one 界界界\nabc def", 5, "one\n界界\n界\nabc\ndef"},
+		{"one abcdefghij", 4, "one\nabcd\nefgh\nij"},
+	} {
+		view, _ := LayoutReply(tt.raw, tt.width)
+		if got := ansi.Strip(view); got != tt.want {
+			t.Errorf("%q: got %q, want %q", tt.raw, got, tt.want)
+		}
+	}
+}
+
+func TestWrapTextKeepsStylesAndExplicitBreaks(t *testing.T) {
+	const word = "\x1b[32mдрузья\x1b[0m"
+
+	const text = "Привет " + word + "\n123456 \n\n  да"
+
+	if got := WrapText(text, 6); got != "Привет\n"+word+"\n123456\n\n  да" {
+		t.Fatalf("wrapped text: %q", got)
+	}
+}

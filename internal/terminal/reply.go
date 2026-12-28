@@ -16,6 +16,8 @@ package terminal
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/yuin/goldmark/ast"
@@ -42,6 +44,69 @@ func codeLanguage(n ast.Node, source []byte) string {
 // A terminal expands tabs relative to its cursor, while ANSI width and wrap
 // helpers don't. Normalize only the display, never the clipboard payload.
 func ExpandTabs(s string) string { return strings.ReplaceAll(s, "\t", "    ") }
+
+// WrapText replaces a separator with a visual line break. Track byte offsets
+// separately from cell widths so styles, links and graphemes stay intact.
+func WrapText(s string, width int) string {
+	if width < 1 {
+		return s
+	}
+
+	var (
+		out          strings.Builder
+		state        byte
+		start, cells int
+		after, used  int
+	)
+
+	space := -1
+
+	for i := 0; i < len(s); {
+		pos := i
+		seq, w, n, next := ansi.DecodeSequence(s[i:], state, nil)
+		state = next
+		i += n
+
+		if seq == "\n" {
+			cells, space = 0, -1
+		}
+
+		if w == 0 {
+			continue
+		}
+
+		r, _ := utf8.DecodeRuneInString(seq)
+		if cells > 0 && unicode.IsSpace(r) && r != '\u00a0' && r != '\u202f' {
+			space, after, used = pos, i, cells+w
+		}
+
+		cells += w
+		if cells <= width || cells == w {
+			continue
+		}
+
+		if space < 0 {
+			// A single oversized word must split between graphemes.
+			space, after, used = pos, pos, cells-w
+		}
+
+		out.WriteString(s[start:space])
+
+		if after < len(s) && s[after] != '\n' {
+			out.WriteByte('\n')
+		}
+
+		start, cells, space = after, cells-used, -1
+	}
+
+	if out.Len() == 0 {
+		return s
+	}
+
+	out.WriteString(s[start:])
+
+	return out.String()
+}
 
 func LayoutReply(raw string, width int) (string, []Button) {
 	return LayoutReplyWithBackground(raw, width, nil)
@@ -95,7 +160,7 @@ func LayoutStyledReply(raw string, width int, palette *theme.Palette, shade bool
 			rows = append(rows, block...)
 
 		default:
-			rows = append(rows, strings.Split(closeWrappedLinks(ansi.Hardwrap(value, width, true)), "\n")...)
+			rows = append(rows, strings.Split(closeWrappedLinks(WrapText(value, width)), "\n")...)
 		}
 	}
 
