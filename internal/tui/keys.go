@@ -184,6 +184,15 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 
+	// Resolve editing shortcuts before draft-only operations block submissions.
+	if !k.Paste {
+		key := k.String()
+		if (key == "ctrl+enter" || key == "f20") && !c.cfg.QueueCtrlEnterEnabled() ||
+			(key == "alt+enter" || key == "f19") && !c.cfg.QueueAltEnterEnabled() {
+			k = tea.KeyMsg{Type: tea.KeyCtrlJ}
+		}
+	}
+
 	if c.operation.draftOnly() && !k.Paste {
 		switch k.String() {
 		case "esc", "ctrl+c":
@@ -388,10 +397,6 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 	case "ctrl+q", "ctrl+enter", "f20", "alt+enter", "f19":
 		if key == "ctrl+q" && !c.cfg.QueueCtrlQEnabled() {
 			return nil
-		}
-
-		if (key == "ctrl+enter" || key == "f20") && !c.cfg.QueueCtrlEnterEnabled() || (key == "alt+enter" || key == "f19") && !c.cfg.QueueAltEnterEnabled() {
-			return c.composerKey(tea.KeyMsg{Type: tea.KeyCtrlJ}, previousEscape)
 		}
 
 		if c.pasting || !c.validImages() {

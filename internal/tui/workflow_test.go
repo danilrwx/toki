@@ -192,8 +192,40 @@ func TestIndependentSteeringAndQueue(t *testing.T) {
 	}
 }
 
-func TestIdleCtrlEnterSendsDraft(t *testing.T) {
+func TestCtrlEnterInsertsNewline(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  sequence
+		op   operation
+	}{
+		{"idle CSI-u", "?CSI[49 51 59 53 117]?", idle},
+		{"answering xterm", "?CSI[50 55 59 53 59 49 51 126]?", answering},
+		{"draft only", "?CSI[49 51 59 53 117]?", runningShell},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := testChat(t)
+			if tc.op != idle {
+				_ = c.send("start")
+				defer c.cancel()
+
+				c.operation = tc.op
+			}
+
+			c.setInput("ab")
+			c.Update(tea.KeyMsg{Type: tea.KeyLeft})
+			c.Update(tc.key)
+
+			if got := c.editor.Value(); got != "a\nb" || len(c.queue) != 0 || c.steer.Len() != 0 {
+				t.Fatalf("draft = %q, queued = %d, steering = %d", got, len(c.queue), c.steer.Len())
+			}
+		})
+	}
+}
+
+func TestIdleCtrlEnterSendsDraftWhenEnabled(t *testing.T) {
 	c := testChat(t)
+	on := true
+	c.cfg.UI.QueueCtrlEnter = &on
 	c.setInput("next task")
 
 	cmd := c.key(tea.KeyMsg{Type: tea.KeyF20})
@@ -209,7 +241,7 @@ func TestIdleCtrlEnterSendsDraft(t *testing.T) {
 
 func TestQueueShortcutSettings(t *testing.T) {
 	c := testChat(t)
-	if !c.cfg.QueueCtrlQEnabled() || !c.cfg.QueueCtrlEnterEnabled() || c.cfg.QueueAltEnterEnabled() {
+	if !c.cfg.QueueCtrlQEnabled() || c.cfg.QueueCtrlEnterEnabled() || c.cfg.QueueAltEnterEnabled() {
 		t.Fatal("unexpected default queue shortcuts")
 	}
 
@@ -235,6 +267,8 @@ func TestQueueShortcutSettings(t *testing.T) {
 		t.Fatal("disabled Ctrl+Q queued or discarded the draft")
 	}
 
+	on := true
+	c.cfg.UI.QueueCtrlEnter = &on
 	c.key(tea.KeyMsg{Type: tea.KeyF20})
 
 	if len(c.queue) != 1 || c.queue[0].Text != "disabled shortcut" {
@@ -248,7 +282,6 @@ func TestQueueShortcutSettings(t *testing.T) {
 		t.Fatal("default Alt+Enter should insert a newline without queueing")
 	}
 
-	on := true
 	c.cfg.UI.QueueAltEnter = &on
 	c.setInput("alt enter")
 	c.key(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})

@@ -348,7 +348,7 @@ func (cfg File) QueueCtrlQEnabled() bool {
 }
 
 func (cfg File) QueueCtrlEnterEnabled() bool {
-	return cfg.UI.QueueCtrlEnter == nil || *cfg.UI.QueueCtrlEnter
+	return cfg.UI.QueueCtrlEnter != nil && *cfg.UI.QueueCtrlEnter
 }
 
 func (cfg File) QueueAltEnterEnabled() bool {

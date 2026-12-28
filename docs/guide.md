@@ -135,7 +135,7 @@ Toki uses your terminal colors by default. It highlights code blocks tagged with
 | Run Bash without a model request | `!command` adds the command and output to context; `!!command` displays output only |
 | Move a running Bash command to the background | Ctrl+B (except private `!!` commands) |
 | Inspect or stop background work | `/jobs` or Ctrl+B when no Bash command is in the foreground |
-| Send a prompt / insert a newline | Enter / Ctrl+J or Alt+Enter |
+| Send a prompt / insert a newline | Enter / Ctrl+J, Ctrl+Enter or Alt+Enter |
 | Search project files / saved conversations | `@` / `@@` at the end of the draft |
 | Recall a prompt / search prompt history | ↑/↓ on empty input / Ctrl+R |
 | Edit the draft externally while idle | Ctrl+G, using `$VISUAL` or `$EDITOR` |
@@ -158,6 +158,8 @@ Toki uses your terminal colors by default. It highlights code blocks tagged with
 | Select text for native copy | Shift+drag, or `/mouse` then drag |
 | Cancel the active turn / quit while idle | Esc / Ctrl+D to save a draft and exit, or `/exit` or `/q` (during a response, exits after it finishes; repeat to cancel) |
 | Suspend Toki and resume from the shell | Ctrl+Z, then `fg` |
+
+Ctrl+Enter only works if your terminal sends a distinct key sequence. If it sends plain Enter instead, Toki will send the draft or steer the current reply. Use Ctrl+J for a newline in that case.
 
 ### Commands during a reply
 
@@ -361,7 +363,7 @@ During local Bash (`!` or `!!`), a standalone `/btw`, `/compact` and `/handoff`,
 **While Toki answers**, choose when your next message should take effect:
 
 - **Enter or `/steer TEXT` steers the current task.** Up to 16 corrections can wait independently of the follow-up queue. The running command finishes. Toki skips unstarted commands in the batch and sends your correction at the next step. If a final answer was already in flight, it follows up automatically.
-- **Ctrl+Q, Ctrl+Enter or `/queue TEXT` schedules a separate task.** If the answer finishes before you press Ctrl+Enter, the shortcut sends your message immediately. Alt+Enter inserts a newline by default. To queue with it instead, enable **Queue with Alt+Enter** in `/settings`. Up to 16 tasks wait in order. Each starts after the previous answer is saved. Ctrl+Enter also works when the terminal distinguishes it from Enter.
+- **Ctrl+Q or `/queue TEXT` schedules a separate task.** Up to 16 tasks wait in order. Each starts after the previous answer is saved. To queue instead of inserting a newline, enable **Queue with Ctrl+Enter** or **Queue with Alt+Enter** in `/settings`. With its queue setting enabled, Ctrl+Enter sends the draft immediately when idle.
 Press **Alt+↑** to edit the only pending message directly. If two or more messages are pending across steering and the queue, choose one from the list. Once Toki accepts a message, you can no longer edit it here.
 
 | Key | Action |
