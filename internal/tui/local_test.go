@@ -16,6 +16,8 @@ package tui
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -359,5 +361,53 @@ func TestReviewReleasesPreviousDraftAttachments(t *testing.T) {
 
 	if drafts[1].Images != nil || c.recovered != nil || len(c.images) != 1 || c.images[0] != "other" {
 		t.Fatal("last attachment retained or lost")
+	}
+}
+
+func TestLocalShellRecall(t *testing.T) {
+	c := localChat(t)
+	c.setInput("!printf shared")
+
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	c.Update(c.key(enter)())
+	c.finishShell(shellResult{command: "hidden", output: "-----BEGIN PRIVATE KEY-----"})
+	c.key(tea.KeyMsg{Type: tea.KeyUp})
+
+	if got := c.editor.Value(); got != "!printf shared" {
+		t.Fatalf("recalled %q", got)
+	}
+
+	if c.key(enter) != nil || c.cancel != nil {
+		t.Fatal("recalled command executed without confirmation")
+	}
+}
+
+func TestLocalShellPathCompletion(t *testing.T) {
+	c := localChat(t)
+
+	dir := filepath.Join(c.agent.Session().WorkingDirectory(), "fixtures")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"test-one", "test-two", "file ;$x"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for input, want := range map[string]string{
+		"!ls fix":              "!ls fixtures/",
+		"!!cat fixtures/te":    "!!cat fixtures/test-",
+		"!cat fixtures/test-o": "!cat fixtures/test-one",
+		"!cat fixtures/fi":     `!cat fixtures/file\ \;\$x`,
+		"!cat fixtures/no":     "!cat fixtures/no",
+	} {
+		c.setInput(input)
+		c.key(tea.KeyMsg{Type: tea.KeyTab})
+
+		if got := c.editor.Value(); got != want {
+			t.Errorf("Tab on %q: got %q, want %q", input, got, want)
+		}
 	}
 }

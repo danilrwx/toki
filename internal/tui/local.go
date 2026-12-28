@@ -95,6 +95,8 @@ func (c *chat) finishShell(r shellResult) {
 		return
 	}
 
+	c.history = append(c.history, agent.Input{Text: "!" + r.command})
+	c.pos = len(c.history)
 	c.message("·", "Bash · added to context\n"+r.output)
 }
 

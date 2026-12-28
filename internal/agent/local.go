@@ -20,6 +20,9 @@ import (
 	"strconv"
 )
 
+// WorkingDirectory is the directory used for local Bash commands.
+func (s *Session) WorkingDirectory() string { return s.paths.cwd }
+
 // RunLocal runs only the supplied command. It never writes to the conversation.
 func (a *Agent) RunLocal(ctx context.Context, command string, private bool) (string, error) {
 	out, err := a.runShell(ctx, command, private)

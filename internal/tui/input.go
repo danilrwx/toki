@@ -382,3 +382,101 @@ func (c *chat) quoteDraft(text string) {
 
 	c.setInput(draft + c.foldPaste(quote.String()) + "\n")
 }
+
+// Complete a literal final argument without evaluating any shell syntax.
+func (c *chat) completeShellPath(value string) {
+	line := c.editor.LineInfo()
+	if line.StartColumn+line.ColumnOffset != utf8.RuneCountInString(value) || c.editor.LineCount() != 1 {
+		return
+	}
+
+	var word strings.Builder
+
+	escaped, argument := false, false
+
+	for _, r := range value {
+		switch {
+		case escaped:
+			word.WriteRune(r)
+
+			escaped = false
+		case r == '\\':
+			escaped = true
+		case r == ' ' || r == '\t':
+			word.Reset()
+
+			argument = true
+		case strings.ContainsRune("'\"`$", r):
+			return
+		default:
+			word.WriteRune(r)
+		}
+	}
+
+	if !argument || escaped {
+		return
+	}
+
+	dir, prefix := filepath.Split(word.String())
+
+	root := dir
+	if !filepath.IsAbs(root) {
+		root = filepath.Join(c.agent.Session().WorkingDirectory(), root)
+	}
+
+	f, err := os.Open(root + "/")
+	if err != nil {
+		return
+	}
+
+	entries, err := f.ReadDir(20001)
+	_ = f.Close()
+
+	if err != nil || len(entries) > 20000 {
+		return
+	}
+
+	var match string
+
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, prefix) || prefix == "" && strings.HasPrefix(name, ".") || !utf8.ValidString(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+			continue
+		}
+
+		if match == "" {
+			match = name
+			if entry.IsDir() {
+				match += "/"
+			}
+
+			continue
+		}
+
+		for !strings.HasPrefix(name, match) {
+			_, n := utf8.DecodeLastRuneInString(match)
+			match = match[:len(match)-n]
+		}
+
+		if match == prefix {
+			return
+		}
+	}
+
+	if len(match) <= len(prefix) {
+		return
+	}
+
+	var suffix strings.Builder
+
+	for _, r := range match[len(prefix):] {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("./_-", r) {
+			suffix.WriteByte('\\')
+		}
+
+		suffix.WriteRune(r)
+	}
+
+	c.editor.InsertString(suffix.String())
+	c.suggest()
+}

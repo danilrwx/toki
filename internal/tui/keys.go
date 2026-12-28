@@ -587,6 +587,11 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 			return nil
 		}
 
+		if strings.HasPrefix(value, "!") {
+			c.completeShellPath(value)
+			return nil
+		}
+
 		if strings.HasPrefix(value, settingsPrefix) {
 			if len(c.menu) > 0 {
 				c.setInput(c.menu[c.selected].value)
