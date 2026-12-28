@@ -172,6 +172,7 @@ var settingInfo = map[string]struct{ group, help string }{
 	"agent_timeout":           {"Agents", "Maximum time per child, including the queue."},
 
 	"discovery":              {"General", "Choose the skill catalog for new chats. Existing messages do not change."},
+	"background_on_steer":    {"General", "Steering moves the running Bash command to a background job. It keeps running. Requires Background jobs."},
 	"background_tasks":       {"General", "Allow background Bash and monitors. Turning this off stops all tasks and disables Ctrl+B."},
 	"resume":                 {"General", "Off: -r lists chats, -c continues work. On: both reopen the last viewed chat."},
 	"model":                  {"Model", "Default for new chats. Use /model for this chat only."},

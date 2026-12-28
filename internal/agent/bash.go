@@ -147,6 +147,7 @@ type (
 		watch          *task
 	}
 	shellOutput struct {
+		detached      bool
 		filteredBytes int
 		Text          string
 		ExitCode      int
@@ -157,6 +158,10 @@ type (
 func (o shellOutput) success() bool { return o.ExitCode == 0 }
 
 func (o shellOutput) String() string {
+	if o.detached {
+		return o.Text
+	}
+
 	note := ""
 	if o.Limited {
 		note = " (output limited)"
@@ -178,7 +183,7 @@ func (a *Agent) bash(ctx context.Context, command string) (shellOutput, error) {
 	}
 
 	result, err := a.runShell(ctx, command, false)
-	if err == nil && result.success() && !result.Limited {
+	if err == nil && result.success() && !result.Limited && !result.detached {
 		before := len(result.Text)
 		result.Text = a.preview(command, result.Text)
 		result.filteredBytes = before - len(result.Text)

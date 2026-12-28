@@ -316,7 +316,7 @@ func (c *chat) moveTask(step int) {
 	if p.agents {
 		total = c.childTranscript(-p.selected, w, page).view.TotalLineCount()
 	} else {
-		total = len(taskOutput(list[index], w))
+		total = len(c.taskOutput(list[index], w))
 	}
 
 	last := max(0, total-page)
@@ -459,8 +459,9 @@ func taskLabel(j agent.TaskInfo, width int) string {
 	return columns(fmt.Sprintf("%s  %-7s  %s", id, kind, command), fmt.Sprintf("%-9s %6s", status, elapsed), width)
 }
 
-func taskOutput(j agent.TaskInfo, width int) []string {
-	return taskTextLines(j.Output, width, "No output yet")
+func (c *chat) taskOutput(j agent.TaskInfo, width int) []string {
+	text, _ := c.tasks.Output(j.ID, 0, 32<<10, "")
+	return taskTextLines(text, width, "No output yet")
 }
 
 func taskTextLines(text string, width int, empty string) []string {
@@ -516,7 +517,7 @@ func (c *chat) taskView() string {
 
 		id, kind, status, elapsed := taskStatus(j)
 		title = fmt.Sprintf("%s %s · %s · %s", kind, id, status, elapsed)
-		out := taskOutput(j, w)
+		out := c.taskOutput(j, w)
 		end := len(out) - min(p.offset, max(0, len(out)-page))
 		start := max(0, end-page)
 

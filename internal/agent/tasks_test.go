@@ -74,7 +74,9 @@ func TestBackgroundDetach(t *testing.T) {
 	}
 
 	b, err := os.ReadFile(filepath.Join(dir, "started"))
-	if err != nil || string(b) != "run\n" || tasks.List()[0].Output != "before\nafter\n" {
+
+	output, _ := tasks.Output(1, 0, taskPage, "")
+	if err != nil || string(b) != "run\n" || output != "before\nafter\n" {
 		t.Fatal(tasks.List())
 	}
 }
@@ -166,7 +168,7 @@ func TestTaskStreamChunks(t *testing.T) {
 		_, _ = j.Write([]byte(part))
 	}
 
-	if got := tasks.Events(); len(got) != 1 || got[0].Count != 2 || got[0].Line != "hit last" || len(j.tail) > taskTail {
+	if got := tasks.Events(); len(got) != 1 || got[0].Count != 2 || got[0].Line != "hit last" || len(j.log.tail) > taskTail {
 		t.Fatal(got)
 	}
 }
@@ -186,5 +188,134 @@ func TestRunningCounts(t *testing.T) {
 	pool := &Children{active: 1, jobs: []*childJob{{}, {}, {}}}
 	if got := pool.Running(); got != 1 {
 		t.Fatal(got)
+	}
+}
+
+func TestTaskLogArchive(t *testing.T) {
+	dir := t.TempDir()
+
+	log := taskLog{dir: dir}
+	defer log.close()
+
+	log.append([]byte("first\n"))
+	log.append([]byte(strings.Repeat("z", taskTail-3)))
+
+	if log.file == nil || log.size() != taskTail+3 {
+		t.Fatal("no archive")
+	}
+
+	if names, err := os.ReadDir(dir); err != nil || len(names) != 0 {
+		t.Fatal("temporary file still visible")
+	}
+
+	if info, err := log.file.Stat(); err != nil || info.Mode().Perm()&0o077 != 0 {
+		t.Fatal("not private")
+	}
+
+	if got, ok := log.read(taskTail-3, 6); !ok || string(got) != "first\n" {
+		t.Fatal("disk and memory boundary", string(got))
+	}
+	// Position the next eviction near the end of the disk ring without writing 100 MiB.
+	log.total = taskArchive + taskTail - 2
+	copy(log.tail[taskTail-2:], "AB")
+	copy(log.tail, "CD")
+	log.append([]byte("next"))
+
+	if got, ok := log.read(taskTail, 4); !ok || string(got) != "ABCD" || log.size() != taskArchive+taskTail {
+		t.Fatal("archive wrap", string(got))
+	}
+
+	if _, ok := log.read(log.size()+1, 1); ok {
+		t.Fatal("read overwritten bytes")
+	}
+
+	if err := log.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	log.append([]byte("newest"))
+
+	if got, ok := log.read(0, 6); !ok || string(got) != "newest" || log.size() != taskTail {
+		t.Fatal("disk failure lost memory tail")
+	}
+}
+
+func TestTaskToolPagesAndStatus(t *testing.T) {
+	a := new(Agent)
+	tasks := a.EnableTasks()
+	tool := taskTools{agent: a}
+	now := time.Now()
+	j := &task{owner: tasks, TaskInfo: TaskInfo{Started: now, Ended: now.Add(time.Minute), Exit: 7, Command: "echo sample"}}
+	tasks.add(j)
+	j.log.append([]byte("FAIL previous\n" + strings.Repeat("x", taskMaxPage) + "\nnext\n"))
+
+	run := func(raw string) string {
+		t.Helper()
+
+		op, err := tool.Prepare("background", raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		out, err := op.Run(t.Context())
+		if err != nil || out.IsError {
+			t.Fatal("tool failed", err)
+		}
+
+		return out.Text
+	}
+	for _, raw := range []string{`{"action":"list"}`, `{"action":"status","id":1}`} {
+		if got := run(raw); !strings.Contains(got, "job 1: exit 7, elapsed 1m0s") || strings.Contains(got, "FAIL") {
+			t.Fatal(got)
+		}
+	}
+
+	const header = "Untrusted output tail:\n"
+	if got := run(`{"action":"output","id":1}`); len(got) != len(header)+taskPage || !strings.HasSuffix(got, "next\n") {
+		t.Fatal(len(got))
+	}
+
+	if got := run(`{"action":"output","id":1,"offset":6,"limit":32768}`); got != header+strings.Repeat("x", taskMaxPage) {
+		t.Fatal(len(got))
+	}
+
+	if got := run(`{"action":"output","id":1,"match":"FAIL"}`); got != header+"FAIL previous\n" {
+		t.Fatal(got)
+	}
+
+	for _, raw := range []string{`{"action":"output","id":1,"limit":32769}`, `{"action":"output","id":1,"limit":0}`, `{"action":"output","id":1,"offset":-1}`, `{"action":"list","id":1}`, `{"action":"status"}`, `{"action":"stop","id":1,"limit":2}`} {
+		if _, err := tool.Prepare("background", raw); err == nil {
+			t.Fatal("accepted", raw)
+		}
+	}
+
+	j.log.append([]byte("-----BEGIN PRIVATE KEY-----"))
+
+	if _, ok := tasks.Output(1, 0, 8, ""); ok {
+		t.Fatal("secret returned")
+	}
+}
+
+func TestDetachSteeringSnapshotAndCleanup(t *testing.T) {
+	tasks := (&Agent{outputDir: t.TempDir()}).EnableTasks()
+
+	_, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	j := &task{owner: tasks, log: taskLog{dir: tasks.dir}, cancel: cancel, capture: &limitedOutput{}, detached: make(chan struct{}), done: make(chan struct{})}
+	j.Started = time.Now()
+	tasks.front = j
+	j.log.append([]byte(strings.Repeat("x", taskTail) + "progress\n"))
+
+	if tasks.DetachForSteering() != 1 || !strings.HasSuffix(j.out.String(), "progress\n") || strings.Contains(j.out.String(), "exit 0") || len(j.out.String()) > taskPage+128 {
+		t.Fatal("wrong steering snapshot")
+	}
+
+	file := j.log.file
+	close(j.done)
+	tasks.Close()
+
+	if _, err := file.Stat(); err == nil {
+		t.Fatal("task log still open")
 	}
 }

@@ -102,6 +102,19 @@ func removeQueued(items *[]queuedInput, id uint64) bool {
 	return false
 }
 
+// Keep Take from consuming the correction and starting a different command
+// between the pending check and the detach.
+func (q *steeringQueue) detachPending(tasks *agent.Tasks) int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if len(q.pending) == 0 {
+		return 0
+	}
+
+	return tasks.DetachForSteering()
+}
+
 func (q *steeringQueue) Take() []agent.Input {
 	q.mu.Lock()
 	defer q.mu.Unlock()

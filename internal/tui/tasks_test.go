@@ -5,9 +5,12 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -403,5 +406,141 @@ func TestClickRunningMonitor(t *testing.T) {
 
 	if c.activityRows() != 0 {
 		t.Fatal(c.View())
+	}
+}
+
+func TestBackgroundOnSteer(t *testing.T) {
+	home := t.TempDir()
+
+	var calls atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+
+		if calls.Add(1) == 1 {
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"long","type":"function","function":{"name":"bash","arguments":"{\"command\":\"echo run >> started; echo progress; while [ ! -f release ]; do sleep .02; done; exit 7\"}"}},{"id":"stale","type":"function","function":{"name":"bash","arguments":"{\"command\":\"touch stale\"}"}}]},"finish_reason":"tool_calls"}]}`)
+			return
+		}
+
+		var req struct {
+			Messages []struct {
+				Role    string
+				ID      string `json:"tool_call_id"`
+				Content json.RawMessage
+			}
+		}
+		if err := json.Unmarshal(raw, &req); err != nil || len(req.Messages) < 3 {
+			t.Error("invalid request", err)
+		} else {
+			m := req.Messages[len(req.Messages)-3:]
+			if m[0].ID != "long" || !strings.Contains(string(m[0].Content), "Background task 1") || m[1].ID != "stale" || !strings.Contains(string(m[1].Content), "Skipped:") || m[2].Role != "user" || !strings.Contains(string(m[2].Content), "report progress") {
+				t.Error("invalid tool results or steering order")
+			}
+		}
+
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"still working"},"finish_reason":"stop"}]}`)
+	}))
+	defer server.Close()
+
+	s, err := agent.OpenSessionAt(home, home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	a, err := s.Start(agent.Model{ID: "test", URL: server.URL, NoAuth: true}, "main", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := testChat(t)
+	c.open(a)
+
+	c.resetTasks(a)
+	defer a.DisableTasks()
+
+	if c.cfg.UI.BackgroundOnSteer {
+		t.Fatal("auto detach should be opt-in")
+	}
+
+	c.setInput("/settings background_on_steer")
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	saved, err := c.cfg.Paths.Inspect(c.cfg.Path)
+	if err != nil || !saved.UI.BackgroundOnSteer {
+		t.Fatal("setting not saved", err)
+	}
+
+	cmd := c.runTurn(agent.Input{Text: "run tests"})
+	defer c.finish()
+
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+
+	deadline := time.Now().Add(4 * time.Second)
+
+	for {
+		if _, err := os.Stat(filepath.Join(home, "started")); err == nil {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("Bash did not start")
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+
+	c.setInput("later")
+	c.Update(tea.KeyMsg{Type: tea.KeyCtrlQ})
+
+	if len(c.tasks.List()) != 0 || len(c.queue) != 1 {
+		t.Fatal("queue detached Bash")
+	}
+
+	c.cfg.UI.BackgroundOnSteer = false
+	c.setInput("/steer wait")
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	c.Update(tick{})
+
+	if len(c.tasks.List()) != 0 || c.steer.Len() != 1 {
+		t.Fatal("disabled setting did not wait for Bash")
+	}
+
+	c.steer.remove(c.steer.snapshot()[0].id)
+	c.cfg.UI.BackgroundOnSteer = true
+	c.setInput("report progress")
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	select {
+	case msg := <-done:
+		if r := msg.(result); r.err != nil || r.answer != "still working" {
+			t.Fatal(r)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("steering waited for Bash")
+	}
+
+	if jobs := c.tasks.List(); len(jobs) != 1 || !jobs[0].Ended.IsZero() || calls.Load() != 2 {
+		t.Fatal(jobs)
+	}
+
+	if err := os.WriteFile(filepath.Join(home, "release"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-c.tasks.Wake():
+	case <-time.After(4 * time.Second):
+		t.Fatal("missing completion")
+	}
+
+	started, err := os.ReadFile(filepath.Join(home, "started"))
+	if err != nil || string(started) != "run\n" || c.tasks.List()[0].Exit != 7 {
+		t.Fatal("job restarted or did not finish normally")
+	}
+
+	if _, err := os.Stat(filepath.Join(home, "stale")); !os.IsNotExist(err) {
+		t.Fatal("stale call ran")
 	}
 }

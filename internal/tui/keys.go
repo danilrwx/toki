@@ -355,7 +355,7 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 
 	if key == " " && c.settingsPanel() && value == settingsPrefix && len(c.menu) > 0 {
 		switch strings.TrimPrefix(c.menu[c.selected].value, settingsPrefix) {
-		case "resume", "welcome", "updates", "quota", "mouse", "bash", "code_background", "prompt_background", "input_background", "transparent_background":
+		case "background_on_steer", "resume", "welcome", "updates", "quota", "mouse", "bash", "code_background", "prompt_background", "input_background", "transparent_background":
 			return c.execute(value)
 		}
 	}

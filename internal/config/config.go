@@ -113,6 +113,7 @@ type File struct {
 		QueueCtrlQ            *bool            `yaml:"queue_ctrl_q"`
 		QueueCtrlEnter        *bool            `yaml:"queue_ctrl_enter"`
 		QueueAltEnter         *bool            `yaml:"queue_alt_enter"`
+		BackgroundOnSteer     bool             `yaml:"background_on_steer"`
 		BackgroundTasks       *bool            `yaml:"background_tasks"`
 		SubscriptionRefresh   *bool            `yaml:"subscription_refresh"`
 		Statusline            Statusline       `yaml:"statusline"`

@@ -41,14 +41,15 @@ var settingLabels = map[string]string{
 	"agent_max_fork_tokens":   "Agent fork",
 	"agent_timeout":           "Agent timeout",
 
-	"discovery":        "Skill discovery",
-	"appearance":       "Appearance",
-	"ibis_shortcut":    "Toki game shortcut",
-	"queue_ctrl_q":     "Queue with Ctrl+Q",
-	"queue_ctrl_enter": "Queue with Ctrl+Enter",
-	"queue_alt_enter":  "Queue with Alt+Enter",
-	"background_tasks": "Background jobs",
-	"resume":           "Resume last viewed", "statusline": "Status line", "model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
+	"discovery":           "Skill discovery",
+	"appearance":          "Appearance",
+	"ibis_shortcut":       "Toki game shortcut",
+	"queue_ctrl_q":        "Queue with Ctrl+Q",
+	"queue_ctrl_enter":    "Queue with Ctrl+Enter",
+	"queue_alt_enter":     "Queue with Alt+Enter",
+	"background_tasks":    "Background jobs",
+	"background_on_steer": "Background Bash on steering",
+	"resume":              "Resume last viewed", "statusline": "Status line", "model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
 	"code_background": "Code background", "prompt_background": "Prompt background", "input_background": "Input background", "transparent_background": "Transparent background", "welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "action": "When context fills", "extended": "Extended context",
 }
 
@@ -133,6 +134,7 @@ func (c *chat) settingsMenu(query string) {
 		{"discovery", cmp.Or(c.cfg.Skills.Discovery, "compact")},
 		{"environment", inherit},
 		{"background_tasks", onOff(c.cfg.BackgroundTasksEnabled())},
+		{"background_on_steer", onOff(c.cfg.UI.BackgroundOnSteer)},
 		{"quota", onOff(c.cfg.RefreshLimits())},
 		{"updates", onOff(c.cfg.UpdatesEnabled())},
 		{"agent_enabled", onOff(d.Enabled)},
@@ -312,6 +314,11 @@ func (c *chat) settings(arg string) tea.Cmd {
 			*enabled = !*enabled
 
 			c.syncBackgrounds()
+		case "background_on_steer":
+			on := !c.cfg.UI.BackgroundOnSteer
+			if save("ui", name, on) {
+				c.cfg.UI.BackgroundOnSteer = on
+			}
 		case "background_tasks":
 			if c.cancel != nil {
 				c.settingNotice("Wait for the active turn to finish")

@@ -963,6 +963,17 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.loadStatusTab()
 	}
 
+	// A key can arrive between the agent's steering check and Bash launch.
+	// The next pulse covers that gap without a separate timer.
+	switch msg.(type) {
+	case tea.KeyMsg, tick:
+		if c.cfg.UI.BackgroundOnSteer && c.operation == answering && !c.stopping && c.tasks != nil {
+			if id := c.steer.detachPending(c.tasks); id != 0 {
+				cmd = tea.Batch(cmd, c.showNotice(fmt.Sprintf("Background job %d · /jobs", id)))
+			}
+		}
+	}
+
 	if c.tasks != nil || c.agent.Children() != nil {
 		if c.taskReady && c.cancel == nil && !c.quitAfterTurn && c.activeOverlay() == noOverlay && !c.pasting && c.editIndex == 0 && c.picker == "" && len(c.menu) == 0 && len(c.queue) == 0 {
 			if r, ok := msg.(result); ok && r.err != nil {

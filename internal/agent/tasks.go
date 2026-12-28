@@ -14,11 +14,10 @@ import (
 	"time"
 )
 
-const taskTail = 32 << 10
-
 type TaskInfo struct {
 	ID                       int
-	Command, Match, Output   string
+	Retained                 int64
+	Command, Match           string
 	Started, Ended           time.Time
 	Exit                     int
 	Stopped, Matched, Failed bool
@@ -38,6 +37,7 @@ type Tasks struct {
 	jobs   []*task
 	front  *task
 	wake   chan struct{}
+	dir    string
 }
 
 type task struct {
@@ -45,7 +45,8 @@ type task struct {
 	owner          *Tasks
 	cancel         context.CancelFunc
 	done, detached chan struct{}
-	tail, partial  []byte
+	log            taskLog
+	partial        []byte
 	once, skip     bool
 	matches        int
 	line           string
@@ -63,7 +64,7 @@ func (a *Agent) DisableTasks() {
 }
 
 func (a *Agent) EnableTasks() *Tasks {
-	a.tasks = &Tasks{wake: make(chan struct{}, 1)}
+	a.tasks = &Tasks{dir: a.outputDir, wake: make(chan struct{}, 1)}
 	return a.tasks
 }
 
@@ -107,10 +108,7 @@ func (j *task) Write(p []byte) (int, error) {
 		_, _ = j.capture.Write(p)
 	}
 
-	j.tail = append(j.tail, p[max(0, n-taskTail):]...)
-	if len(j.tail) > taskTail {
-		j.tail = j.tail[len(j.tail)-taskTail:]
-	}
+	j.log.append(p)
 
 	if j.Match != "" {
 		for len(p) > 0 {
@@ -153,6 +151,7 @@ func (t *Tasks) room() bool {
 			return false
 		}
 
+		t.jobs[i].log.close()
 		t.jobs = slices.Delete(t.jobs, i, i+1)
 	}
 
@@ -175,7 +174,11 @@ func (t *Tasks) launch(sh systemShell, command, filter string, once, foreground 
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	j := &task{owner: t, TaskInfo: TaskInfo{Command: command, Match: filter, Started: time.Now()}, cancel: cancel, once: once, done: make(chan struct{}), detached: make(chan struct{})}
+	j := &task{
+		owner: t, log: taskLog{dir: t.dir},
+		TaskInfo: TaskInfo{Command: command, Match: filter, Started: time.Now()},
+		cancel:   cancel, once: once, done: make(chan struct{}), detached: make(chan struct{}),
+	}
 	if foreground {
 		t.front = j
 		j.capture = &limitedOutput{dir: sh.outputDir}
@@ -202,6 +205,8 @@ func (t *Tasks) launch(sh systemShell, command, filter string, once, foreground 
 		j.Failed = err != nil && !j.Matched && !j.Stopped
 		if j.capture != nil {
 			t.front = nil
+
+			j.log.close()
 
 			if err != nil {
 				j.capture.discard()
@@ -260,14 +265,14 @@ func (t *Tasks) foreground(ctx context.Context, sh systemShell, command string, 
 	case <-j.detached:
 	}
 
-	if j.ID != 0 {
-		return shellOutput{Text: fmt.Sprintf("Background task %d started. Completion will be reported automatically.", j.ID)}, nil
-	}
-
 	return j.out, j.err
 }
 
-func (t *Tasks) Detach() int {
+func (t *Tasks) Detach() int { return t.detach(false) }
+
+func (t *Tasks) DetachForSteering() int { return t.detach(true) }
+
+func (t *Tasks) detach(steering bool) int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -281,6 +286,15 @@ func (t *Tasks) Detach() int {
 	j.capture.discard()
 	j.capture = nil
 	t.add(j)
+
+	j.out = shellOutput{detached: true, Text: fmt.Sprintf("Background task %d started. Completion will be reported automatically.", j.ID)}
+	if steering {
+		j.out.Text += fmt.Sprintf(" Running for %s.", time.Since(j.Started).Round(time.Second))
+		if text, ok := j.log.snapshot(0, false).page(taskPage, ""); ok && text != "" {
+			j.out.Text += "\nUntrusted output tail:\n" + text
+		}
+	}
+
 	close(j.detached)
 
 	return j.ID
@@ -335,11 +349,31 @@ func (t *Tasks) List() []TaskInfo {
 	list := make([]TaskInfo, 0, len(t.jobs))
 	for _, j := range t.jobs {
 		v := j.TaskInfo
-		v.Output = strings.ToValidUTF8(string(j.tail), "�")
+		v.Retained = j.log.size()
 		list = append(list, v)
 	}
 
 	return list
+}
+
+// Output reads only the selected job; listing jobs never copies their logs.
+func (t *Tasks) Output(id int, offset int64, limit int, match string) (string, bool) {
+	if limit < 1 || limit > taskMaxPage {
+		return "Invalid output limit.", false
+	}
+
+	t.mu.Lock()
+	for _, j := range t.jobs {
+		if j.ID == id {
+			snap := j.log.snapshot(offset, match != "")
+			t.mu.Unlock()
+
+			return snap.page(limit, match)
+		}
+	}
+	t.mu.Unlock()
+
+	return "Task unavailable", false
 }
 
 func (t *Tasks) Stop(id int) bool {
@@ -376,5 +410,12 @@ func (t *Tasks) Close() {
 
 	for _, j := range jobs {
 		<-j.done
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	for _, j := range jobs {
+		j.log.close()
 	}
 }

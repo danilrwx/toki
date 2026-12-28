@@ -40,6 +40,7 @@ aliases:
 #   queue_ctrl_q: true         # enable Ctrl+Q to queue a message
 #   queue_ctrl_enter: true     # enable Ctrl+Enter to queue a message
 #   queue_alt_enter: false     # enable Alt+Enter to queue a message
+#   background_on_steer: false # move running agent Bash to the background on steering
 #   statusline:
 #     left: [model, effort, git]
 #     right: [context, cost, limits]
