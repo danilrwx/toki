@@ -120,6 +120,11 @@ func clipboardCommand(ctx context.Context, args []string) *exec.Cmd {
 		}
 	}
 
+	// macOS pasteboard tools choose their text encoding from the locale.
+	if args[0] == "pbcopy" || args[0] == "pbpaste" {
+		cmdEnv = append(cmdEnv, "LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8")
+	}
+
 	cmd.Env = cmdEnv
 
 	return cmd
