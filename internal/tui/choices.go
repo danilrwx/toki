@@ -172,7 +172,7 @@ var settingInfo = map[string]struct{ group, help string }{
 	"agent_timeout":           {"Agents", "Maximum time per child, including the queue."},
 
 	"discovery":              {"General", "Choose the skill catalog for new chats. Existing messages do not change."},
-	"background_on_steer":    {"General", "Steering moves the running Bash command to a background job. It keeps running. Requires Background jobs."},
+	"background_on_steer":    {"General", "Move Bash or a subagent to the background on steering, or shared ! Bash when sending a prompt. Requires background support for that task."},
 	"background_tasks":       {"General", "Allow background Bash and monitors. Turning this off stops all tasks and disables Ctrl+B."},
 	"resume":                 {"General", "Off: -r lists chats, -c continues work. On: both reopen the last viewed chat."},
 	"model":                  {"Model", "Default for new chats. Use /model for this chat only."},
@@ -184,9 +184,7 @@ var settingInfo = map[string]struct{ group, help string }{
 	"prompt_background":      {"Interface", "Shade sent messages and add padding. Choose a non-ANSI theme with /theme."},
 	"code_background":        {"Interface", "Shade code blocks and the Copy footer. Choose a non-ANSI theme with /theme."},
 	"ibis_shortcut":          {"Interface", "Show ↓ Toki while the agent is working. /ibis still works when this shortcut is off."},
-	"queue_ctrl_q":           {"Interface", "Queue the current draft while Toki is working with Ctrl+Q."},
-	"queue_ctrl_enter":       {"Interface", "Ctrl+Enter sends a message immediately when idle or queues it while Toki is answering."},
-	"queue_alt_enter":        {"Interface", "Queue the current draft while Toki is working with Alt+Enter."},
+	"keyboard":               {"Interface", "Choose message shortcuts or test what your terminal sends."},
 	"welcome":                {"Interface", "Show the animated ibis in new chats."},
 	"appearance":             {"Interface", "Preview layout, icons, colors, code, stats and notifications."},
 	"statusline":             {"Interface", "Choose widgets and preview the layout before saving."},
@@ -297,6 +295,10 @@ func (c *choiceList) selectRow(limit, row int) bool {
 }
 
 func (c *chat) settingsView() string {
+	if strings.HasPrefix(c.editor.Value(), keyboardPrefix) {
+		return c.keyboardView()
+	}
+
 	q := strings.TrimPrefix(c.editor.Value(), settingsPrefix)
 	key, query, sub := strings.Cut(q, " ")
 

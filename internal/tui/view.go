@@ -124,6 +124,10 @@ func (c *chat) viewScreen() string {
 		return "tk"
 	}
 
+	if c.keyboardTest != "" {
+		return panelScreen("Keyboard test", []string{c.keyboardTest, "Shortcuts do not run during this test."}, "Esc Back", c.width, c.height)
+	}
+
 	switch c.activeOverlay() {
 	case routeOverlay:
 		return c.routeView()
@@ -557,12 +561,16 @@ func (c *chat) editorHint() string {
 	value := c.editor.Value()
 	if c.height >= 10 && c.picker == "" && c.queuePicker == nil && !c.pasting && len(c.images) == 0 && c.editIndex == 0 && c.mention == "" {
 		switch {
+		case c.canSendDuringShell(value) && strings.TrimSpace(value) != "" && c.toast == nil:
+			spacer = c.shellHint()
 		case c.cancel == nil && strings.HasPrefix(value, "!!"):
 			spacer = "Local Bash · Output stays out of chat history and model context"
 		case c.cancel == nil && strings.HasPrefix(value, "!"):
 			spacer = "Local Bash · Command and output shared with the model"
 		case c.operation == answering && !c.stopping && strings.TrimSpace(value) != "" && !IsSlashCommand(strings.TrimSpace(value)) && !strings.HasPrefix(value, "!"):
 			spacer = c.queueShortcutHint()
+		case c.cancel == nil && c.cfg.KeyAction("enter") != config.SendOrSteer && strings.TrimSpace(value) != "" && !IsSlashCommand(strings.TrimSpace(value)):
+			spacer = c.sendHint() + c.newlineHint()
 		}
 
 		if spacer != "" {
@@ -640,14 +648,18 @@ func (c *chat) editorHint() string {
 	} else if len(c.images) > 0 {
 		label := strings.TrimSpace(imageLabel(len(c.images)))
 		if c.width >= 48 && c.height >= 10 {
+			if c.canSendDuringShell(value) {
+				return terminal.Dim.Render(ansi.Truncate(label+" · "+c.shellHint(), c.width, "…"))
+			}
+
 			if c.operation.draftOnly() {
 				return terminal.Dim.Render(ansi.Truncate(label+" · Draft only · Esc Cancel operation", c.width, "…"))
 			}
 
 			if c.operation == answering {
-				label += " · Enter Redirect · " + c.queueShortcutLabel() + " Queue"
+				label += " · " + c.shortcutLabel("/steer", config.SendOrSteer) + " Redirect · " + c.shortcutLabel("/queue", config.Queue, config.SendOrQueue) + " Queue"
 			} else {
-				label += " · Enter Send"
+				label += " · " + c.sendHint()
 			}
 
 			label += " · Esc Remove last"

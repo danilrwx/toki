@@ -90,6 +90,7 @@ type composer struct {
 	historyDraft             agent.Input
 }
 type chat struct {
+	keyboardTest      string
 	childListening    *agent.Children
 	routes            *routeEditor
 	tasks             *agent.Tasks
@@ -626,8 +627,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.credentialsChanged(m)
 	case loginResult:
 		c.add(string(m))
-	case shellResult:
-		c.finishShell(m)
+	case *shellResult:
+		if c.shell == m {
+			c.finishShell(*m)
+		}
 	case asideResult:
 		stopped := c.stopping
 
@@ -967,9 +970,14 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// The next pulse covers that gap without a separate timer.
 	switch msg.(type) {
 	case tea.KeyMsg, tick:
-		if c.cfg.UI.BackgroundOnSteer && c.operation == answering && !c.stopping && c.tasks != nil {
-			if id := c.steer.detachPending(c.tasks); id != 0 {
-				cmd = tea.Batch(cmd, c.showNotice(fmt.Sprintf("Background job %d · /jobs", id)))
+		if c.cfg.UI.BackgroundOnSteer && c.operation == answering && !c.stopping {
+			job, children := c.steer.detachPending(c.tasks, c.agent)
+			if job != 0 {
+				cmd = tea.Batch(cmd, c.showNotice(fmt.Sprintf("Background job %d · /jobs", job)))
+			}
+
+			if children != 0 {
+				cmd = tea.Batch(cmd, c.showNotice(fmt.Sprintf("Moved to background: %d · /agents", children)))
 			}
 		}
 	}

@@ -104,15 +104,23 @@ func removeQueued(items *[]queuedInput, id uint64) bool {
 
 // Keep Take from consuming the correction and starting a different command
 // between the pending check and the detach.
-func (q *steeringQueue) detachPending(tasks *agent.Tasks) int {
+func (q *steeringQueue) detachPending(tasks *agent.Tasks, a *agent.Agent) (job, children int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
 	if len(q.pending) == 0 {
-		return 0
+		return 0, 0
 	}
 
-	return tasks.DetachForSteering()
+	if tasks != nil {
+		job = tasks.DetachForSteering()
+	}
+
+	for a.DetachChild() != 0 {
+		children++
+	}
+
+	return job, children
 }
 
 func (q *steeringQueue) Take() []agent.Input {
@@ -339,6 +347,9 @@ func extendedKey(msg tea.Msg) (tea.KeyMsg, bool) {
 	}
 
 	switch seq.String() {
+	case "?CSI[49 51 59 50 117]?", // CSI 13;2u (Shift+Enter)
+		"?CSI[50 55 59 50 59 49 51 126]?": // CSI 27;2;13~ (xterm)
+		return tea.KeyMsg{Type: keyShiftEnter}, true
 	case "?CSI[49 51 59 53 117]?", // CSI 13;5u (CSI-u)
 		"?CSI[50 55 59 53 59 49 51 126]?": // CSI 27;5;13~ (xterm)
 		return tea.KeyMsg{Type: tea.KeyF20}, true
@@ -404,30 +415,4 @@ func (c *chat) recoverPending() {
 	c.picker = ""
 	c.reviewDrafts(recoveryDrafts(inputs))
 	c.draftDirty = true
-}
-
-// queueShortcutLabel lists the enabled key bindings for queuing a message.
-func (c *chat) queueShortcutLabel() string {
-	var keys []string
-	if c.cfg.QueueCtrlQEnabled() {
-		keys = append(keys, "Ctrl+Q")
-	}
-
-	if c.cfg.QueueCtrlEnterEnabled() {
-		keys = append(keys, "Ctrl+Enter")
-	}
-
-	if c.cfg.QueueAltEnterEnabled() {
-		keys = append(keys, "Alt+Enter")
-	}
-
-	if len(keys) == 0 {
-		return "type /queue"
-	}
-
-	return strings.Join(keys, "/")
-}
-
-func (c *chat) queueShortcutHint() string {
-	return "Enter Redirect this task · " + c.queueShortcutLabel() + " Queue next task"
 }

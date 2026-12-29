@@ -275,3 +275,39 @@ func TestSkillModes(t *testing.T) {
 		}
 	}
 }
+
+func TestComposerBindings(t *testing.T) {
+	cfg, err := (File{}).decode("test", []byte(`ui:
+  queue_ctrl_enter: false
+  queue_ctrl_q: false
+  queue_alt_enter: true
+  keybindings: {ctrl_q: send_or_steer}
+`))
+	if err != nil || cfg.KeyAction("ctrl_enter") != Newline || cfg.KeyAction("ctrl_q") != SendOrSteer || cfg.KeyAction("alt_enter") != Queue {
+		t.Fatal("legacy bindings or override ignored", err)
+	}
+
+	for _, bad := range []string{"ctrl_enterr: newline", "enter: send", "enter: newline, ctrl_enter: disabled"} {
+		if _, err := (File{}).decode("test", []byte("ui: {keybindings: {"+bad+"}}")); err == nil || !strings.Contains(err.Error(), "ui.keybindings") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}
+
+func TestSaveKeybindingKeepsOtherEdits(t *testing.T) {
+	for _, raw := range []string{"ui:\n  keybindings:\n    enter: newline # keep\n", `{"ui":{"keybindings":{"enter":"newline"}}}`} {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := (File{Path: path}).SaveSetting("ui.keybindings", "alt_enter", SendOrSteer); err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := (Paths{}).Inspect(path)
+		if err != nil || got.KeyAction("enter") != Newline || got.KeyAction("alt_enter") != SendOrSteer {
+			t.Fatal("lost another shortcut", err)
+		}
+	}
+}

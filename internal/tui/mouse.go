@@ -348,6 +348,10 @@ func (s *selection) highlight() string {
 }
 
 func (c *chat) mouse(m tea.MouseMsg) tea.Cmd {
+	if c.keyboardTest != "" {
+		return nil
+	}
+
 	if c.browser != nil {
 		if c.view.MouseWheelEnabled {
 			c.browser.mouse(m)

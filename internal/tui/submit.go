@@ -52,6 +52,17 @@ func (c *chat) submit(value string) tea.Cmd {
 		return nil
 	}
 
+	if c.operation == runningShell {
+		if c.tasks.Detach() == 0 {
+			return c.showNotice("Draft kept · send after the operation finishes")
+		}
+
+		// Detach releases RunLocal, not the command. Record its job ID before
+		// starting the turn; ignore the queued result from this worker later.
+		c.join()
+		c.finishShell(*c.shell)
+	}
+
 	submitted := agent.Input{Text: value, Images: c.images}
 	if c.editIndex == 0 && c.cancel == nil {
 		if err := c.stageSubmission(submitted); err != nil {

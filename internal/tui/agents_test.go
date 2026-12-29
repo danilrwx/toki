@@ -124,6 +124,11 @@ func TestAgentNotificationWithoutBashTasks(t *testing.T) {
 
 	c.setInput("/agents")
 	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if c.taskPanel == nil || !c.taskPanel.detail {
+		t.Fatal("single agent did not open directly")
+	}
+
 	c.setInput("keep this draft")
 	c.view.MouseWheelEnabled = true
 	c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, Y: 1})
@@ -192,7 +197,6 @@ func TestAgentNotificationWithoutBashTasks(t *testing.T) {
 
 	c.setInput("/agents")
 	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
 
 	if c.taskPanel == nil || !c.taskPanel.detail || c.taskPanel.offset != 2 {
 		t.Fatal("the completed agent must reopen from /agents at its previous position")
@@ -201,14 +205,8 @@ func TestAgentNotificationWithoutBashTasks(t *testing.T) {
 	c.setInput("keep this draft")
 	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
 
-	if c.taskPanel == nil || c.taskPanel.detail || c.taskPanel.selected != panel.selected {
-		t.Fatal("Esc must return to the agent list with its selection")
-	}
-
-	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
-
 	if c.taskPanel != nil || c.editor.Value() != "keep this draft" {
-		t.Fatal("Esc from the list must return to the parent chat with its draft")
+		t.Fatal("Esc from a single agent must return to the parent chat with its draft")
 	}
 
 	_, cmd := c.Update(childWake{a.Children()})
@@ -344,5 +342,119 @@ func TestOneEscapeReturnsToAgentList(t *testing.T) {
 				t.Fatal("one escape did not return to the agent list")
 			}
 		})
+	}
+}
+
+func TestSteeringDetachesAndBatchesChildren(t *testing.T) {
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+
+	var calls atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+
+		body := string(raw)
+		if strings.Contains(body, `"content":"child work"`) {
+			started <- struct{}{}
+
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"child done"},"finish_reason":"stop"}]}`)
+
+			return
+		}
+
+		switch calls.Add(1) {
+		case 1:
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"one","type":"function","function":{"name":"agent","arguments":"{\"task\":\"child work\"}"}},{"id":"two","type":"function","function":{"name":"agent","arguments":"{\"task\":\"child work\"}"}}]},"finish_reason":"tool_calls"}]}`)
+			return
+		case 2:
+			if !strings.Contains(body, "report now") || strings.Count(body, "started in background") != 2 {
+				t.Error("missing correction or detach results")
+			}
+		case 3:
+			if strings.Count(body, "child done") != 2 {
+				t.Error("expected both completions in one request")
+			}
+		}
+
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+	}))
+	defer srv.Close()
+
+	home := t.TempDir()
+
+	s, err := agent.OpenSessionAt(home, home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	a, err := s.Start(agent.Model{ID: "mock", URL: srv.URL, NoAuth: true}, "main", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := testChat(t)
+	c.cfg.Agents = agent.DefaultDelegation()
+	c.cfg.UI.BackgroundTasks = new(false)
+	c.cfg.UI.BackgroundOnSteer = true
+	c.open(a)
+
+	cmd := c.runTurn(agent.Input{Text: "run both"})
+	defer c.finish()
+
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+
+	for range 2 {
+		select {
+		case <-started:
+		case <-time.After(3 * time.Second):
+			t.Fatal("child not started")
+		}
+	}
+
+	wake := c.listenChildren()
+	c.setInput("report now")
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	select {
+	case msg := <-done:
+		c.Update(msg)
+	case <-time.After(3 * time.Second):
+		t.Fatal("still waiting for children")
+	}
+
+	if calls.Load() != 2 {
+		t.Fatal("steering not delivered")
+	}
+
+	close(release)
+
+	start := time.Now()
+
+	go func() { done <- wake() }()
+
+	select {
+	case msg := <-done:
+		_, cmd = c.Update(msg)
+	case <-time.After(4 * time.Second):
+		t.Fatal("missing child notification")
+	}
+
+	if time.Since(start) < time.Second || c.cancel == nil {
+		t.Fatal("missing batching window or followup")
+	}
+
+	c.Update(firstWorkResult(cmd))
+
+	if calls.Load() != 3 || len(a.ChildEvents()) != 0 {
+		t.Fatal("expected one delivery")
 	}
 }

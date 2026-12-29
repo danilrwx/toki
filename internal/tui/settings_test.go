@@ -36,7 +36,7 @@ func TestSettingsMenu(t *testing.T) {
 	c.setInput("/settings")
 	press(tea.KeyEnter)
 
-	if c.editor.Value() != settingsPrefix || !strings.Contains(c.View(), "Queue with Ctrl+Q") {
+	if c.editor.Value() != settingsPrefix || !strings.Contains(c.View(), "Keyboard") {
 		t.Fatal(c.View())
 	}
 
@@ -288,7 +288,7 @@ func TestSettingsGroups(t *testing.T) {
 	c.setInput(settingsPrefix)
 
 	view := c.View()
-	if strings.Count(view, "Interface (13)") != 1 || !strings.Contains(view, "Cache (3)") {
+	if strings.Count(view, "Interface (11)") != 1 || !strings.Contains(view, "Cache (3)") {
 		t.Fatal(view)
 	}
 

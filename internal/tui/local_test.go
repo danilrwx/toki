@@ -411,3 +411,55 @@ func TestLocalShellPathCompletion(t *testing.T) {
 		}
 	}
 }
+
+func TestPromptDuringSharedBash(t *testing.T) {
+	c := localChat(t)
+
+	c.resetTasks(c.agent)
+	defer c.agent.DisableTasks()
+
+	cmd := c.localBash("!touch ready; sleep 30")
+	defer c.finish()
+
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+
+	deadline := time.Now().Add(3 * time.Second)
+
+	for {
+		if _, err := os.Stat(filepath.Join(c.agent.Session().WorkingDirectory(), "ready")); err == nil {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("command did not start")
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+
+	c.setInput("continue")
+	c.key(tea.KeyMsg{Type: tea.KeyEnter})
+	c.cfg.UI.BackgroundOnSteer = true
+	c.key(tea.KeyMsg{Type: tea.KeyCtrlQ})
+
+	if len(c.tasks.List()) != 0 || c.editor.Value() != "continue" {
+		t.Fatal("disabled or queued prompt detached Bash")
+	}
+
+	c.key(tea.KeyMsg{Type: tea.KeyLeft})
+
+	if !strings.Contains(c.editorHint(), "background Bash") {
+		t.Fatal("missing background hint")
+	}
+
+	if c.key(tea.KeyMsg{Type: tea.KeyEnter}) == nil || c.operation != answering || len(c.tasks.List()) != 1 || c.submitted.Text != "continue" {
+		t.Fatal("prompt did not background shared Bash")
+	}
+
+	c.Update(<-done)
+
+	if c.operation != answering || len(c.history) != 2 || !strings.Contains(c.View(), "Background task 1") {
+		t.Fatal("late shell result interrupted the turn", c.View())
+	}
+}

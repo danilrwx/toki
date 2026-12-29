@@ -27,16 +27,8 @@ func (c *chat) listenChildren() tea.Cmd {
 	}
 
 	c.childListening = pool
-	ctx := c.ctx
 
-	return func() tea.Msg {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-pool.Wake():
-			return childWake{pool}
-		}
-	}
+	return c.batchWake(pool.Wake(), childWake{pool})
 }
 
 func (c *chat) taskList(agents bool) []agent.TaskInfo {

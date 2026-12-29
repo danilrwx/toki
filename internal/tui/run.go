@@ -68,6 +68,7 @@ func (p *replyPreview) snapshot() string {
 }
 
 type runState struct {
+	shell             *shellResult
 	pendingHandoff    *handoffResult
 	submitted         *agent.Input
 	committed         func() int
@@ -149,6 +150,7 @@ func (c *chat) finishRun(success bool) {
 	r.cancel = nil
 	r.join = nil
 	r.operation = idle
+	r.shell = nil
 	r.stream = nil
 }
 

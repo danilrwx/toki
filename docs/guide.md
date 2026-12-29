@@ -135,7 +135,8 @@ Toki uses your terminal colors by default. It highlights code blocks tagged with
 | Run Bash without a model request | `!command` adds the command and output to context; `!!command` displays output only |
 | Move a running Bash command to the background | Ctrl+B (except private `!!` commands) |
 | Inspect or stop background work | `/jobs` or Ctrl+B when no Bash command is in the foreground |
-| Send a prompt / insert a newline | Enter / Ctrl+J or Alt+Enter |
+| Send a prompt / insert a newline | Enter / Ctrl+J, Alt+Enter or Shift+Enter (defaults) |
+| Customize or test message shortcuts | `/settings keyboard` |
 | Search project files / saved conversations | `@` / `@@` at the end of the draft |
 | Recall a prompt / search prompt history | ↑/↓ on empty input / Ctrl+R |
 | Edit the draft externally while idle | Ctrl+G, using `$VISUAL` or `$EDITOR` |
@@ -158,6 +159,30 @@ Toki uses your terminal colors by default. It highlights code blocks tagged with
 | Select text for native copy | Shift+drag, or `/mouse` then drag |
 | Cancel the active turn / quit while idle | Esc / Ctrl+D to save a draft and exit, or `/exit` or `/q` (during a response, exits after it finishes; repeat to cancel) |
 | Suspend Toki and resume from the shell | Ctrl+Z, then `fg` |
+
+### Message shortcuts
+
+Open `/settings keyboard`, select a key, then select an action. Changes take effect immediately and persist in the config. **Reset to defaults** restores all six shortcuts. Enter still confirms menus, slash commands and local `!` or `!!` commands, regardless of its message binding.
+
+| Action | Idle | During a reply | Default keys |
+|---|---|---|---|
+| `send_or_steer` | Send | Redirect the current task | Enter |
+| `send_or_queue` | Send | Queue a separate task | Ctrl+Enter |
+| `newline` | New line | New line | Ctrl+J, Alt+Enter, Shift+Enter |
+| `queue` | No action | Queue a separate task | Ctrl+Q |
+| `disabled` | No action | No action | — |
+
+Use **Test keyboard** before changing your only send shortcut. It shows the key Toki receives and its assigned action without running it. Esc returns to the list. Some terminals send plain Enter for modified Enter or intercept Ctrl+Q. If two combinations produce the same input, Toki cannot distinguish them. Keep at least one key assigned to `send_or_steer` or `send_or_queue`.
+
+For example, to make Ctrl+Enter insert a newline instead of sending or queuing, set only this binding and run `/reload`:
+
+```yaml
+ui:
+  keybindings:
+    ctrl_enter: newline
+```
+
+The other key names are `enter`, `alt_enter`, `shift_enter`, `ctrl_j` and `ctrl_q`. Existing `ui.queue_ctrl_q`, `ui.queue_ctrl_enter` and `ui.queue_alt_enter` settings still apply unless the corresponding key has an explicit binding. `/help` shows your current shortcuts. The examples below use the defaults.
 
 ### Commands during a reply
 
@@ -356,14 +381,16 @@ Use `/btw QUESTION` while Toki is answering to ask one side question at a time. 
 
 The `/btw` panel opens above the input without interrupting typing. Press F4 to expand it or reopen it. Use ↑/↓ or the mouse wheel to scroll, and ←/→ to browse earlier questions in this chat. In the expanded panel, F4 returns to the preview and Esc hides it.
 
-During local Bash (`!` or `!!`), a standalone `/btw`, `/compact` and `/handoff`, you can edit and paste into the draft. Enter and Ctrl+Q do not submit it. Esc or Ctrl+C cancels the operation without clearing the draft. After a successful handoff, review the generated brief first. Text and images entered while waiting return as a separate draft after you send or skip the brief.
+During shared `!` Bash, **Send / Steer** (Enter by default) sends a normal prompt and moves the command to `/jobs` if backgrounding is enabled and a slot is available. Otherwise the draft stays in the editor. Queue shortcuts keep the draft.
+
+During private `!!` Bash, a standalone `/btw`, `/compact` and `/handoff`, you can edit and paste into the draft. Send and queue shortcuts do not submit it. New line shortcuts still work. Esc or Ctrl+C cancels the operation without clearing the draft. After a successful handoff, review the generated brief first. Text and images entered while waiting return as a separate draft after you send or skip the brief.
 
 **While Toki answers**, choose when your next message should take effect:
 
-- **Enter or `/steer TEXT` steers the current task.** Up to 16 corrections can wait independently of the follow-up queue. By default, Toki waits for the running command to finish. Toki skips unstarted commands in the batch and sends your correction at the next step. If a final answer was already in flight, it follows up automatically.
-- **Ctrl+Q, Ctrl+Enter or `/queue TEXT` schedules a separate task.** If the answer finishes before you press Ctrl+Enter, the shortcut sends your message immediately. Alt+Enter inserts a newline by default. To queue with it instead, enable **Queue with Alt+Enter** in `/settings`. Up to 16 tasks wait in order. Each starts after the previous answer is saved. Ctrl+Enter also works when the terminal distinguishes it from Enter.
+- **Enter or `/steer TEXT` steers the current task.** Up to 16 corrections can wait independently of the follow-up queue. Toki skips unstarted commands in the batch and sends your correction at the next step. If a final answer was already in flight, it follows up automatically.
+- **Ctrl+Q, Ctrl+Enter or `/queue TEXT` schedules a separate task.** If the answer finishes before you press Ctrl+Enter, the shortcut sends your message immediately. Alt+Enter inserts a newline by default. To queue with it instead, choose **Alt+Enter → Queue** in `/settings keyboard`. Up to 16 tasks wait in order. Each starts after the previous answer is saved. Ctrl+Enter also works when the terminal distinguishes it from Enter.
 
-To send a correction without waiting for agent Bash, enable **Background Bash on steering** in `/settings` (`ui.background_on_steer: true`, off by default). Enter or `/steer` moves the running command to `/jobs` without restarting it. Toki sends the model the job ID, elapsed time and up to 4 KiB of recent output with your correction. **This does not stop the command**, even if your message says “stop”. Use Esc before steering, or Ctrl+S in `/jobs` to stop a background job. Queuing a message does not move Bash to the background. Steering still waits for MCP calls, or for Bash if background jobs are disabled or no slot is available.
+By default, sending a correction with Enter or `/steer` moves running Bash commands to `/jobs` and synchronous subagents to `/agents` without restarting them. To wait instead, turn off **Background on steering** in `/settings` or set `ui.background_on_steer: false` and run `/reload`. For Bash, Toki sends the model the job ID, elapsed time and up to 4 KiB of recent output with your correction. **This does not stop the command**, even if your message says “stop”. Use Esc before steering, or Ctrl+S in `/jobs` to stop a background job. Queuing a message does not move Bash to the background. Steering still waits for MCP calls, for subagents if `agents.background` is off, or for Bash if background jobs are disabled or full.
 
 Press **Alt+↑** to edit the only pending message directly. If two or more messages are pending across steering and the queue, choose one from the list. Once Toki accepts a message, you can no longer edit it here.
 
@@ -538,7 +565,7 @@ Hosts, IDs, limits and prices are examples. Use HTTPS except on `127.0.0.1`. Onl
 
 ### Delegate work
 
-Delegation is on by default. Set `agents.enabled: false` to omit the tool, or `agents.background: false` to omit the background option. In an interactive chat, ask Toki to delegate a self-contained task. Noninteractive sessions support synchronous delegation only. Child agents cannot delegate or use the background tool. Toki runs independent calls in parallel. It returns results in tool-call order. Bash and MCP remain sequential. Cancelling the parent turn cancels its synchronous children. Set `background: true` to let a child continue between turns. Toki delivers its result once at a safe chat boundary. Ctrl+B detaches a running synchronous child without restarting it. `/agents` lists child agents. Enter opens the selected agent’s read-only chat. Keyboard shortcuts appear in place of the input. Scroll with the mouse wheel or use Ctrl+N/P for one line, Ctrl+D/U for half a page, or Ctrl+F/B for a full page. Use Alt+Left/Right to cycle through the main chat and its running subagents. Finished agents remain available in `/agents`. In the main chat, these keys switch only when the input is empty; otherwise they move the cursor by a word. Ctrl+O cycles tool detail. Esc returns to the agent list if you opened the agent from that list. If you switched from the main chat with Alt+Left/Right, Esc returns directly to the main chat. Child sessions stay under the parent session and do not appear in `/resume` or update `latest`.
+Delegation is on by default. Set `agents.enabled: false` to omit the tool, or `agents.background: false` to omit the background option. In an interactive chat, ask Toki to delegate a self-contained task. Noninteractive sessions support synchronous delegation only. Child agents cannot delegate or use the background tool. Toki runs independent calls in parallel. It returns results in tool-call order. Bash and MCP remain sequential. Cancelling the parent turn cancels its synchronous children. Set `background: true` to let a child continue between turns. Toki delivers its result once at a safe chat boundary. Ctrl+B detaches a running synchronous child without restarting it. `/agents` opens a single child directly (Esc returns to chat), or lists multiple children. Enter opens the selected agent’s read-only chat. Keyboard shortcuts appear in place of the input. Scroll with the mouse wheel or use Ctrl+N/P for one line, Ctrl+D/U for half a page, or Ctrl+F/B for a full page. Use Alt+Left/Right to cycle through the main chat and its running subagents. Finished agents remain available in `/agents`. In the main chat, these keys switch only when the input is empty; otherwise they move the cursor by a word. Ctrl+O cycles tool detail. Esc returns to the agent list if you opened the agent from that list. If you switched from the main chat with Alt+Left/Right, Esc returns directly to the main chat. Child sessions stay under the parent session and do not appear in `/resume` or update `latest`.
 
 `/settings` controls agents, context mode, concurrency, request, result and timeout limits. `/settings agent_max_cost_usd 0.5` stops a child before another request when recorded cost reaches $0.50. A request already in progress can exceed this threshold. The default threshold is zero (off). Cost limits require known rates; unknown usage stops the next request. `/model` → Ctrl+A edits Light, Medium and Heavy model assignments. Space toggles an assignment, ←/→ changes reasoning, Ctrl+S saves, and Esc cancels. L, M and H mark assignments. Unconfigured levels inherit the active model and reasoning.
 
@@ -889,11 +916,11 @@ In an interactive chat, ask Toki to run a command in the background or to monito
 
 The right side of the activity line shows running subagents, background commands and monitors separately: `Agents 2 · Jobs 1 · Monitors 1`. On narrow terminals the labels shorten to `A:2 J:1 M:1`. Counts stay visible between replies and disappear at zero. Click **Agents** to open `/agents`, or **Jobs** or **Monitors** to open `/jobs` with a running item of that type selected.
 
-Open `/jobs` even while a response is running. Select a background command or monitor with the arrow keys. Enter shows live output. Use Ctrl+D/U to move half a page and Ctrl+F/B to move a full page. Ctrl+S stops the job. Esc returns to the jobs list, and Esc from the list returns to the main chat. Viewing output is local. Toki keeps up to 24 tasks, including four running tasks. The panel shows the last 32 KiB of combined stdout and stderr. Toki keeps the most recent 1 MiB per job in memory and up to 100 MiB of older output in a private temporary file. The oldest bytes roll off first. If disk storage fails, only the memory buffer remains. Toki releases the file when it drops the job or closes the session.
+Open `/jobs` even while a response is running. A single job opens directly in live output (Esc returns to chat, Enter shows the list). With multiple jobs, the list opens first. Select a background command or monitor with the arrow keys. Enter shows live output. Use Ctrl+D/U to move half a page and Ctrl+F/B to move a full page. Ctrl+S stops the job. Esc returns to the jobs list, and Esc from the list returns to the main chat. Viewing output is local. Toki keeps up to 24 tasks, including four running tasks. The panel shows the last 32 KiB of combined stdout and stderr. Toki keeps the most recent 1 MiB per job in memory and up to 100 MiB of older output in a private temporary file. The oldest bytes roll off first. If disk storage fails, only the memory buffer remains. Toki releases the file when it drops the job or closes the session.
 
 Ask Toki to list jobs, check a job's status or inspect its output. The `background` tool's `list` and `status` actions report IDs, commands, elapsed time, retained bytes and state or exit code without sending logs. `output` returns 4 KiB by default. `limit` sets the maximum bytes returned (1–32768). `offset` skips bytes backwards from the current end before filtering. With `match`, Toki selects lines containing the literal text in the preceding 1 MiB. For example, `{"action":"output","id":1,"offset":4096,"limit":4096}` reads the page before the latest 4 KiB. Keeping a larger local log does not add it to model requests.
 
-Completion, monitor exit and matching lines can each trigger a model turn. Quiet monitors make no polling requests. A monitor matches a case-sensitive literal substring on lines up to 8 KiB. It can stop on the first match or keep watching. Toki groups matches for at least one second and sends the count and up to 512 bytes of the latest matching line. This can send log data to the current provider and consume tokens. Tasks stop on session close or connection change and are not restarted on resume. Use foreground programs, not daemons that leave the process group.
+Job completions, monitor exits, matches and subagent results can trigger a model turn. Toki waits one second after a notification to group available results into one request. Quiet monitors make no polling requests. A monitor matches a case-sensitive literal substring on lines up to 8 KiB. It can stop on the first match or keep watching. Toki groups matches for at least one second and sends the count and up to 512 bytes of the latest matching line. This can send log data to the current provider and consume tokens. Tasks stop on session close or connection change and are not restarted on resume. Use foreground programs, not daemons that leave the process group.
 
 ## Bash environment
 
