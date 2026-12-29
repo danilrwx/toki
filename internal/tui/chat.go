@@ -221,6 +221,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 	}
 
 	p := tea.NewProgram(c, opts...)
+	reader.escape = func() { p.Send(tea.KeyMsg{Type: tea.KeyEsc}) }
 
 	if c.probeShade {
 		reader.report = func(color surfaceColor) { p.Send(color) }

@@ -12,6 +12,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"golang.org/x/sys/unix"
 )
 
 func TestThemePreview(t *testing.T) {
@@ -410,5 +411,54 @@ func TestMouseReaderPreservesEscapeAndPaste(t *testing.T) {
 		if err != nil || string(buf[:n]) != text {
 			t.Fatalf("read %q, want %q: %v", buf[:n], text, err)
 		}
+	}
+}
+
+func TestEscapeBeforeCtrlO(t *testing.T) {
+	for _, tc := range []struct {
+		next         string
+		keepTogether bool
+	}{
+		{"\x0f", false},
+		{"\x0f\x0c/settings\r", false},
+		{"M", false},
+		{"[", false},
+		{"[<65;64;65M", true},
+		{"[200~paste\x1b[201~", true},
+		{"[201~", true},
+	} {
+		t.Run(fmt.Sprintf("%q", tc.next), func(t *testing.T) {
+			// Datagram boundaries force distinct reads with both keys already waiting.
+			fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_DGRAM, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			in, out := os.NewFile(uintptr(fds[0]), "input"), os.NewFile(uintptr(fds[1]), "keys")
+			defer func() { _ = in.Close(); _ = out.Close() }()
+
+			for _, key := range []string{"\x1b", tc.next} {
+				if _, err := out.WriteString(key); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			var escapes int
+
+			r := shadeInput{File: in, escape: func() { escapes++ }}
+
+			var buf [256]byte
+
+			n, err := r.Read(buf[:])
+
+			want, count := tc.next, 1
+			if tc.keepTogether {
+				want, count = "\x1b"+tc.next, 0
+			}
+
+			if err != nil || string(buf[:n]) != want || escapes != count {
+				t.Fatalf("%d Escapes, read %q, want %d and %q: %v", escapes, buf[:n], count, want, err)
+			}
+		})
 	}
 }
