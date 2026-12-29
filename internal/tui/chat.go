@@ -45,6 +45,7 @@ type entry struct {
 	fullPrompt string
 	row        int
 	buttons    []terminal.Button
+	prose      map[int]proseRow
 	rendered   string
 	columns    int
 	prefix     string

@@ -59,7 +59,7 @@ func TestReplyLinkDestinationVisibility(t *testing.T) {
 		{name: "monochrome", appearance: theme.Appearance{Monochrome: true}, wantAddress: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, _ := LayoutStyledReply(raw, 80, nil, false, tc.appearance)
+			out, _, _ := LayoutStyledReply(raw, 80, nil, false, tc.appearance)
 
 			plain := ansi.Strip(out)
 			if strings.Contains(plain, "https://example.test/a") != tc.wantAddress {

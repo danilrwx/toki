@@ -47,7 +47,10 @@ func ExpandTabs(s string) string { return strings.ReplaceAll(s, "\t", "    ") }
 
 // WrapText replaces a separator with a visual line break. Track byte offsets
 // separately from cell widths so styles, links and graphemes stay intact.
-func WrapText(s string, width int) string {
+// breaks records the original separator before each prose row for selection.
+func WrapText(s string, width int, row int, breaks map[int]string) string {
+	breaks[row] = "\n"
+
 	if width < 1 {
 		return s
 	}
@@ -68,6 +71,8 @@ func WrapText(s string, width int) string {
 		i += n
 
 		if seq == "\n" {
+			row++
+			breaks[row] = "\n"
 			cells, space = 0, -1
 		}
 
@@ -94,6 +99,9 @@ func WrapText(s string, width int) string {
 
 		if after < len(s) && s[after] != '\n' {
 			out.WriteByte('\n')
+
+			row++
+			breaks[row] = strings.Clone(s[space:after])
 		}
 
 		start, cells, space = after, cells-used, -1
@@ -113,12 +121,15 @@ func LayoutReply(raw string, width int) (string, []Button) {
 }
 
 func LayoutReplyWithBackground(raw string, width int, background *theme.Palette) (string, []Button) {
-	return LayoutStyledReply(raw, width, background, background != nil, theme.Appearance{})
+	value, buttons, _ := LayoutStyledReply(raw, width, background, background != nil, theme.Appearance{})
+
+	return value, buttons
 }
 
-func LayoutStyledReply(raw string, width int, palette *theme.Palette, shade bool, a theme.Appearance) (string, []Button) {
+func LayoutStyledReply(raw string, width int, palette *theme.Palette, shade bool, a theme.Appearance) (string, []Button, map[int]string) {
 	d := document{source: []byte(raw), width: width, links: !a.DisableHyperlinks && !a.Monochrome, plainLinks: a.PlainLinks, showLinkURL: a.ShowLinkURL}
 	root := parser.Parse(text.NewReader(d.source))
+	breaks := make(map[int]string)
 
 	var (
 		rows    []string
@@ -160,11 +171,11 @@ func LayoutStyledReply(raw string, width int, palette *theme.Palette, shade bool
 			rows = append(rows, block...)
 
 		default:
-			rows = append(rows, strings.Split(closeWrappedLinks(WrapText(value, width)), "\n")...)
+			rows = append(rows, strings.Split(closeWrappedLinks(WrapText(value, width, len(rows), breaks)), "\n")...)
 		}
 	}
 
-	return strings.Join(rows, "\n"), buttons
+	return strings.Join(rows, "\n"), buttons, breaks
 }
 
 func codeBlock(lang, code string, width int, p *theme.Palette) ([]string, Button) {

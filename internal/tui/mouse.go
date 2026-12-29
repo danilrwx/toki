@@ -55,6 +55,7 @@ type selection struct {
 // wheel moves, Y coordinates refer to transcript rows, not terminal rows.
 type selectionHistory struct {
 	content               string
+	prose                 map[int]proseRow
 	rows                  []string
 	offset, height, width int
 	footer                string
@@ -109,7 +110,7 @@ func (c *chat) selectHistoryText(m tea.MouseMsg, history *transcript, readOnly b
 
 		height := history.visibleRows()
 		if m.Y >= 0 && m.Y < height && history.content != "" {
-			drag.history = &selectionHistory{content: history.content, offset: history.view.YOffset, height: height, width: history.view.Width}
+			drag.history = &selectionHistory{content: history.content, prose: history.prose, offset: history.view.YOffset, height: height, width: history.view.Width}
 		}
 
 		if m.Button == tea.MouseButtonLeft && m.Y >= 0 && m.Y < height {
@@ -289,7 +290,7 @@ func (s *selection) text() string {
 		rows = strings.Split(s.screen, "\n")
 	}
 
-	var parts []string
+	var out strings.Builder
 
 	for i := max(0, a.Y); i <= b.Y && i < len(rows); i++ {
 		row := rows[i]
@@ -298,16 +299,33 @@ func (s *selection) text() string {
 		}
 
 		left, right := selectedColumns(row, i, a, b)
+		before := "\n"
+
+		if h := s.history; h != nil && (h.rows != nil || i < h.height) {
+			index := i
+			if h.rows == nil {
+				index += h.offset
+			}
+
+			if line, ok := h.prose[index]; ok {
+				left = max(left, line.inset)
+				before = line.before
+			}
+		}
+
+		if i > max(0, a.Y) {
+			out.WriteString(before)
+		}
 
 		part := ""
 		if left < right {
 			part = ansi.Cut(ansi.Strip(row), left, right)
 		}
 
-		parts = append(parts, strings.TrimRight(part, " "))
+		out.WriteString(strings.TrimRight(part, " "))
 	}
 
-	return strings.Join(parts, "\n")
+	return out.String()
 }
 
 func (s *selection) highlight() string {

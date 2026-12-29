@@ -41,6 +41,7 @@ type transcript struct {
 	flash            *lineFlash
 	content          string
 	buttons          map[int]terminal.Button
+	prose            map[int]proseRow
 	cleared          int
 	padding          int
 	view             viewport.Model
@@ -119,6 +120,27 @@ func alignSurface(box terminal.Surface, b theme.Block) terminal.Surface {
 	return box
 }
 
+type proseRow struct {
+	inset  int
+	before string
+}
+
+func frameProse(box terminal.Surface, breaks map[int]string) map[int]proseRow {
+	top := box.Pad
+	if box.Top {
+		top++
+	}
+
+	inset := box.Left + ansi.StringWidth(box.Marker)
+
+	rows := make(map[int]proseRow, len(breaks))
+	for i, before := range breaks {
+		rows[top+i] = proseRow{inset, before}
+	}
+
+	return rows
+}
+
 func (c *transcript) layoutReply(item *entry, row int) string {
 	if item.columns != c.view.Width {
 		a := c.appearance
@@ -127,7 +149,7 @@ func (c *transcript) layoutReply(item *entry, row int) string {
 		box := terminal.NewSurface(a.Reply, c.view.Width, c.palette, a.ReplyBackground, "")
 		box = alignSurface(box, a.Reply)
 
-		text, buttons := terminal.LayoutStyledReply(item.text, box.Inner(), c.palette, c.codeBackground != nil, a)
+		text, buttons, breaks := terminal.LayoutStyledReply(item.text, box.Inner(), c.palette, c.codeBackground != nil, a)
 
 		lines := strings.Split(text, "\n")
 		for i := range lines {
@@ -135,6 +157,7 @@ func (c *transcript) layoutReply(item *entry, row int) string {
 		}
 
 		item.rendered = box.Frame(lines)
+		item.prose = frameProse(box, breaks)
 
 		item.buttons = buttons
 		for i := range item.buttons {
@@ -151,6 +174,10 @@ func (c *transcript) layoutReply(item *entry, row int) string {
 		}
 
 		item.columns = c.view.Width
+	}
+
+	for i, line := range item.prose {
+		c.prose[row+i] = line
 	}
 
 	for _, button := range item.buttons {
@@ -170,12 +197,18 @@ func messageSurface(b theme.Block, width int, p *theme.Palette, shade bool) term
 	return terminal.NewSurface(b, width, p, shade, marker)
 }
 
-func (c *transcript) userBlock(text string) string {
+func (c *transcript) userBlock(text string, row int) string {
 	b := c.appearance.User
 	shade := c.promptBackground != nil && c.view.Width >= 8
 	box := messageSurface(b, c.view.Width, c.palette, shade)
 
-	lines := strings.Split(terminal.WrapText(terminal.ExpandTabs(text), box.Inner()), "\n")
+	breaks := make(map[int]string)
+
+	lines := strings.Split(terminal.WrapText(terminal.ExpandTabs(text), box.Inner(), 0, breaks), "\n")
+	for i, line := range frameProse(box, breaks) {
+		c.prose[row+i] = line
+	}
+
 	if !shade && b.Bold == "" {
 		lines[0] = terminal.Accent.Render(lines[0])
 	}
@@ -201,6 +234,7 @@ func (c *transcript) reflow() {
 
 	blocks := make([]string, 0, len(thread))
 	c.buttons = make(map[int]terminal.Button)
+	c.prose = make(map[int]proseRow)
 	row := 0
 
 	clearedBlocks := 0
@@ -239,7 +273,7 @@ func (c *transcript) reflow() {
 			if prefix == "" {
 				block = c.layoutReply(item, row)
 			} else {
-				block = c.userBlock(text)
+				block = c.userBlock(text, row)
 			}
 
 			blocks = append(blocks, block)

@@ -146,7 +146,7 @@ func TestWrapTextKeepsStylesAndExplicitBreaks(t *testing.T) {
 
 	const text = "Привет " + word + "\n123456 \n\n  да"
 
-	if got := WrapText(text, 6); got != "Привет\n"+word+"\n123456\n\n  да" {
+	if got := WrapText(text, 6, 0, make(map[int]string)); got != "Привет\n"+word+"\n123456\n\n  да" {
 		t.Fatalf("wrapped text: %q", got)
 	}
 }
