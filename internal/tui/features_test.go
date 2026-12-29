@@ -507,7 +507,7 @@ func TestRightDragQuotesWithoutCopying(t *testing.T) {
 			t.Fatal("quote started a command or left selection active")
 		}
 
-		if got := c.editor.Value(); got != "draft\n\n> alpha\n> \n>   beta\n\n" {
+		if got := c.editor.Value(); got != "draft\n\n> alpha\n> \n> beta\n\n" {
 			t.Fatalf("unexpected quote: %q", got)
 		}
 	}
@@ -894,5 +894,58 @@ func TestTabCompletesSkillOnSmallScreen(t *testing.T) {
 
 	if c.editor.Value() != "/skills review" || len(c.commandUsage) != 0 {
 		t.Fatal(c.editor.Value())
+	}
+}
+
+func TestDragCopiesLogicalLines(t *testing.T) {
+	for _, prefix := range []string{"", inputPrompt} {
+		c := testChat(t)
+		c.view.Width = 14
+
+		const text = "Привет друзья\nЭто длинноесловобезпробелов\n\nЕщё абзац"
+		c.message(prefix, text)
+		c.reflow() // Exercise the cached reply as well.
+
+		var copied string
+
+		c.copyText = func(value string) error { copied = value; return nil }
+		c.selectText(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 0, Y: 0})
+
+		cmd := c.selectText(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionRelease, X: 13, Y: c.visibleRows() - 1})
+		if cmd == nil {
+			t.Fatal("no copy command")
+		}
+
+		cmd()
+
+		if copied != text {
+			t.Fatalf("prefix %q: copied %q, want %q; rendered %q", prefix, copied, text, ansi.Strip(c.content))
+		}
+	}
+}
+
+func TestDragWrappedPartialScrollback(t *testing.T) {
+	c := testChat(t)
+	c.view.Width = 14
+	c.view.Height = 2
+	c.message("", "first\n\nПривет друзья")
+	c.view.GotoBottom()
+
+	for _, scroll := range []bool{false, true} {
+		c.selectText(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 5, Y: 1})
+
+		end := tea.MouseMsg{X: 4, Y: 0}
+		if scroll {
+			c.drag.scroll(end, -1)
+			c.drag.scroll(end, 1)
+		} else {
+			c.drag.track(end)
+		}
+
+		if got := c.drag.text(); got != "ивет друз" {
+			t.Fatalf("scroll %v: got %q", scroll, got)
+		}
+
+		c.drag = nil
 	}
 }
