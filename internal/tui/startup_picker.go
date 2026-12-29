@@ -33,7 +33,8 @@ func PickSession(ctx context.Context, in, out *os.File, base *agent.Session, mou
 	defer cancel()
 
 	p := newStartupPicker(ctx, base, list, notice)
-	opts := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithAltScreen(), tea.WithoutSignalHandler()}
+	reader := &shadeInput{File: in}
+	opts := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(reader), tea.WithOutput(out), tea.WithAltScreen(), tea.WithoutSignalHandler()}
 
 	if mouseEnabled {
 		p.mouseEnabled = true
@@ -41,7 +42,10 @@ func PickSession(ctx context.Context, in, out *os.File, base *agent.Session, mou
 		opts = append(opts, tea.WithMouseCellMotion())
 	}
 
-	if _, err = tea.NewProgram(p, opts...).Run(); err != nil {
+	program := tea.NewProgram(p, opts...)
+	reader.escape = func() { program.Send(tea.KeyMsg{Type: tea.KeyEsc}) }
+
+	if _, err = program.Run(); err != nil {
 		if p.selected != nil {
 			p.selected.Close()
 		}

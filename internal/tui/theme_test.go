@@ -12,6 +12,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"golang.org/x/sys/unix"
 )
 
 func TestThemePreview(t *testing.T) {
@@ -360,5 +361,104 @@ func TestANSIShadeUpdatesMessageBackground(t *testing.T) {
 
 	if got := shadeQuery(true); got != "\x1bPtmux;\x1b\x1b]11;?\a\x1b\\"+ansi.RequestBackgroundColor {
 		t.Fatalf("tmux probe: %q", got)
+	}
+}
+
+func TestSplitMouseReports(t *testing.T) {
+	const report = "\x1b[<65;64;65M"
+	for split := 1; split < len(report); split++ {
+		in, out, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		r := shadeInput{File: in}
+
+		if _, err := out.WriteString(report + report); err != nil {
+			t.Fatal(err)
+		}
+
+		buf := make([]byte, len(report)+split)
+		for range 2 {
+			n, err := r.Read(buf)
+			if err != nil || string(buf[:n]) != report {
+				t.Fatalf("split %d: %q, %v", split, buf[:n], err)
+			}
+		}
+
+		_ = out.Close()
+		_ = in.Close()
+	}
+}
+
+func TestMouseReaderPreservesEscapeAndPaste(t *testing.T) {
+	in, out, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = in.Close(); _ = out.Close() }()
+
+	r := shadeInput{File: in}
+
+	var buf [256]byte
+
+	for _, text := range []string{"\x1b", "\x1b[200~[<65;64;65M\x1b[201~", "\x1b[<65;64;65M\x1b[<65;59;65M"} {
+		if _, err := out.WriteString(text); err != nil {
+			t.Fatal(err)
+		}
+
+		n, err := r.Read(buf[:])
+		if err != nil || string(buf[:n]) != text {
+			t.Fatalf("read %q, want %q: %v", buf[:n], text, err)
+		}
+	}
+}
+
+func TestEscapeBeforeCtrlO(t *testing.T) {
+	for _, tc := range []struct {
+		next         string
+		keepTogether bool
+	}{
+		{"\x0f", false},
+		{"\x0f\x0c/settings\r", false},
+		{"M", false},
+		{"[", false},
+		{"[<65;64;65M", true},
+		{"[200~paste\x1b[201~", true},
+		{"[201~", true},
+	} {
+		t.Run(fmt.Sprintf("%q", tc.next), func(t *testing.T) {
+			// Datagram boundaries force distinct reads with both keys already waiting.
+			fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_DGRAM, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			in, out := os.NewFile(uintptr(fds[0]), "input"), os.NewFile(uintptr(fds[1]), "keys")
+			defer func() { _ = in.Close(); _ = out.Close() }()
+
+			for _, key := range []string{"\x1b", tc.next} {
+				if _, err := out.WriteString(key); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			var escapes int
+
+			r := shadeInput{File: in, escape: func() { escapes++ }}
+
+			var buf [256]byte
+
+			n, err := r.Read(buf[:])
+
+			want, count := tc.next, 1
+			if tc.keepTogether {
+				want, count = "\x1b"+tc.next, 0
+			}
+
+			if err != nil || string(buf[:n]) != want || escapes != count {
+				t.Fatalf("%d Escapes, read %q, want %d and %q: %v", escapes, buf[:n], count, want, err)
+			}
+		})
 	}
 }

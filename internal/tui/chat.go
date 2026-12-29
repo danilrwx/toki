@@ -211,22 +211,21 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 	c.notices.kitty = os.Getenv("KITTY_WINDOW_ID") != ""
 	c.notices.tmux = os.Getenv("TMUX") != ""
 
-	opts := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithAltScreen(), tea.WithReportFocus(), tea.WithoutSignalHandler()}
+	reader := &shadeInput{File: in}
+
+	opts := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(reader), tea.WithOutput(out), tea.WithAltScreen(), tea.WithReportFocus(), tea.WithoutSignalHandler()}
 	if c.view.MouseWheelEnabled {
 		opts = append(opts, tea.WithMouseCellMotion())
 	}
 
-	var reader *shadeInput
 	if !cfg.NoColor && !cfg.UI.Appearance.Monochrome && term.IsTerminal(in.Fd()) && term.IsTerminal(out.Fd()) {
-		reader = &shadeInput{File: in}
 		c.probeShade = true
-
-		opts = append(opts, tea.WithInput(reader))
 	}
 
 	p := tea.NewProgram(c, opts...)
+	reader.escape = func() { p.Send(tea.KeyMsg{Type: tea.KeyEsc}) }
 
-	if reader != nil {
+	if c.probeShade {
 		reader.report = func(color surfaceColor) { p.Send(color) }
 	}
 

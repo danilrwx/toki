@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/danilrwx/toki/internal/theme"
+	"golang.org/x/sys/unix"
 )
 
 type surfaceColor string
@@ -75,7 +77,87 @@ func parseShade(s string) surfaceColor {
 type shadeInput struct {
 	*os.File
 	pending, ready []byte
+	mouseTail      []byte
 	report         func(surfaceColor)
+	escape         func()
+}
+
+// Bubble Tea treats a short read as an event boundary. Never hand it half
+// an SGR mouse report when more input is arriving. Bound the wait so a lone
+// Escape still works, and keep the descriptor visible to the cancel reader.
+func (r *shadeInput) readEvents(buf []byte) (int, error) {
+	n := copy(buf, r.mouseTail)
+
+	r.mouseTail = r.mouseTail[n:]
+	loneEscape := n == 1 && r.escape != nil
+
+	for n < len(buf) {
+		size, err := r.File.Read(buf[n:])
+
+		n += size
+		if err != nil || size == 0 {
+			return n, err
+		}
+
+		i := bytes.LastIndexByte(buf[:n], '\x1b')
+		if i < 0 || !partialMouse(buf[i:n]) || i == 0 && n == len(buf) {
+			break
+		}
+
+		if n == 1 {
+			if r.escape == nil {
+				break
+			}
+
+			loneEscape = true
+		}
+
+		fds := []unix.PollFd{{Fd: int32(r.Fd()), Events: unix.POLLIN}}
+		// If polling is unavailable, pass through the bytes already read.
+		if ready, _ := unix.Poll(fds, 10); ready <= 0 || fds[0].Revents&unix.POLLIN == 0 {
+			break
+		}
+
+		if i > 0 {
+			r.mouseTail = bytes.Clone(buf[i:n])
+			n = i
+
+			break
+		}
+	}
+
+	// An isolated Escape in the previous read is not an Alt modifier.
+	// Deliver it first and leave the new bytes for Bubble Tea. Stashing
+	// them until the next Read would stall behind the TTY readiness poll.
+	if loneEscape && n > 1 && !mouseOrPaste.Match(buf[:n]) {
+		r.escape()
+
+		n = copy(buf, buf[1:n])
+	}
+
+	return n, nil
+}
+
+// Keep complete SGR reports and bracketed paste delimiters intact.
+var mouseOrPaste = regexp.MustCompile(`^\x1b\[(<[0-9]+;[0-9]+;[0-9]+[Mm]|20[01]~)`)
+
+func partialMouse(data []byte) bool {
+	const prefix = "\x1b[<"
+	if len(data) < len(prefix) {
+		return strings.HasPrefix(prefix, string(data))
+	}
+
+	if len(data) > 32 || !bytes.HasPrefix(data, []byte(prefix)) {
+		return false
+	}
+
+	for _, b := range data[len(prefix):] {
+		if b != ';' && (b < '0' || b > '9') {
+			return false
+		}
+	}
+
+	return true
 }
 
 func (r *shadeInput) Read(buf []byte) (int, error) {
@@ -86,7 +168,7 @@ func (r *shadeInput) Read(buf []byte) (int, error) {
 		return n, nil
 	}
 
-	n, err := r.File.Read(buf)
+	n, err := r.readEvents(buf)
 	if r.report == nil || n == 0 {
 		return n, err
 	}
