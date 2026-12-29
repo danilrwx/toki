@@ -296,7 +296,7 @@ func TestDraftDuringSideOperations(t *testing.T) {
 		kind   operation
 		result tea.Msg
 	}{
-		{"bash", runningShell, shellResult{private: true}},
+		{"bash", runningShell, &shellResult{private: true}},
 		{"aside", askingAside, asideResult{answer: "answer"}},
 		{"summary", compacting, summaryResult{}},
 		{"handoff", generatingBrief, handoffResult{goal: "next", err: context.Canceled}},
@@ -311,6 +311,7 @@ func TestDraftDuringSideOperations(t *testing.T) {
 
 					return tc.result
 				})
+				c.shell, _ = tc.result.(*shellResult)
 				key := func(k tea.KeyType) { c.Update(tea.KeyMsg{Type: k}) }
 
 				c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("тест!")})

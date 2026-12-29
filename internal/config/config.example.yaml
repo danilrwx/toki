@@ -37,10 +37,14 @@ aliases:
 #   input_background: false # shade the input field with a named theme
 #   prompt_background: false # shade sent prompts with a named theme
 #   resume_last_viewed: false  # true: -r and -c reopen the last chat viewed
-#   queue_ctrl_q: true         # enable Ctrl+Q to queue a message
-#   queue_ctrl_enter: true     # enable Ctrl+Enter to queue a message
-#   queue_alt_enter: false     # enable Alt+Enter to queue a message
-#   background_on_steer: false # move running agent Bash to the background on steering
+#   keybindings:            # /settings keyboard; omitted keys keep their defaults
+#     enter: send_or_steer  # send_or_steer, send_or_queue, newline, queue or disabled
+#     ctrl_enter: send_or_queue
+#     alt_enter: newline
+#     shift_enter: newline
+#     ctrl_j: newline
+#     ctrl_q: queue
+#   background_on_steer: true  # background Bash and subagents on steering or shared ! Bash on prompt submission
 #   statusline:
 #     left: [model, effort, git]
 #     right: [context, cost, limits]

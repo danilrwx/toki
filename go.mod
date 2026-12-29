@@ -17,10 +17,11 @@ require (
 	github.com/urfave/cli/v3 v3.14.0
 	github.com/yuin/goldmark v1.8.5
 	go.yaml.in/yaml/v3 v3.0.5
+	golang.org/x/image v0.45.0
 	golang.org/x/mod v0.38.0
 	golang.org/x/net v0.53.0
 	golang.org/x/oauth2 v0.37.0
-	golang.org/x/sys v0.43.0
+	golang.org/x/sys v0.47.0
 	mvdan.cc/sh/v3 v3.10.0
 )
 

@@ -22,6 +22,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/config"
 )
 
 type overlay uint8
@@ -77,6 +78,11 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 	c.panelNotice = ""
 	previousEscape := c.lastEscape
 	c.lastEscape = time.Time{}
+
+	if c.keyboardTest != "" {
+		c.testShortcut(k)
+		return nil
+	}
 
 	if k.Type == tea.KeyCtrlZ && !k.Paste {
 		return tea.Suspend
@@ -184,16 +190,11 @@ func (c *chat) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 
-	if c.operation.draftOnly() && !k.Paste {
-		switch k.String() {
-		case "esc", "ctrl+c":
-			c.stopping = true
-			c.cancel()
+	if c.operation.draftOnly() && !k.Paste && (k.Type == tea.KeyEsc || k.Type == tea.KeyCtrlC) {
+		c.stopping = true
+		c.cancel()
 
-			return nil
-		case "enter", "ctrl+q", "ctrl+enter", "alt+enter", "f20", "f19":
-			return c.showNotice("Draft kept · send after the operation finishes")
-		}
+		return nil
 	}
 
 	switch screen {
@@ -228,7 +229,10 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 	}
 
 	key := k.String()
-	if key != "enter" && key != "ctrl+q" && key != "ctrl+enter" && key != "alt+enter" && key != "f20" && key != "f19" {
+	binding := composerBinding(k)
+
+	action := c.cfg.KeyAction(binding)
+	if binding != "enter" && (action == "" || action == config.Newline || action == config.Disabled) {
 		c.confirmation = [32]byte{}
 	}
 
@@ -385,43 +389,14 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 		}
 
 		return nil
-	case "ctrl+q", "ctrl+enter", "f20", "alt+enter", "f19":
-		if key == "ctrl+q" && !c.cfg.QueueCtrlQEnabled() {
-			return nil
-		}
-
-		if (key == "ctrl+enter" || key == "f20") && !c.cfg.QueueCtrlEnterEnabled() || (key == "alt+enter" || key == "f19") && !c.cfg.QueueAltEnterEnabled() {
-			return c.composerKey(tea.KeyMsg{Type: tea.KeyCtrlJ}, previousEscape)
-		}
-
-		if c.pasting || !c.validImages() {
-			return nil
-		}
-
-		expanded := c.expand(value)
-		if strings.HasPrefix(strings.TrimPrefix(expanded, "/queue "), "!") {
-			c.add("! Local Bash cannot be queued")
-			return nil
-		}
-
-		if c.cancel == nil && (key == "ctrl+enter" || key == "f20") && !IsSlashCommand(strings.TrimSpace(value)) {
-			return c.submit(value)
-		}
-
-		if c.warnSecret(expanded, "queue") {
-			return nil
-		}
-
-		if !IsSlashCommand(strings.TrimSpace(value)) {
-			c.enqueue(value)
-		} else if strings.HasPrefix(value, "/queue ") {
-			c.enqueue(strings.TrimPrefix(value, "/queue "))
-		}
-
-		return nil
 	case "esc", "ctrl+c":
 		if name, _, ok := strings.Cut(strings.TrimPrefix(value, settingsPrefix), " "); ok && strings.HasPrefix(value, settingsPrefix) && key == "esc" && c.editIndex == 0 {
-			c.settingsBack(name)
+			if option, _, sub := strings.Cut(strings.TrimPrefix(value, keyboardPrefix), " "); name == "keyboard" && sub {
+				c.keyboardBack(option)
+			} else {
+				c.settingsBack(name)
+			}
+
 			return nil
 		}
 
@@ -605,9 +580,20 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 		}
 
 		return nil
-	case "enter":
-		return c.submit(value)
-	case "ctrl+j":
+	}
+
+	if binding != "" {
+		// Enter always confirms menus and explicit commands. Other bindings
+		// must never turn a draft into an executable local command.
+		if binding == "enter" && !c.operation.draftOnly() && (c.mention != "" || IsSlashCommand(strings.TrimSpace(value)) || strings.HasPrefix(c.expand(value), "!")) {
+			return c.submit(value)
+		}
+
+		if action != config.Newline {
+			return c.messageShortcut(value, action)
+		}
+
+		c.confirmation = [32]byte{}
 		k = tea.KeyMsg{Type: tea.KeyEnter}
 	}
 

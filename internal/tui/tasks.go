@@ -43,18 +43,26 @@ func (c *chat) resetTasks(a *agent.Agent) {
 }
 
 func (c *chat) listenTasks() tea.Cmd {
-	t, ctx := c.tasks, c.ctx
+	t := c.tasks
 	if t == nil || c.taskListening == t || c.taskReady {
 		return nil
 	}
 
 	c.taskListening = t
 
+	return c.batchWake(t.Wake(), taskWake{t})
+}
+
+// Both sources drain together in deliverTasks. Give nearby completions one
+// second to arrive regardless of which source wakes first.
+func (c *chat) batchWake(wake <-chan struct{}, msg tea.Msg) tea.Cmd {
+	ctx := c.ctx
+
 	return func() tea.Msg {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-t.Wake():
+		case <-wake:
 		}
 
 		timer := time.NewTimer(time.Second)
@@ -64,7 +72,7 @@ func (c *chat) listenTasks() tea.Cmd {
 		case <-ctx.Done():
 			return nil
 		case <-timer.C:
-			return taskWake{t}
+			return msg
 		}
 	}
 }
@@ -151,7 +159,13 @@ func (c *chat) openWork(agents bool) tea.Cmd {
 		}
 	}
 
-	return c.showWork(c.newWorkPanel(agents, list[0].ID))
+	p := c.newWorkPanel(agents, list[0].ID)
+	if len(list) == 1 {
+		p.detail, p.fromMain = true, true
+		p.offset = p.positions[p.selected]
+	}
+
+	return c.showWork(p)
 }
 
 func (c *chat) newWorkPanel(agents bool, id int) *taskPanel {
@@ -526,7 +540,13 @@ func (c *chat) taskView() string {
 		}
 
 		rows = append(rows, out[start:end]...)
-		hint = "Ctrl+D/U Half page · Ctrl+F/B Page · Esc Jobs · Ctrl+S Stop"
+
+		back := "Esc Jobs"
+		if p.fromMain {
+			back = "Esc Main chat"
+		}
+
+		hint = "Ctrl+D/U Half page · Ctrl+F/B Page · " + back + " · Ctrl+S Stop"
 	} else {
 		start := max(0, min(len(list)-n, index-n/2))
 		for i, j := range list[start:min(len(list), start+n)] {

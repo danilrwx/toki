@@ -44,11 +44,9 @@ var settingLabels = map[string]string{
 	"discovery":           "Skill discovery",
 	"appearance":          "Appearance",
 	"ibis_shortcut":       "Toki game shortcut",
-	"queue_ctrl_q":        "Queue with Ctrl+Q",
-	"queue_ctrl_enter":    "Queue with Ctrl+Enter",
-	"queue_alt_enter":     "Queue with Alt+Enter",
+	"keyboard":            "Keyboard",
 	"background_tasks":    "Background jobs",
-	"background_on_steer": "Background Bash on steering",
+	"background_on_steer": "Background on steering",
 	"resume":              "Resume last viewed", "statusline": "Status line", "model": "Default model", "effort": "Reasoning effort", "mouse": "Mouse scrolling", "bash": "Show Bash commands", "retention": "Cache retention", "keepalive": "Cache keepalive", "after": "Keepalive delay", "environment": "Bash environment",
 	"code_background": "Code background", "prompt_background": "Prompt background", "input_background": "Input background", "transparent_background": "Transparent background", "welcome": "Welcome screen", "updates": "Automatic updates", "quota": "Subscription refresh", "budget": "Context budget", "action": "When context fills", "extended": "Extended context",
 }
@@ -115,9 +113,7 @@ func (c *chat) settingsMenu(query string) {
 		{"bash", onOff(c.expanded)},
 		{"welcome", onOff(c.cfg.WelcomeEnabled())},
 		{"ibis_shortcut", onOff(c.cfg.IbisShortcutEnabled())},
-		{"queue_ctrl_q", onOff(c.cfg.QueueCtrlQEnabled())},
-		{"queue_ctrl_enter", onOff(c.cfg.QueueCtrlEnterEnabled())},
-		{"queue_alt_enter", onOff(c.cfg.QueueAltEnterEnabled())},
+		{"keyboard", "→"},
 		{"code_background", onOff(c.cfg.UI.CodeBackground)},
 		{"prompt_background", onOff(c.cfg.UI.PromptBackground)},
 		{"input_background", onOff(c.cfg.UI.InputBackground)},
@@ -158,6 +154,9 @@ func (c *chat) settingsMenu(query string) {
 		query = q
 
 		switch name {
+		case "keyboard":
+			c.keyboardMenu(q)
+			return
 		case "agent_context", "agent_max_parallel", "agent_max_per_turn", "agent_max_requests", "agent_max_result_tokens", "agent_max_fork_tokens", "agent_timeout", "agent_max_cost_usd":
 			for _, item := range items {
 				if item.value == name {
@@ -258,6 +257,11 @@ func (c *chat) settings(arg string) tea.Cmd {
 		return nil
 	}
 
+	if name == "keyboard" && sub {
+		c.keyboardSetting(value)
+		return nil
+	}
+
 	if name == "agent_routes" {
 		c.setInput("/model ")
 		return nil
@@ -332,27 +336,7 @@ func (c *chat) settings(arg string) tea.Cmd {
 
 			c.cfg.UI.BackgroundTasks = &on
 			c.resetTasks(c.agent)
-		case "queue_ctrl_q":
-			on := !c.cfg.QueueCtrlQEnabled()
-			if !save("ui", "queue_ctrl_q", on) {
-				return nil
-			}
 
-			c.cfg.UI.QueueCtrlQ = &on
-		case "queue_ctrl_enter":
-			on := !c.cfg.QueueCtrlEnterEnabled()
-			if !save("ui", "queue_ctrl_enter", on) {
-				return nil
-			}
-
-			c.cfg.UI.QueueCtrlEnter = &on
-		case "queue_alt_enter":
-			on := !c.cfg.QueueAltEnterEnabled()
-			if !save("ui", "queue_alt_enter", on) {
-				return nil
-			}
-
-			c.cfg.UI.QueueAltEnter = &on
 		case "ibis_shortcut":
 			on := !c.cfg.IbisShortcutEnabled()
 			if !save("ui", "ibis_shortcut", on) {

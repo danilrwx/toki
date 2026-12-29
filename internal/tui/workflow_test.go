@@ -209,19 +209,15 @@ func TestIdleCtrlEnterSendsDraft(t *testing.T) {
 
 func TestQueueShortcutSettings(t *testing.T) {
 	c := testChat(t)
-	if !c.cfg.QueueCtrlQEnabled() || !c.cfg.QueueCtrlEnterEnabled() || c.cfg.QueueAltEnterEnabled() {
+	if c.cfg.KeyAction("ctrl_q") != "queue" || c.cfg.KeyAction("ctrl_enter") != "send_or_queue" || c.cfg.KeyAction("alt_enter") != "newline" {
 		t.Fatal("unexpected default queue shortcuts")
 	}
 
-	c.setInput("/settings queue_ctrl_q")
+	c.setInput("/settings keyboard ctrl_q disabled")
 	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
 
-	if c.cfg.QueueCtrlQEnabled() {
-		t.Fatal("Ctrl+Q setting did not toggle off")
-	}
-
 	saved, err := c.cfg.Paths.Inspect(c.cfg.Path)
-	if err != nil || saved.QueueCtrlQEnabled() {
+	if err != nil || saved.KeyAction("ctrl_q") != "disabled" {
 		t.Fatal("Ctrl+Q setting was not persisted", err)
 	}
 

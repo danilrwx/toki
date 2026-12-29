@@ -86,9 +86,7 @@ func TestBackgroundNotification(t *testing.T) {
 		t.Fatal("/jobs did not open during the response", c.View())
 	}
 
-	c.taskKey("enter")
-
-	if !strings.Contains(c.View(), "LOCAL5") || calls.Load() != 2 {
+	if !c.taskPanel.detail || !strings.Contains(c.View(), "LOCAL5") || calls.Load() != 2 {
 		t.Fatal(c.View())
 	}
 
@@ -118,12 +116,6 @@ func TestBackgroundNotification(t *testing.T) {
 
 	if view := ansi.Strip(c.View()); !strings.Contains(view, "Job 1 · Exit 7") || !strings.Contains(view, "Output · lines 1–") {
 		t.Fatal(view)
-	}
-
-	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
-
-	if c.taskPanel == nil || c.taskPanel.detail || c.cancel == nil {
-		t.Fatal("Esc must return to the jobs list without interrupting the response")
 	}
 
 	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
@@ -459,15 +451,18 @@ func TestBackgroundOnSteer(t *testing.T) {
 	c.resetTasks(a)
 	defer a.DisableTasks()
 
-	if c.cfg.UI.BackgroundOnSteer {
-		t.Fatal("auto detach should be opt-in")
+	defaults, err := c.cfg.Paths.Inspect(c.cfg.Path)
+	if err != nil || !defaults.UI.BackgroundOnSteer {
+		t.Fatal("expected Bash to background on steering by default", err)
 	}
+
+	c.cfg.UI.BackgroundOnSteer = defaults.UI.BackgroundOnSteer
 
 	c.setInput("/settings background_on_steer")
 	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
 
 	saved, err := c.cfg.Paths.Inspect(c.cfg.Path)
-	if err != nil || !saved.UI.BackgroundOnSteer {
+	if err != nil || saved.UI.BackgroundOnSteer {
 		t.Fatal("setting not saved", err)
 	}
 
@@ -498,7 +493,6 @@ func TestBackgroundOnSteer(t *testing.T) {
 		t.Fatal("queue detached Bash")
 	}
 
-	c.cfg.UI.BackgroundOnSteer = false
 	c.setInput("/steer wait")
 	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	c.Update(tick{})
@@ -508,7 +502,7 @@ func TestBackgroundOnSteer(t *testing.T) {
 	}
 
 	c.steer.remove(c.steer.snapshot()[0].id)
-	c.cfg.UI.BackgroundOnSteer = true
+	c.cfg.UI.BackgroundOnSteer = defaults.UI.BackgroundOnSteer
 	c.setInput("report progress")
 	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
 

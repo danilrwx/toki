@@ -110,6 +110,7 @@ type File struct {
 		ShowBash              bool             `yaml:"show_bash"`
 		Welcome               *bool            `yaml:"welcome"`
 		IbisShortcut          *bool            `yaml:"ibis_shortcut"`
+		Keybindings           Keybindings      `yaml:"keybindings"`
 		QueueCtrlQ            *bool            `yaml:"queue_ctrl_q"`
 		QueueCtrlEnter        *bool            `yaml:"queue_ctrl_enter"`
 		QueueAltEnter         *bool            `yaml:"queue_alt_enter"`
@@ -162,6 +163,7 @@ func (paths Paths) ThemeDir() string {
 
 func (cfg File) decode(config string, data []byte) (File, error) {
 	cfg.Agents = agent.DefaultDelegation()
+	cfg.UI.BackgroundOnSteer = true
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 
@@ -171,6 +173,10 @@ func (cfg File) decode(config string, data []byte) (File, error) {
 
 	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return cfg, fmt.Errorf("%s: expected one YAML document", config)
+	}
+
+	if err := cfg.ValidateKeybindings(); err != nil {
+		return cfg, fmt.Errorf("%s: %w", config, err)
 	}
 
 	palette, err := theme.Load(cfg.Paths.ThemeDir(), cfg.UI.Theme)
@@ -342,18 +348,6 @@ func (cfg File) BackgroundTasksEnabled() bool {
 
 func (cfg File) IbisShortcutEnabled() bool {
 	return cfg.UI.IbisShortcut == nil || *cfg.UI.IbisShortcut
-}
-
-func (cfg File) QueueCtrlQEnabled() bool {
-	return cfg.UI.QueueCtrlQ == nil || *cfg.UI.QueueCtrlQ
-}
-
-func (cfg File) QueueCtrlEnterEnabled() bool {
-	return cfg.UI.QueueCtrlEnter == nil || *cfg.UI.QueueCtrlEnter
-}
-
-func (cfg File) QueueAltEnterEnabled() bool {
-	return cfg.UI.QueueAltEnter != nil && *cfg.UI.QueueAltEnter
 }
 
 func (cfg File) WelcomeEnabled() bool {

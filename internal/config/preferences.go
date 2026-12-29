@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"syscall"
 
 	"go.yaml.in/yaml/v3"
@@ -93,10 +94,15 @@ func editSetting(raw []byte, section, key string, value any) ([]byte, error) {
 			return nil, errors.New("expected a JSON object")
 		}
 
-		group, _ := root[section].(map[string]any)
-		if group == nil {
-			group = map[string]any{}
-			root[section] = group
+		group := root
+		for _, name := range strings.Split(section, ".") {
+			child, _ := group[name].(map[string]any)
+			if child == nil {
+				child = map[string]any{}
+				group[name] = child
+			}
+
+			group = child
 		}
 
 		group[key] = value
@@ -110,7 +116,7 @@ func editSetting(raw []byte, section, key string, value any) ([]byte, error) {
 	}
 
 	node := doc.Content[0]
-	for _, name := range []string{section, key} {
+	for _, name := range append(strings.Split(section, "."), key) {
 		if node.Kind != yaml.MappingNode || node.Anchor != "" {
 			return nil, errors.New("cannot edit a shared or non-mapping setting")
 		}

@@ -126,7 +126,13 @@ func (c *chat) activityHit(x, y int) workKind {
 
 func (c *chat) openRunning(kind workKind) tea.Cmd {
 	agents := kind == workAgents
-	for _, j := range c.taskList(agents) {
+
+	list := c.taskList(agents)
+	if len(list) == 1 {
+		return c.openWork(agents)
+	}
+
+	for _, j := range list {
 		if j.Ended.IsZero() && !j.Stopped && !j.Failed && !j.Matched && (j.Match != "") == (kind == workMonitors) {
 			return c.showWork(c.newWorkPanel(agents, j.ID))
 		}

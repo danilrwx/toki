@@ -66,10 +66,19 @@ func (c *chat) localBash(value string) tea.Cmd {
 	c.view.GotoBottom()
 	a := c.agent
 
-	return c.begin(runningShell, func(ctx context.Context) tea.Msg {
-		out, err := a.RunLocal(ctx, command, private)
-		return shellResult{command, out, private, err}
+	r := &shellResult{command: command, private: private}
+	cmd := c.begin(runningShell, func(ctx context.Context) tea.Msg {
+		r.output, r.err = a.RunLocal(ctx, command, private)
+		return r
 	})
+	c.shell = r
+
+	return cmd
+}
+
+func (c *chat) canSendDuringShell(value string) bool {
+	return c.shell != nil && !c.shell.private && !c.stopping && c.cfg.UI.BackgroundOnSteer && c.tasks != nil &&
+		!IsSlashCommand(strings.TrimSpace(value)) && !strings.HasPrefix(value, "!")
 }
 
 func (c *chat) finishShell(r shellResult) {
