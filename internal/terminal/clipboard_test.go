@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -105,4 +106,18 @@ esac
 	}
 
 	check("Xorg xsel")
+}
+
+func TestMacClipboardUTF8Locale(t *testing.T) {
+	t.Setenv("LANG", "C")
+	t.Setenv("LC_ALL", "C")
+
+	for _, name := range []string{"pbcopy", "pbpaste"} {
+		env := clipboardCommand(t.Context(), []string{name}).Environ()
+		for _, want := range []string{"LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8"} {
+			if !slices.Contains(env, want) {
+				t.Errorf("%s missing %s", name, want)
+			}
+		}
+	}
 }
