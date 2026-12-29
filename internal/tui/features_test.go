@@ -949,3 +949,43 @@ func TestDragWrappedPartialScrollback(t *testing.T) {
 		c.drag = nil
 	}
 }
+
+func TestDragKeepsSpacesAtSoftWrap(t *testing.T) {
+	const text = "Hello  everyone"
+
+	for _, prefix := range []string{"", inputPrompt} {
+		c := testChat(t)
+		c.message(prefix, text)
+
+		for _, width := range []int{14, 40} {
+			c.view.Width = width
+			c.reflow()
+
+			for _, button := range []tea.MouseButton{tea.MouseButtonLeft, tea.MouseButtonRight} {
+				c.setInput("")
+
+				var copied string
+
+				c.copyText = func(value string) error { copied = value; return nil }
+				c.selectText(tea.MouseMsg{Button: button, Action: tea.MouseActionPress})
+
+				cmd := c.selectText(tea.MouseMsg{Button: button, Action: tea.MouseActionRelease, X: width - 1, Y: c.visibleRows() - 1})
+				if button == tea.MouseButtonRight {
+					if got := c.editor.Value(); got != "> "+text+"\n\n" {
+						t.Errorf("width %d quoted %q", width, got)
+					}
+				} else {
+					if cmd == nil {
+						t.Fatal("no copy command")
+					}
+
+					cmd()
+
+					if copied != text {
+						t.Errorf("width %d copied %q", width, copied)
+					}
+				}
+			}
+		}
+	}
+}

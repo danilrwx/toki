@@ -121,11 +121,11 @@ func alignSurface(box terminal.Surface, b theme.Block) terminal.Surface {
 }
 
 type proseRow struct {
-	inset  int
-	before string
+	inset, end int
+	before     string
 }
 
-func frameProse(box terminal.Surface, breaks map[int]string) map[int]proseRow {
+func frameProse(box terminal.Surface, lines []string, breaks map[int]string) map[int]proseRow {
 	top := box.Pad
 	if box.Top {
 		top++
@@ -135,7 +135,8 @@ func frameProse(box terminal.Surface, breaks map[int]string) map[int]proseRow {
 
 	rows := make(map[int]proseRow, len(breaks))
 	for i, before := range breaks {
-		rows[top+i] = proseRow{inset, before}
+		// Bound selection before the surface pads the row with spaces.
+		rows[top+i] = proseRow{inset, inset + ansi.StringWidth(lines[i]), before}
 	}
 
 	return rows
@@ -152,12 +153,13 @@ func (c *transcript) layoutReply(item *entry, row int) string {
 		text, buttons, breaks := terminal.LayoutStyledReply(item.text, box.Inner(), c.palette, c.codeBackground != nil, a)
 
 		lines := strings.Split(text, "\n")
+		item.prose = frameProse(box, lines, breaks)
+
 		for i := range lines {
 			lines[i] = box.Prefix(i) + lines[i]
 		}
 
 		item.rendered = box.Frame(lines)
-		item.prose = frameProse(box, breaks)
 
 		item.buttons = buttons
 		for i := range item.buttons {
@@ -205,7 +207,7 @@ func (c *transcript) userBlock(text string, row int) string {
 	breaks := make(map[int]string)
 
 	lines := strings.Split(terminal.WrapText(terminal.ExpandTabs(text), box.Inner(), 0, breaks), "\n")
-	for i, line := range frameProse(box, breaks) {
+	for i, line := range frameProse(box, lines, breaks) {
 		c.prose[row+i] = line
 	}
 

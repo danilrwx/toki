@@ -300,6 +300,7 @@ func (s *selection) text() string {
 
 		left, right := selectedColumns(row, i, a, b)
 		before := "\n"
+		prose := false
 
 		if h := s.history; h != nil && (h.rows != nil || i < h.height) {
 			index := i
@@ -308,7 +309,9 @@ func (s *selection) text() string {
 			}
 
 			if line, ok := h.prose[index]; ok {
+				prose = true
 				left = max(left, line.inset)
+				right = min(right, line.end)
 				before = line.before
 			}
 		}
@@ -322,7 +325,11 @@ func (s *selection) text() string {
 			part = ansi.Cut(ansi.Strip(row), left, right)
 		}
 
-		out.WriteString(strings.TrimRight(part, " "))
+		if !prose {
+			part = strings.TrimRight(part, " ")
+		}
+
+		out.WriteString(part)
 	}
 
 	return out.String()
