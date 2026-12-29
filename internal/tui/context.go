@@ -17,6 +17,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -194,6 +195,10 @@ func (c *chat) contextOverview() contextOverview {
 		r.history = append(r.history, fmt.Sprintf("%s %s  %s%s", terminal.Dim.Render(fmt.Sprintf("%-15s", part.name)), meter(100*float64(part.size)/float64(max(1, total)), 12, blue), contextBytes(part.size), terminal.Dim.Render(part.extra)))
 	}
 
+	if s.Attachments+s.ArchivedImages > 0 {
+		r.summary = append(r.summary, fmt.Sprintf("Images · %d active (~%d tokens) · %d archived · /context images", s.Attachments, s.ImageTokens, s.ArchivedImages))
+	}
+
 	mode := agent.Budget(s.Budget).String()
 	if s.Budget > 0 {
 		mode += " tokens"
@@ -242,12 +247,64 @@ func (c *chat) contextOverview() contextOverview {
 	return r
 }
 
+func (c *chat) listScreenshots() {
+	shots := c.agent.Screenshots()
+	if len(shots) == 0 {
+		c.add("No user screenshots in this chat")
+		return
+	}
+
+	var lines []string
+
+	for _, shot := range shots {
+		state := "active"
+		if shot.Archived {
+			state = "archived"
+		}
+
+		line := fmt.Sprintf("#%d · %s", shot.ID, state)
+		if shot.Width > 0 {
+			line += fmt.Sprintf(" · %d×%d", shot.Width, shot.Height)
+		}
+
+		if shot.Width != shot.SendWidth || shot.Height != shot.SendHeight {
+			line += fmt.Sprintf(" → %d×%d", shot.SendWidth, shot.SendHeight)
+		}
+
+		lines = append(lines, line)
+	}
+
+	c.add("User screenshots · /context image N to attach one to your draft\n" + strings.Join(lines, "\n"))
+}
+
 func (c *chat) contextCommand(arg string) {
+	if raw, ok := strings.CutPrefix(arg, "image "); ok {
+		id, _ := strconv.Atoi(strings.TrimSpace(raw))
+
+		url, found := c.agent.Screenshot(id)
+		if !found {
+			c.add("! Unknown screenshot · /context images")
+			return
+		}
+
+		if len(c.images) >= maxImages {
+			c.add("Up to 4 images per message")
+			return
+		}
+
+		c.images = append(c.images, url)
+
+		return
+	}
+
 	var err error
 
 	switch arg {
 	case "":
 		c.add(c.contextReport())
+		return
+	case "images":
+		c.listScreenshots()
 		return
 	case "summary":
 		if text := c.agent.ContextSummary(); text != "" {
@@ -279,7 +336,7 @@ func (c *chat) contextCommand(arg string) {
 	case "auto":
 		err = c.agent.ResumeCompaction()
 	default:
-		c.add("Usage: /context [compact|summary|archive|restore|auto]")
+		c.add("Usage: /context [compact|summary|archive|restore|auto|images|image N]")
 		return
 	}
 

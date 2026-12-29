@@ -183,7 +183,7 @@ func estimateTokens(messages []message) int {
 			chars += utf8.RuneCountInString(call.Function.Name) + utf8.RuneCountInString(call.Function.Arguments)
 		}
 
-		total += (chars+3)/4 + 1200*len(m.Images)
+		total += (chars+3)/4 + imageTokenEstimate*len(m.Images)
 	}
 
 	return total

@@ -57,12 +57,13 @@ func (b Budget) String() string {
 }
 
 type ContextPolicy struct {
-	Action        string `yaml:"action"`
-	Extended      *bool  `yaml:"extended"`
-	StandardLimit int    `yaml:"-"`
-	Budget        Budget `yaml:"budget"`
-	KeepTurns     int    `yaml:"keep_turns"`
-	Window        int    `yaml:"-"`
+	ImageResolution string `yaml:"image_resolution"`
+	Action          string `yaml:"action"`
+	Extended        *bool  `yaml:"extended"`
+	StandardLimit   int    `yaml:"-"`
+	Budget          Budget `yaml:"budget"`
+	KeepTurns       int    `yaml:"keep_turns"`
+	Window          int    `yaml:"-"`
 }
 
 func (p ContextPolicy) AllowsExtended() bool { return p.Extended != nil && *p.Extended }
@@ -82,6 +83,10 @@ func (p ContextPolicy) FillAction() string {
 }
 
 func (p ContextPolicy) Validate() error {
+	if p.ImageResolution != "" && p.ImageResolution != "auto" && p.ImageResolution != "original" {
+		return errors.New("context.image_resolution: expected auto or original")
+	}
+
 	switch p.FillAction() {
 	case "archive", "compact", "hybrid":
 	default:

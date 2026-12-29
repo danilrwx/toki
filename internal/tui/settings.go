@@ -29,6 +29,7 @@ import (
 const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
+	"image_resolution":        "Image resolution",
 	"agent_max_cost_usd":      "Agent cost (USD)",
 	"agent_enabled":           "Enable agents",
 	"agent_background":        "Background agents",
@@ -126,6 +127,7 @@ func (c *chat) settingsMenu(query string) {
 		{"budget", budget},
 		{"action", c.cfg.Context.FillAction()},
 		{"extended", onOff(c.cfg.Context.AllowsExtended())},
+		{"image_resolution", cmp.Or(c.cfg.Context.ImageResolution, "auto")},
 		{"resume", onOff(c.cfg.UI.ResumeLastViewed)},
 		{"discovery", cmp.Or(c.cfg.Skills.Discovery, "compact")},
 		{"environment", inherit},
@@ -175,6 +177,9 @@ func (c *chat) settingsMenu(query string) {
 		case "model", "effort":
 			c.commandChoices("/"+name, q, prefix)
 			return
+		case "image_resolution":
+			current = cmp.Or(c.cfg.Context.ImageResolution, "auto")
+			items = []choice{{"auto", "Fit screenshots within 1920×1080 or 1080×1920"}, {"original", "Full resolution for small text and fine detail"}}
 		case "extended":
 			current = onOff(c.cfg.Context.AllowsExtended())
 			items = []choice{{"on", "Allow higher input tiers"}, {"off", "Guard the standard tier · supported OpenAI models"}}
@@ -429,6 +434,13 @@ func (c *chat) settings(arg string) tea.Cmd {
 		}
 	} else {
 		switch name {
+		case "image_resolution":
+			if !save("context", name, value) {
+				return nil
+			}
+
+			c.cfg.Context.ImageResolution = value
+			c.applyContextPolicy()
 		case "extended":
 			if !save("context", "extended", value == "on") {
 				return nil

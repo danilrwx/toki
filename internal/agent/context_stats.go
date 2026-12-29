@@ -22,7 +22,8 @@ type ContextSizeEntry struct {
 }
 
 type ContextStats struct {
-	Largest [5]ContextSizeEntry
+	ImageTokens int
+	Largest     [5]ContextSizeEntry
 	// Compare the same set of measured results. Older journal entries and
 	// synthetic tool replies have no recorded pre-filter size.
 	MeasuredResults, OriginalBytes, ProjectedBytes, FilteredResults, Compactions int
@@ -47,14 +48,17 @@ func (a *Agent) ContextStats() ContextStats {
 	archived := make(map[int]bool)
 	for _, e := range a.session.Archived {
 		archived[e.Index] = true
+
 		m := a.session.Messages[e.Index]
-		stats.ArchivedImages += len(m.Images)
+		if e.Index >= a.session.summaryEnd() {
+			stats.ArchivedImages += len(m.Images)
+		}
 
 		switch m.Role {
 		case "assistant":
 			stats.ArchivedReplies++
 		case "tool":
-			if len(m.Images) == 0 {
+			if len(m.Images) == 0 && m.ImageRef == 0 {
 				stats.ArchivedTools++
 			}
 		}
@@ -62,6 +66,10 @@ func (a *Agent) ContextStats() ContextStats {
 		if e.Stale {
 			stats.Stale++
 		}
+	}
+
+	for _, m := range a.session.Messages[:a.session.summaryEnd()] {
+		stats.ArchivedImages += len(m.Images)
 	}
 
 	history := a.context("")
@@ -82,6 +90,8 @@ func (a *Agent) ContextStats() ContextStats {
 		}
 
 		stats.Attachments += len(m.Images)
+
+		stats.ImageTokens += imageTokenEstimate * len(m.Images)
 		for _, url := range m.Images {
 			stats.Images += len(url)
 		}

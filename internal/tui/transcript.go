@@ -449,6 +449,8 @@ func toolParts(name string) (string, string) {
 	switch name {
 	case "tool_search":
 		return toolLookupLabel, ""
+	case "recall_image":
+		return "Screenshot", ""
 	case "background":
 		return "Monitor", ""
 	}
@@ -784,6 +786,8 @@ func toolBlock(entries []entry, width int, expanded, details, noColor bool, a th
 		switch name {
 		case "tool_search":
 			name = toolLookupLabel
+		case "recall_image":
+			name = "Screenshot"
 		case "background":
 			name = "Monitor"
 		}

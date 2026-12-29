@@ -127,6 +127,8 @@ func toolLabel(call agent.ToolRecord, width int) string {
 		}
 	} else if call.Name == "tool_search" {
 		label = toolName(toolLookupLabel)
+	} else if call.Name == "recall_image" {
+		label = toolName("Screenshot")
 	} else if call.Name == "background" {
 		label = toolName("Monitor")
 	} else if call.Name == "agent" {
