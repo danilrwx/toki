@@ -196,6 +196,7 @@ var settingInfo = map[string]struct{ group, help string }{
 	"quota":                  {"General", "Refresh OpenAI Codex limits using the active Toki login."},
 	"budget":                 {"Context", "Input token budget. Auto follows the context window."},
 	"action":                 {"Context", "Choose what happens when the budget fills. Summaries use quota."},
+	"image_resolution":       {"Context", "Resize screenshots only in model requests. The journal keeps the originals. Changing this can invalidate the cached prefix."},
 	"extended":               {"Context", "Allow larger contexts that may cost more per token."},
 }
 

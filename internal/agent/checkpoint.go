@@ -151,6 +151,26 @@ func (s *Session) projection() []message {
 	shift := len(s.Messages) - len(history)
 
 	copied := s.Summary != nil
+
+	var shots []screenshot
+	if len(s.Archived) > 0 || end > 0 {
+		shots = s.screenshots()
+	}
+
+	if end > 0 {
+		count := 0
+
+		for _, shot := range shots {
+			if shot.index < end {
+				count++
+			}
+		}
+
+		if count > 0 {
+			history[end-shift-1].Content += fmt.Sprintf("\n[Archived screenshot IDs: 1 to %d]", count)
+		}
+	}
+
 	for _, e := range s.Archived {
 		if e.Index < end || e.Index >= len(s.Messages) {
 			continue
@@ -170,8 +190,27 @@ func (s *Session) projection() []message {
 		switch {
 		case m.Role == "assistant":
 			e.projectAssistant(m)
+		case m.ImageRef > 0:
+			m.Images = nil
+			m.Content = fmt.Sprintf("[Archived screenshot #%d]", m.ImageRef)
+			m.ImageRef = 0
 		case len(m.Images) > 0:
-			m.Content += fmt.Sprintf("\n[%d earlier images in local journal; /context restore to include them]", len(m.Images))
+			if m.Role == "user" {
+				first := slices.IndexFunc(shots, func(shot screenshot) bool { return shot.index == e.Index }) + 1
+
+				m.Content += "\n[Archived earlier images in this chat. Use recall_image with a screenshot ID.]"
+				for j, url := range m.Images {
+					size := ""
+					if w, h := screenshotSize(url); w > 0 {
+						size = fmt.Sprintf(" · %d×%d", w, h)
+					}
+
+					m.Content += fmt.Sprintf("\n[Screenshot #%d%s]", first+j, size)
+				}
+			} else {
+				m.Content += fmt.Sprintf("\n[%d earlier images in local journal; /context restore to include them]", len(m.Images))
+			}
+
 			m.Images = nil
 		case m.Role == "tool":
 			kind := "Archived result"
@@ -182,6 +221,25 @@ func (s *Session) projection() []message {
 			m.Content = fmt.Sprintf(`[%s: "$TOKI_OUTPUT/%s"]`, kind, e.name(m.Content))
 			m.Command = ""
 		}
+	}
+
+	// A recall records only the ID. Resolve it in this session, never from a
+	// filename or model-supplied URL. Do not change the original tool record.
+	for i, m := range history {
+		if m.Role != "tool" || m.ImageRef <= 0 || len(m.Images) > 0 {
+			continue
+		}
+		// A full restore already includes the user attachment.
+		if m.ImageRef > len(shots) || !shots[m.ImageRef-1].archived || shots[m.ImageRef-1].index >= i+shift {
+			continue
+		}
+
+		if !copied {
+			history = slices.Clone(history)
+			copied = true
+		}
+
+		history[i].Images = []string{shots[m.ImageRef-1].url}
 	}
 
 	return requestHistory(history)
@@ -308,7 +366,7 @@ func (a *Agent) candidates(level pressure) []checkpointEntry {
 			continue
 		}
 
-		if len(m.Images) > 0 {
+		if len(m.Images) > 0 || m.ImageRef > 0 {
 			if i < imageEnd {
 				candidates = append(candidates, checkpointEntry{Index: i})
 			}
@@ -357,7 +415,7 @@ func (s *Session) materialize(entries []checkpointEntry) error {
 			continue
 		}
 
-		if (m.Role == "user" || m.Role == "tool") && len(m.Images) > 0 {
+		if (m.Role == "user" || m.Role == "tool") && (len(m.Images) > 0 || m.ImageRef > 0) {
 			continue
 		}
 

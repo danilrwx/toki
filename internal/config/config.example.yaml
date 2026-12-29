@@ -14,6 +14,9 @@ default: work
 #   command: true # set false for cat; omit when tool is true
 #   discovery: compact # compact, names or full
 
+# context:
+#   image_resolution: auto # fit screenshots within 1920×1080 (portrait: 1080×1920) or use original
+
 # Per-turn model request limits. Set to 0 to disable a limit.
 # limits:
 #   requests: 128

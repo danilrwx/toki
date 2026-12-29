@@ -623,6 +623,14 @@ Use `/context` to inspect the working set. A checkpoint changes what the **next*
 
 Manual summaries aim to keep about a third of recent conversation tokens, up to 20K. Toki prefers whole turns and can split a long turn between complete tool batches. It skips very short prefixes. If the older part exceeds the summary request budget, Toki processes one prefix per invocation. Run `/compact` again to continue. A summary can miss details; `/context restore` also removes the summary.
 
+### Screenshots
+
+By default, Toki fits large PNG and JPEG user attachments within 1920×1080 (1080×1920 for portrait images). It preserves the aspect ratio and never enlarges small images. Auto mode limits each encoded image to 4.5 MiB of Base64. Toki keeps transparency and prefers PNG for text. For dense, opaque PNGs it uses JPEG if this saves at least 25% or brings the image under the limit. If the image still exceeds the limit, Toki stops before sending the request. Only the model request changes. The local journal keeps the originals. For small text, choose `/settings image_resolution original`. Use `auto` to enable resizing again. Changing this setting can invalidate the cached prefix.
+
+`/context` estimates 1,200 tokens per active image, including tool images. Actual usage depends on the provider. `/context images` lists user screenshots by ID, archive status and dimensions. `/context image 3` adds screenshot #3 to your draft without sending it.
+
+After an archive or summary, the model can use `recall_image` to request one archived user screenshot by ID from this chat. The image counts toward context again. Other archived items stay archived, and automatic compaction stays enabled if it was enabled before.
+
 ### Automatic checkpoints
 
 Use `/settings action` to choose what happens when the context fills. Use `/settings budget` to set the threshold. Set it to `off` for manual commands only.

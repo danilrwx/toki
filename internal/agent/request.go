@@ -98,6 +98,10 @@ func (a *Agent) complete(ctx context.Context, history []message, mode requestMod
 		}
 	}
 
+	if (mode == withTools || mode == cacheRefresh) && a.session.hasArchivedScreenshots() {
+		defs = append(defs, recallImageDefinition())
+	}
+
 	req := a.requestTemplate(history)
 	if a.asides != nil && preview != nil {
 		// Keep request-only corrections and the streaming callback out of /btw.
@@ -124,6 +128,13 @@ func (a *Agent) sendRequest(ctx context.Context, req modelRequest) (completion, 
 			return completion{}, fmt.Errorf("agent cost limit reached or cost unknown")
 		}
 	}
+
+	history, imageErr := a.requestImages(ctx, req.history)
+	if imageErr != nil {
+		return completion{}, imageErr
+	}
+
+	req.history = history
 
 	mode := req.diagMode
 	if mode == diag.NoMode {

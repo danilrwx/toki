@@ -366,3 +366,48 @@ func TestPendingImageRecovery(t *testing.T) {
 		t.Fatal("pending attachments not restored")
 	}
 }
+
+func TestScreenshotCommands(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+	}))
+	defer server.Close()
+
+	c := testChat(t)
+	home := t.TempDir()
+
+	s, err := agent.OpenSessionAt(home, home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	a, err := s.Start(agent.Model{ID: "vision", URL: server.URL, NoAuth: true}, "main", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c.open(a)
+
+	const url = "data:image/png;base64,QQ=="
+	if _, err := a.StreamTurn(t.Context(), agent.Input{Text: "first", Images: []string{url}}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(c.contextReport(), "~1200 tokens") {
+		t.Fatal(c.contextReport())
+	}
+
+	for _, command := range []string{"/settings image_resolution original", "/context images", "/context image 2", "/context image 1"} {
+		c.setInput(command)
+		c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+		if c.cancel != nil {
+			t.Fatal("unexpected request", command)
+		}
+	}
+
+	if len(c.images) != 1 || c.images[0] != url || c.cfg.Context.ImageResolution != "original" || !strings.Contains(c.content, "#1 · active") {
+		t.Fatal(c.View())
+	}
+}

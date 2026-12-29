@@ -149,6 +149,8 @@ func (a *Agent) prepareChild(raw string, before int) (*delegationCall, error) {
 	if route.Model != "" && route.Model != "inherit" {
 		c.model, c.alias, c.policy = route.Target, route.Model, route.Policy
 
+		c.policy.ImageResolution = a.contextPolicy.ImageResolution
+
 		c.policy.Action, c.policy.Budget, c.policy.KeepTurns, c.policy.Extended = a.contextPolicy.Action, a.contextPolicy.Budget, a.contextPolicy.KeepTurns, a.contextPolicy.Extended
 		if c.model.ID == "" || !a.SameConnection(c.model) && !d.AllowOtherConnection {
 			return nil, errors.New("agent connection not approved")

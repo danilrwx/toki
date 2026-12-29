@@ -25,6 +25,7 @@ import (
 
 // Journal records include local metadata. Protocol adapters select only wire fields.
 type message struct {
+	ImageRef      int               `json:"local_image_ref,omitempty"`
 	ChildEvents   []int             `json:"local_child_events,omitempty"`
 	Finished      *ToolFinished     `json:"local_tool,omitempty"`
 	At            time.Time         `json:"local_at,omitzero"`

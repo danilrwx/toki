@@ -30,6 +30,7 @@ type tools interface {
 }
 
 type invocation struct {
+	imageID int
 	call
 	child   *delegationCall
 	command string
@@ -71,6 +72,23 @@ func (a *Agent) commands(calls []call, remote tools, before, delegated int) ([]i
 			}
 
 			result = append(result, invocation{call: c, child: child})
+
+			continue
+		}
+
+		if c.Function.Name == "recall_image" {
+			id, err := a.session.recallID(c.Function.Arguments)
+			if err != nil {
+				return nil, err
+			}
+
+			for _, prior := range result {
+				if prior.imageID == id {
+					return nil, fmt.Errorf("%w: duplicate screenshot ID", errRemote)
+				}
+			}
+
+			result = append(result, invocation{call: c, imageID: id})
 
 			continue
 		}
