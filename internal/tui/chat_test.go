@@ -2531,3 +2531,51 @@ func TestSkillUsagePanel(t *testing.T) {
 		t.Fatal(c.View())
 	}
 }
+
+func TestChatWordWrapSelection(t *testing.T) {
+	c := testChat(t)
+	c.view.Width = 14
+
+	const text = "Привет друзья"
+
+	c.message(inputPrompt, text)
+	c.message("", text)
+
+	if got := ansi.Strip(c.content); got != "┃ Привет\n┃ друзья\n\n  Привет\n  друзья" {
+		t.Fatalf("wrapped transcript: %q", got)
+	}
+
+	for _, y := range []int{1, 4} {
+		s := selection{screen: c.content, start: tea.MouseMsg{X: 2, Y: y}, end: tea.MouseMsg{X: 7, Y: y}}
+		if got := s.text(); got != "друзья" {
+			t.Fatalf("selection on row %d: %q", y, got)
+		}
+	}
+
+	c.view.Width = 40
+	c.reflow()
+
+	if strings.Count(ansi.Strip(c.content), text) != 2 {
+		t.Fatal(c.content)
+	}
+}
+
+func TestRussianDraftWrapCursor(t *testing.T) {
+	c := testChat(t)
+
+	const text = "Проверить изменения перед отправкой"
+
+	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(text)})
+	c.Update(tea.KeyMsg{Type: tea.KeyLeft})
+	c.Update(tea.WindowSizeMsg{Width: 32, Height: 20})
+
+	if view := ansi.Strip(c.editorView()); !strings.Contains(view, "отправкой") || c.editor.LineInfo().RowOffset != 1 {
+		t.Fatalf("draft: %q", view)
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("!")})
+
+	if got := c.editor.Value(); got != "Проверить изменения перед отправко!й" {
+		t.Fatalf("edited draft: %q", got)
+	}
+}

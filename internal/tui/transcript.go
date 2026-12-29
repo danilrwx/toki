@@ -175,7 +175,7 @@ func (c *transcript) userBlock(text string) string {
 	shade := c.promptBackground != nil && c.view.Width >= 8
 	box := messageSurface(b, c.view.Width, c.palette, shade)
 
-	lines := strings.Split(ansi.Hardwrap(terminal.ExpandTabs(text), box.Inner(), true), "\n")
+	lines := strings.Split(terminal.WrapText(terminal.ExpandTabs(text), box.Inner()), "\n")
 	if !shade && b.Bold == "" {
 		lines[0] = terminal.Accent.Render(lines[0])
 	}
