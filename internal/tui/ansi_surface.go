@@ -77,7 +77,9 @@ func parseShade(s string) surfaceColor {
 type shadeInput struct {
 	*os.File
 	pending, ready []byte
-	mouseTail      []byte
+	eventTail      []byte
+	inPaste        bool
+	pasteMatch     int
 	report         func(surfaceColor)
 	escape         func()
 }
@@ -86,9 +88,9 @@ type shadeInput struct {
 // an SGR mouse report when more input is arriving. Bound the wait so a lone
 // Escape still works, and keep the descriptor visible to the cancel reader.
 func (r *shadeInput) readEvents(buf []byte) (int, error) {
-	n := copy(buf, r.mouseTail)
+	n := copy(buf, r.eventTail)
 
-	r.mouseTail = r.mouseTail[n:]
+	r.eventTail = r.eventTail[n:]
 	loneEscape := n == 1 && r.escape != nil
 
 	for n < len(buf) {
@@ -100,7 +102,7 @@ func (r *shadeInput) readEvents(buf []byte) (int, error) {
 		}
 
 		i := bytes.LastIndexByte(buf[:n], '\x1b')
-		if i < 0 || !partialMouse(buf[i:n]) || i == 0 && n == len(buf) {
+		if i < 0 || !partialReport(buf[i:n]) || i == 0 && n == len(buf) {
 			break
 		}
 
@@ -119,7 +121,7 @@ func (r *shadeInput) readEvents(buf []byte) (int, error) {
 		}
 
 		if i > 0 {
-			r.mouseTail = bytes.Clone(buf[i:n])
+			r.eventTail = bytes.Clone(buf[i:n])
 			n = i
 
 			break
@@ -129,23 +131,55 @@ func (r *shadeInput) readEvents(buf []byte) (int, error) {
 	// An isolated Escape in the previous read is not an Alt modifier.
 	// Deliver it first and leave the new bytes for Bubble Tea. Stashing
 	// them until the next Read would stall behind the TTY readiness poll.
-	if loneEscape && n > 1 && !mouseOrPaste.Match(buf[:n]) {
+	if loneEscape && !r.inPaste && n > 1 && !mouseOrPaste.Match(buf[:n]) {
 		r.escape()
 
 		n = copy(buf, buf[1:n])
 	}
 
+	r.trackPaste(buf[:n])
+
 	return n, nil
+}
+
+const (
+	pasteOpen  = "\x1b[200~"
+	pasteClose = "\x1b[201~"
+)
+
+// Inside a paste, Escape is data, not a key. Track delimiters across
+// reads, including a closing marker split beyond the lookahead timeout.
+func (r *shadeInput) trackPaste(data []byte) {
+	for _, b := range data {
+		marker := pasteOpen
+		if r.inPaste {
+			marker = pasteClose
+		}
+
+		switch {
+		case b == '\x1b':
+			r.pasteMatch = 1
+		case b != marker[r.pasteMatch]:
+			r.pasteMatch = 0
+		default:
+			r.pasteMatch++
+			if r.pasteMatch == len(marker) {
+				r.inPaste = !r.inPaste
+				r.pasteMatch = 0
+			}
+		}
+	}
 }
 
 // Keep complete SGR reports and bracketed paste delimiters intact.
 var mouseOrPaste = regexp.MustCompile(`^\x1b\[(<[0-9]+;[0-9]+;[0-9]+[Mm]|20[01]~)`)
 
-func partialMouse(data []byte) bool {
-	const prefix = "\x1b[<"
-	if len(data) < len(prefix) {
-		return strings.HasPrefix(prefix, string(data))
+func partialReport(data []byte) bool {
+	if len(data) < len(pasteOpen) && (strings.HasPrefix(pasteOpen, string(data)) || strings.HasPrefix(pasteClose, string(data))) {
+		return true
 	}
+
+	const prefix = "\x1b[<"
 
 	if len(data) > 32 || !bytes.HasPrefix(data, []byte(prefix)) {
 		return false

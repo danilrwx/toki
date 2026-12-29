@@ -462,3 +462,55 @@ func TestEscapeBeforeCtrlO(t *testing.T) {
 		})
 	}
 }
+
+func TestFragmentedBracketedPaste(t *testing.T) {
+	for _, parts := range [][]string{
+		{"\x1b", "[20", "0~text\x1b[201~"},
+		{"\x1b[200~text", "\x1b", "[20", "1~"},
+		{"\x1b[200~a", "\x1b", "b\x1b[201~"},
+		{"\x1b[200~a\x1b", "[201~"},
+		{"\x1b", "[", "2", "0", "0", "~a", "\x1b", "[", "2", "0", "1", "~"},
+	} {
+		t.Run(fmt.Sprintf("%q", parts), func(t *testing.T) {
+			fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_DGRAM, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			in, out := os.NewFile(uintptr(fds[0]), "input"), os.NewFile(uintptr(fds[1]), "keys")
+			defer func() { _ = in.Close(); _ = out.Close() }()
+
+			for _, part := range append(parts, "\x1b", "\x0f") {
+				if _, err := out.WriteString(part); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			var got strings.Builder
+
+			r := shadeInput{File: in, escape: func() { got.WriteString("<Esc>") }}
+
+			var buf [256]byte
+			for {
+				n, err := r.Read(buf[:])
+				if err != nil || n == 0 {
+					t.Fatal(n, err)
+				}
+
+				if got.Len() == 0 && !strings.HasPrefix(string(buf[:n]), "\x1b[200~") {
+					t.Fatalf("fragmented opening marker: %q", buf[:n])
+				}
+
+				got.Write(buf[:n])
+
+				if buf[n-1] == '\x0f' {
+					break
+				}
+			}
+
+			if want := strings.Join(parts, "") + "<Esc>\x0f"; got.String() != want {
+				t.Fatalf("got %q, want %q", got.String(), want)
+			}
+		})
+	}
+}
