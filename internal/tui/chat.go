@@ -205,7 +205,7 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 	c.editor.SetWidth(80)
 	c.expanded = cfg.UI.ShowBash
 	c.toolDetails = cfg.UI.ShowBash && cfg.UI.Appearance.DetailedTools
-	c.view.MouseWheelEnabled = cfg.UI.Mouse == nil || *cfg.UI.Mouse
+	c.applyMouse()
 
 	c.notices.program = os.Getenv("TERM_PROGRAM")
 	c.notices.kitty = os.Getenv("KITTY_WINDOW_ID") != ""
@@ -857,9 +857,9 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if c.view.MouseWheelEnabled {
 				switch m.Button {
 				case tea.MouseButtonWheelDown:
-					c.btw.offset += 3
+					c.btw.offset += c.view.MouseWheelDelta
 				case tea.MouseButtonWheelUp:
-					c.btw.offset -= 3
+					c.btw.offset -= c.view.MouseWheelDelta
 				}
 			}
 		case routeOverlay, galleryOverlay, queueOverlay:
@@ -878,9 +878,9 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 			switch m.Button {
 			case tea.MouseButtonWheelDown:
-				c.statsPanel.offset += 3
+				c.statsPanel.offset += c.view.MouseWheelDelta
 			case tea.MouseButtonWheelUp:
-				c.statsPanel.offset = max(0, c.statsPanel.offset-3)
+				c.statsPanel.offset = max(0, c.statsPanel.offset-c.view.MouseWheelDelta)
 			}
 
 		default:

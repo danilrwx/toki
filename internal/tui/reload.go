@@ -87,7 +87,7 @@ func (c *chat) reload() tea.Cmd {
 	c.toolDetails = cfg.UI.ShowBash && cfg.UI.Appearance.DetailedTools
 
 	c.applyAppearance()
-	c.view.MouseWheelEnabled = cfg.UI.Mouse == nil || *cfg.UI.Mouse
+	c.applyMouse()
 	c.add(fmt.Sprintf("Reloaded config and skills · %d MCP servers", len(cfg.Servers)))
 
 	if c.view.MouseWheelEnabled {

@@ -178,6 +178,7 @@ var settingInfo = map[string]struct{ group, help string }{
 	"model":                  {"Model", "Default for new chats. Use /model for this chat only."},
 	"effort":                 {"Model", "Default reasoning for the current model. Use /reasoning for this chat."},
 	"mouse":                  {"Interface", "Enable mouse scrolling and selection. Hold Shift for native selection."},
+	"scroll_lines":           {"Interface", "Rows per mouse wheel event. Try 1 if your terminal scrolls too fast."},
 	"bash":                   {"Interface", "Show tool call summaries by default. Ctrl+O cycles detail for this chat."},
 	"transparent_background": {"Interface", "Keep the terminal background with named themes. Set opacity in the terminal."},
 	"input_background":       {"Interface", "Shade the input field and add padding. Choose a non-ANSI theme with /theme."},

@@ -288,7 +288,7 @@ func TestSettingsGroups(t *testing.T) {
 	c.setInput(settingsPrefix)
 
 	view := c.View()
-	if strings.Count(view, "Interface (11)") != 1 || !strings.Contains(view, "Cache (3)") {
+	if strings.Count(view, "Interface (12)") != 1 || !strings.Contains(view, "Cache (3)") {
 		t.Fatal(view)
 	}
 
@@ -317,7 +317,7 @@ func TestSettingsPanel(t *testing.T) {
 		t.Fatal(c.View())
 	}
 
-	c.selected = 3
+	c.selected = 4
 	c.key(tea.KeyMsg{Type: tea.KeySpace})
 
 	if !c.expanded {
@@ -352,5 +352,32 @@ func TestResumeLastViewedSetting(t *testing.T) {
 		if err != nil || saved.UI.ResumeLastViewed != want || c.cfg.UI.ResumeLastViewed != want {
 			t.Fatal(err, c.View())
 		}
+	}
+}
+
+func TestScrollLinesSetting(t *testing.T) {
+	c := testChat(t)
+	c.setInput("/settings scroll_lines ")
+
+	if c.menu[c.selected].value != "/settings scroll_lines 3" {
+		t.Fatal(c.View())
+	}
+
+	c.setInput("/settings scroll_lines 1")
+	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	saved, err := (config.Paths{}).Inspect(c.cfg.Path)
+	if err != nil || saved.UI.ScrollLines != 1 || c.cfg.UI.ScrollLines != 1 {
+		t.Fatal(err, c.View())
+	}
+
+	c.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	c.message("", strings.Repeat("older\n", 50)+"last line")
+	c.view.GotoBottom()
+	bottom := c.view.YOffset
+	c.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress})
+
+	if moved := bottom - c.view.YOffset; moved != 1 {
+		t.Fatalf("one wheel event scrolled %d rows, want 1", moved)
 	}
 }

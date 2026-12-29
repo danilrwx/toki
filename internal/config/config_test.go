@@ -311,3 +311,16 @@ func TestSaveKeybindingKeepsOtherEdits(t *testing.T) {
 		}
 	}
 }
+
+func TestScrollLines(t *testing.T) {
+	cfg, err := (File{}).decode("fixture", []byte("{}"))
+	if err != nil || cfg.UI.ScrollLines != 3 {
+		t.Fatalf("default scroll lines = %d, err = %v", cfg.UI.ScrollLines, err)
+	}
+
+	for _, n := range []string{"-1", "0", "11"} {
+		if _, err := (File{}).decode("fixture", []byte("ui: {scroll_lines: "+n+"}")); err == nil || !strings.Contains(err.Error(), "ui.scroll_lines") {
+			t.Fatalf("scroll_lines %s: %v", n, err)
+		}
+	}
+}
