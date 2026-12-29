@@ -33,7 +33,7 @@ func PickSession(ctx context.Context, in, out *os.File, base *agent.Session, mou
 	defer cancel()
 
 	p := newStartupPicker(ctx, base, list, notice)
-	opts := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithAltScreen(), tea.WithoutSignalHandler()}
+	opts := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(&shadeInput{File: in}), tea.WithOutput(out), tea.WithAltScreen(), tea.WithoutSignalHandler()}
 
 	if mouseEnabled {
 		p.mouseEnabled = true

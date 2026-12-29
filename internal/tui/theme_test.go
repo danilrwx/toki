@@ -362,3 +362,53 @@ func TestANSIShadeUpdatesMessageBackground(t *testing.T) {
 		t.Fatalf("tmux probe: %q", got)
 	}
 }
+
+func TestSplitMouseReports(t *testing.T) {
+	const report = "\x1b[<65;64;65M"
+	for split := 1; split < len(report); split++ {
+		in, out, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		r := shadeInput{File: in}
+
+		if _, err := out.WriteString(report + report); err != nil {
+			t.Fatal(err)
+		}
+
+		buf := make([]byte, len(report)+split)
+		for range 2 {
+			n, err := r.Read(buf)
+			if err != nil || string(buf[:n]) != report {
+				t.Fatalf("split %d: %q, %v", split, buf[:n], err)
+			}
+		}
+
+		_ = out.Close()
+		_ = in.Close()
+	}
+}
+
+func TestMouseReaderPreservesEscapeAndPaste(t *testing.T) {
+	in, out, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = in.Close(); _ = out.Close() }()
+
+	r := shadeInput{File: in}
+
+	var buf [256]byte
+
+	for _, text := range []string{"\x1b", "\x1b[200~[<65;64;65M\x1b[201~", "\x1b[<65;64;65M\x1b[<65;59;65M"} {
+		if _, err := out.WriteString(text); err != nil {
+			t.Fatal(err)
+		}
+
+		n, err := r.Read(buf[:])
+		if err != nil || string(buf[:n]) != text {
+			t.Fatalf("read %q, want %q: %v", buf[:n], text, err)
+		}
+	}
+}
