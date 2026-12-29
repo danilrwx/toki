@@ -39,6 +39,22 @@ type ClipboardResult struct {
 	Err         error
 }
 
+// JXA wraps a missing pasteboard type in a truthy nil object. Check isNil
+// explicitly so JPEG and TIFF work even when no PNG was advertised.
+const pasteboardImage = `ObjC.import('AppKit');
+const p = $.NSPasteboard.generalPasteboard;
+let data = p.dataForType($.NSPasteboardTypePNG);
+if (data.isNil()) data = p.dataForType('public.jpeg');
+if (data.isNil()) {
+    const tiff = p.dataForType($.NSPasteboardTypeTIFF);
+    if (!tiff.isNil()) {
+        const rep = $.NSBitmapImageRep.imageRepWithData(tiff);
+        if (!rep.isNil() && rep.pixelsWide * rep.pixelsHigh <= 40000000)
+            data = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $.NSDictionary.dictionary);
+    }
+}
+if (!data.isNil()) $.NSFileHandle.fileHandleWithStandardOutput.writeData(data);`
+
 // Probe explicit image targets even without DISPLAY: remote clipboard bridges
 // can expose wl-paste or xclip without running a local display server.
 func ReadClipboard(parent context.Context) ClipboardResult {
@@ -66,12 +82,7 @@ func ReadClipboard(parent context.Context) ClipboardResult {
 	}
 
 	if runtime.GOOS == "darwin" {
-		const script = `ObjC.import('AppKit');
- const p = $.NSPasteboard.generalPasteboard;
- const d = p.dataForType($.NSPasteboardTypePNG) || p.dataForType('public.jpeg');
- if (d) $.NSFileHandle.fileHandleWithStandardOutput.writeData(d);`
-
-		images = [][]string{{"osascript", "-l", "JavaScript", "-e", script}}
+		images = [][]string{{"osascript", "-l", "JavaScript", "-e", pasteboardImage}}
 		texts = [][]string{{"pbpaste"}}
 	}
 
