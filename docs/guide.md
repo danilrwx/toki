@@ -350,8 +350,8 @@ After 15 seconds of work Toki notifies the terminal once per completed queue. Fa
 
 Esc removes the last attachment before it cancels a turn. Ctrl+C cancels directly.
 
-- **Limits:** four PNG or JPEG files per message, each up to 8 MiB and 40 megapixels. On macOS, Toki converts TIFF screenshots from the clipboard to PNG.
-- **Clipboard:** Linux and OpenBSD need `wl-paste` or `xclip`. Remote shells need a clipboard bridge. macOS uses the system pasteboard.
+- **Limits:** four PNG or JPEG files per message, each up to 8 MiB and 40 megapixels. Toki keeps PNG and JPEG clipboard images unchanged. On Linux, it also converts WebP, BMP and TIFF to PNG. On macOS, it converts TIFF to PNG. The 8 MiB limit applies to both the source and converted image on Linux.
+- **Clipboard:** Linux and OpenBSD need `wl-paste` (Wayland) or `xclip` (X11). On Linux, Toki checks the available formats and prefers PNG, JPEG, WebP, BMP, then TIFF. Remote shells need a clipboard bridge. If it cannot list formats, Toki still tries PNG and JPEG. macOS uses the system pasteboard.
 - **Privacy:** sent images go to the provider and stay in the local chat for replay. `@@` includes only text.
 
 ### Diagnostics in development builds

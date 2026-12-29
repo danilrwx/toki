@@ -21,11 +21,12 @@ import (
 	"errors"
 	"image"
 	_ "image/jpeg"
-	_ "image/png"
+	"image/png"
 	"io"
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -55,18 +56,72 @@ if (data.isNil()) {
 }
 if (!data.isNil()) $.NSFileHandle.fileHandleWithStandardOutput.writeData(data);`
 
-// Probe explicit image targets even without DISPLAY: remote clipboard bridges
-// can expose wl-paste or xclip without running a local display server.
+// Keep probing headless clipboard bridges even without DISPLAY. Some support
+// explicit PNG/JPEG reads but cannot enumerate clipboard targets.
+func clipboardImages(ctx context.Context, x11 bool) [][]string {
+	if runtime.GOOS == "darwin" {
+		return [][]string{{"osascript", "-l", "JavaScript", "-e", pasteboardImage}}
+	}
+
+	sources := []struct {
+		list, read, targets []string
+	}{
+		{list: []string{"wl-paste", "--list-types"}, read: []string{"wl-paste", "--no-newline", "--type"}},
+		{list: []string{"xclip", "-selection", "clipboard", "-out", "-target", "TARGETS"}, read: []string{"xclip", "-selection", "clipboard", "-out", "-target"}},
+	}
+	if x11 {
+		slices.Reverse(sources)
+	}
+
+	formats := []string{"image/png", "image/jpeg", "image/webp", "image/bmp", "image/tiff"}
+	for i := range sources {
+		sources[i].targets = formats[:2]
+
+		if runtime.GOOS != "linux" {
+			continue
+		}
+
+		const listLimit = 64 << 10
+
+		data, err := clipboardBytesLimit(ctx, sources[i].list, listLimit)
+		if err != nil || len(data) > listLimit || !utf8.Valid(data) {
+			continue
+		}
+
+		targets := strings.Fields(string(data))
+		// Some wrappers ignore the listing flag and return clipboard content.
+		for _, target := range targets {
+			if target == "TARGETS" || target == "UTF8_STRING" || strings.Contains(target, "/") {
+				sources[i].targets = targets
+				break
+			}
+		}
+	}
+
+	var commands [][]string
+
+	for _, mime := range formats {
+		for _, source := range sources {
+			if slices.Contains(source.targets, mime) {
+				commands = append(commands, append(slices.Clone(source.read), mime))
+			}
+		}
+	}
+
+	return commands
+}
+
 func ReadClipboard(parent context.Context) ClipboardResult {
 	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
 	defer cancel()
 
-	images := [][]string{
-		{"wl-paste", "--no-newline", "--type", "image/png"},
-		{"xclip", "-selection", "clipboard", "-out", "-target", "image/png"},
-		{"wl-paste", "--no-newline", "--type", "image/jpeg"},
-		{"xclip", "-selection", "clipboard", "-out", "-target", "image/jpeg"},
+	x11 := x11Clipboard()
+
+	images := clipboardImages(ctx, x11)
+	if ctx.Err() != nil {
+		return ClipboardResult{Err: ctx.Err()}
 	}
+
 	texts := [][]string{
 		{"wl-paste", "--no-newline", "--type", "text"},
 		{"xclip", "-selection", "clipboard", "-out"},
@@ -75,14 +130,11 @@ func ReadClipboard(parent context.Context) ClipboardResult {
 		{"powershell.exe", "Get-Clipboard"},
 	}
 
-	if x11Clipboard() {
-		images[0], images[1] = images[1], images[0]
-		images[2], images[3] = images[3], images[2]
+	if x11 {
 		texts[0], texts[1], texts[2] = texts[1], texts[2], texts[0]
 	}
 
 	if runtime.GOOS == "darwin" {
-		images = [][]string{{"osascript", "-l", "JavaScript", "-e", pasteboardImage}}
 		texts = [][]string{{"pbpaste"}}
 	}
 
@@ -108,15 +160,59 @@ func ReadClipboard(parent context.Context) ClipboardResult {
 			continue
 		}
 
-		cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-		if err != nil || (format != "png" && format != "jpeg") || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > 40_000_000 {
-			return ClipboardResult{Err: errors.New("invalid or oversized screenshot (PNG or JPEG, max 40 MP)")}
-		}
-
-		return ClipboardResult{Image: "data:image/" + format + ";base64," + base64.StdEncoding.EncodeToString(data)}
+		return clipboardImage(ctx, data)
 	}
 
 	return ClipboardResult{Err: errors.New("no text or screenshot available")}
+}
+
+func clipboardImage(ctx context.Context, data []byte) ClipboardResult {
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 40_000_000/cfg.Height {
+		return ClipboardResult{Err: errors.New("invalid or oversized screenshot (max 40 MP)")}
+	}
+
+	switch format {
+	case "png", "jpeg": // Preserve native bytes, including JPEG quality.
+	case "webp", "bmp", "tiff":
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			return ClipboardResult{Err: errors.New("cannot decode clipboard image")}
+		}
+
+		out := clipboardPNG{ctx: ctx}
+		if err := png.Encode(&out, img); err != nil {
+			return ClipboardResult{Err: err}
+		}
+
+		format, data = "png", out.buf.Bytes()
+	default:
+		return ClipboardResult{Err: errors.New("unsupported clipboard image format")}
+	}
+
+	if ctx.Err() != nil {
+		return ClipboardResult{Err: ctx.Err()}
+	}
+
+	return ClipboardResult{Image: "data:image/" + format + ";base64," + base64.StdEncoding.EncodeToString(data)}
+}
+
+// A compressed clipboard image can grow past the upload limit as PNG.
+type clipboardPNG struct {
+	ctx context.Context
+	buf bytes.Buffer
+}
+
+func (w *clipboardPNG) Write(p []byte) (int, error) {
+	if err := w.ctx.Err(); err != nil {
+		return 0, err
+	}
+
+	if len(p) > imageLimit-w.buf.Len() {
+		return 0, errors.New("converted screenshot exceeds 8 MiB")
+	}
+
+	return w.buf.Write(p)
 }
 
 func clipboardCommand(ctx context.Context, args []string) *exec.Cmd {
@@ -174,6 +270,10 @@ func WriteClipboard(parent context.Context, text string) error {
 }
 
 func clipboardBytes(ctx context.Context, args []string) ([]byte, error) {
+	return clipboardBytesLimit(ctx, args, imageLimit)
+}
+
+func clipboardBytesLimit(ctx context.Context, args []string, limit int) ([]byte, error) {
 	cmd := clipboardCommand(ctx, args)
 
 	out, err := cmd.StdoutPipe()
@@ -185,8 +285,8 @@ func clipboardBytes(ctx context.Context, args []string) ([]byte, error) {
 		return nil, err
 	}
 
-	data, err := io.ReadAll(io.LimitReader(out, imageLimit+1))
-	if err != nil || len(data) > imageLimit {
+	data, err := io.ReadAll(io.LimitReader(out, int64(limit)+1))
+	if err != nil || len(data) > limit {
 		_ = cmd.Cancel()
 	}
 
