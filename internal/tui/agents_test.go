@@ -106,6 +106,7 @@ func TestAgentNotificationWithoutBashTasks(t *testing.T) {
 	c := testChat(t)
 	c.cfg.Agents = agent.DefaultDelegation()
 	c.cfg.UI.BackgroundTasks = new(false)
+	c.cfg.Autonomy.Mode = "normal"
 	c.open(a)
 
 	if _, err := a.Turn(t.Context(), "test"); err != nil {
@@ -404,6 +405,7 @@ func TestSteeringDetachesAndBatchesChildren(t *testing.T) {
 	c.cfg.Agents = agent.DefaultDelegation()
 	c.cfg.UI.BackgroundTasks = new(false)
 	c.cfg.UI.BackgroundOnSteer = true
+	c.cfg.Autonomy.Mode = "normal"
 	c.open(a)
 
 	cmd := c.runTurn(agent.Input{Text: "run both"})

@@ -135,6 +135,7 @@ func TestSettingsPersistAcrossLaunches(t *testing.T) {
 models:
   main: {id: model-primary, url: 'https://example.test'}
   other: {id: model-secondary, url: 'https://example.test'}
+autonomy: {max_continuations: 2}
 context:
   extended: true # input tier
   keep_turns: 3
@@ -143,7 +144,7 @@ context:
 		t.Fatal(err)
 	}
 
-	for _, arg := range []string{"extended off", "mouse", "bash", "environment none", "discovery names", "keepalive off", "after 10m", "budget 64000", "action hybrid", "effort high", "model other"} {
+	for _, arg := range []string{"autonomy persistent", "extended off", "mouse", "bash", "environment none", "discovery names", "keepalive off", "after 10m", "budget 64000", "action hybrid", "effort high", "model other"} {
 		c.setInput(settingsPrefix + arg)
 		c.key(tea.KeyMsg{Type: tea.KeyEnter})
 	}
@@ -151,6 +152,10 @@ context:
 	cfg, err := (config.Paths{}).Inspect(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if cfg.Autonomy.Mode != "persistent" || cfg.Autonomy.MaxContinuations == nil || *cfg.Autonomy.MaxContinuations != 2 {
+		t.Fatalf("saved autonomy: %+v", cfg.Autonomy)
 	}
 
 	if cfg.Skills.Discovery != "names" || cfg.Context.AllowsExtended() || cfg.Context.KeepTurns != 3 || cfg.Context.Action != "hybrid" || cfg.Context.Budget != 64000 || cfg.UI.Mouse == nil || *cfg.UI.Mouse || !cfg.UI.ShowBash || cfg.Bash.Inherit != "none" || cfg.Cache.KeepaliveEnabled() || cfg.Cache.After != 10*time.Minute {
@@ -352,5 +357,37 @@ func TestResumeLastViewedSetting(t *testing.T) {
 		if err != nil || saved.UI.ResumeLastViewed != want || c.cfg.UI.ResumeLastViewed != want {
 			t.Fatal(err, c.View())
 		}
+	}
+}
+
+func TestSettingsAutonomy(t *testing.T) {
+	c := testChat(t)
+	press := func(key tea.KeyType) { c.Update(tea.KeyMsg{Type: key}) }
+
+	c.setInput("/settings autonomy")
+	press(tea.KeyEnter)
+
+	if len(c.menu) != 2 || c.menu[c.selected].value != "/settings autonomy persistent" {
+		t.Fatal(c.View())
+	}
+
+	press(tea.KeyUp)
+	press(tea.KeyEnter)
+
+	if c.cfg.Autonomy.Mode != "normal" {
+		t.Fatal(c.View())
+	}
+
+	press(tea.KeyEnter)
+
+	if c.menu[c.selected].value != "/settings autonomy normal" {
+		t.Fatal(c.View())
+	}
+
+	c.setInput("/settings autonomy persistent")
+	press(tea.KeyEnter)
+
+	if c.cfg.Autonomy.Mode != "persistent" {
+		t.Fatal(c.View())
 	}
 }

@@ -171,7 +171,7 @@ func TestDiagnosticLogToolAndCheckpoint(t *testing.T) {
 	// Recreate config pointing to the live server.
 	home := os.Getenv("HOME")
 	dir := filepath.Join(home, ".config", "toki")
-	cfg := fmt.Sprintf(`{"models":{"work":{"url":%q,"key_env":"TEST_KEY","id":"mock"}}}`, server.URL)
+	cfg := fmt.Sprintf(`{"autonomy":{"mode":"normal"},"models":{"work":{"url":%q,"key_env":"TEST_KEY","id":"mock"}}}`, server.URL)
 
 	cfgPath := filepath.Join(dir, "config.json")
 	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {

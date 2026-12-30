@@ -65,6 +65,7 @@ func TestJobsAndMonitorsKeepLiveUIResponsive(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	c.cfg.Autonomy.Mode = "normal"
 	c.open(a)
 
 	c.tasks = a.EnableTasks()

@@ -166,6 +166,7 @@ func capture(t *testing.T, url string, queue bool, frames map[string]frame) {
 	write("retry.py", "def exhausted(attempt, limit):\n    return attempt > limit\n")
 	write("test_retry.py", "from retry import exhausted\nassert not exhausted(2, 3)\nassert exhausted(3, 3)\nassert exhausted(4, 3)\n")
 	write("config.yaml", `default: openai-api/gpt-5.4
+autonomy: {mode: normal}
 providers:
   openai-api:
     api: openai-responses

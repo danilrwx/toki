@@ -784,3 +784,30 @@ func TestAgentPolicyAndReasoning(t *testing.T) {
 		t.Fatal(err, cfg.Agents)
 	}
 }
+
+func TestAutonomyConfig(t *testing.T) {
+	cfg, err := (File{}).decode("fixture.yaml", []byte("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := cfg.AgentSettings("").Autonomy; got.Mode != "persistent" || got.MaxContinuations != nil {
+		t.Fatalf("expected agent defaults, got %+v", got)
+	}
+
+	cfg, err = (File{}).decode("fixture.yaml", []byte("autonomy: {mode: normal, max_continuations: 2}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := cfg.AgentSettings("").Autonomy
+	if got.Mode != "normal" || got.MaxContinuations == nil || *got.MaxContinuations != 2 {
+		t.Fatalf("autonomy not forwarded: %+v", got)
+	}
+
+	for _, bad := range []string{"mode: unknown", "max_continuations: -1"} {
+		if _, err := (File{}).decode("fixture.yaml", []byte("autonomy: {"+bad+"}")); err == nil {
+			t.Fatalf("accepted autonomy: %s", bad)
+		}
+	}
+}

@@ -175,6 +175,7 @@ var settingInfo = map[string]struct{ group, help string }{
 	"background_on_steer":    {"General", "Move Bash or a subagent to the background on steering, or shared ! Bash when sending a prompt. Requires background support for that task."},
 	"background_tasks":       {"General", "Allow background Bash and monitors. Turning this off stops all tasks and disables Ctrl+B."},
 	"resume":                 {"General", "Off: -r lists chats, -c continues work. On: both reopen the last viewed chat."},
+	"autonomy":               {"General", "Persistent reviews completed work, not plain Q&A. Extra requests count toward the turn limit."},
 	"model":                  {"Model", "Default for new chats. Use /model for this chat only."},
 	"effort":                 {"Model", "Default reasoning for the current model. Use /reasoning for this chat."},
 	"mouse":                  {"Interface", "Enable mouse scrolling and selection. Hold Shift for native selection."},

@@ -122,6 +122,7 @@ data: [DONE]
 		t.Fatal(err)
 	}
 
+	c.cfg.Autonomy.Mode = "normal"
 	c.open(a)
 	c.onToolFinished = func(done agent.ToolFinished) { c.Update(done) }
 	cmd := c.runTurn(agent.Input{Text: "check"})

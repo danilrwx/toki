@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/danilrwx/toki/internal/agent"
@@ -63,6 +64,8 @@ func TestPrint(t *testing.T) {
 				}
 			}
 
+			var reviewed atomic.Bool
+
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if mode == "secret" {
 					t.Error("sensitive stdin was sent")
@@ -98,6 +101,13 @@ func TestPrint(t *testing.T) {
 				}
 
 				last := req.Messages[len(req.Messages)-1]
+				if last.Role == "user" && req.Messages[len(req.Messages)-2].Content == "done" {
+					reviewed.Store(true)
+					fmt.Fprintln(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"{\"status\":\"complete\"}"}}]}`)
+
+					return
+				}
+
 				if last.Role == "tool" {
 					if last.ID != "a" || mode == "bash" && last.Content != "exit 0\n42\n" || mode == "limit" && (!strings.HasPrefix(last.Content, "exit 0 (output limited)") || !strings.Contains(last.Content, `full output: "$TOKI_OUTPUT/`)) {
 						t.Errorf("bad tool response %.60q", last.Content)
@@ -154,7 +164,7 @@ func TestPrint(t *testing.T) {
 
 			err = Run(t.Context(), []string{"-p", "--model", "work", "--skill", "chosen", "inspect"}, "dev", input, &out, &log)
 			if mode == "bash" || mode == "limit" {
-				if err != nil || out.String() != "done\n" || !strings.HasPrefix(log.String(), "Checking files\n$ ") {
+				if !reviewed.Load() || err != nil || out.String() != "done\n" || !strings.HasPrefix(log.String(), "Checking files\n$ ") {
 					t.Fatal(err, out.String(), log.String())
 				}
 			} else if err == nil || out.Len() != 0 || log.Len() != 0 {
@@ -287,7 +297,7 @@ func TestResume(t *testing.T) {
 	}))
 	defer server.Close()
 
-	cfg := fmt.Sprintf(`{"models":{"work":{"url":%q,"key_env":"TEST_KEY","id":"mock"},"other":{"url":%q,"key_env":"TEST_KEY","id":"mock"}}}`, server.URL, server.URL+"/other")
+	cfg := fmt.Sprintf(`{"autonomy":{"mode":"normal"},"models":{"work":{"url":%q,"key_env":"TEST_KEY","id":"mock"},"other":{"url":%q,"key_env":"TEST_KEY","id":"mock"}}}`, server.URL, server.URL+"/other")
 
 	config := filepath.Join(home, "test config.json")
 	if err := os.WriteFile(config, []byte(cfg), 0o600); err != nil {

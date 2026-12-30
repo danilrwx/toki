@@ -61,6 +61,7 @@ func TestBackgroundNotification(t *testing.T) {
 	}
 
 	c := testChat(t)
+	c.cfg.Autonomy.Mode = "normal"
 	c.open(a)
 
 	c.tasks = a.EnableTasks()
@@ -354,6 +355,8 @@ func TestClickRunningMonitor(t *testing.T) {
 	defer server.Close()
 
 	c := localChat(t)
+	c.agent.SetAutonomy(agent.Autonomy{Mode: "normal"})
+
 	if err := c.agent.ApproveConnection("main", agent.Model{ID: "test", URL: server.URL, NoAuth: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -446,6 +449,7 @@ func TestBackgroundOnSteer(t *testing.T) {
 	}
 
 	c := testChat(t)
+	c.cfg.Autonomy.Mode = "normal"
 	c.open(a)
 
 	c.resetTasks(a)

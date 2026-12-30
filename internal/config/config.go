@@ -17,6 +17,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -58,6 +59,8 @@ func (cfg File) OpenPolicy() agent.OpenPolicy {
 	return agent.OpenPolicy{SelectOnOpen: cfg.UI.ResumeLastViewed}
 }
 
+func (cfg File) AutonomyMode() string { return cmp.Or(cfg.Autonomy.Mode, "persistent") }
+
 func (cfg File) AgentSettings(alias string) agent.Settings {
 	var dir string
 	if cfg.Paths.Config != "" {
@@ -65,8 +68,9 @@ func (cfg File) AgentSettings(alias string) agent.Settings {
 	}
 
 	cfg.Agents.Efforts = cfg.Models[alias].Efforts
+	cfg.Autonomy.Mode = cfg.AutonomyMode()
 
-	return agent.Settings{LoadSkills: cfg.LoadSkills, Agents: cfg.Agents, AuthDir: dir, Transport: cfg.Transport, Servers: cfg.Servers, Bash: cfg.Bash, Cache: cfg.Cache, Context: cfg.ContextPolicy(cfg.Models[alias]), Limits: cfg.Limits}
+	return agent.Settings{LoadSkills: cfg.LoadSkills, Agents: cfg.Agents, AuthDir: dir, Transport: cfg.Transport, Servers: cfg.Servers, Bash: cfg.Bash, Cache: cfg.Cache, Context: cfg.ContextPolicy(cfg.Models[alias]), Limits: cfg.Limits, Autonomy: cfg.Autonomy}
 }
 
 func (cfg *File) BindSkills(dir string, load agent.SkillLoader) (tool, command bool) {
@@ -129,6 +133,7 @@ type File struct {
 	} `yaml:"update"`
 	Version   string                 `yaml:"-"`
 	Cache     agent.CachePolicy      `yaml:"cache"`
+	Autonomy  agent.Autonomy         `yaml:"autonomy"`
 	Limits    agent.TurnLimits       `yaml:"limits"`
 	Bash      agent.BashEnv          `yaml:"bash"`
 	Servers   mcp.Servers            `yaml:"-"`
@@ -210,6 +215,10 @@ func (cfg File) decode(config string, data []byte) (File, error) {
 	}
 
 	if err := cfg.Bash.Validate(); err != nil {
+		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
+
+	if err := cfg.Autonomy.Validate(); err != nil {
 		return cfg, fmt.Errorf("%s: %w", config, err)
 	}
 

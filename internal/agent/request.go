@@ -73,6 +73,7 @@ const (
 	withTools
 	cacheRefresh
 	summarizing
+	reviewing
 )
 
 func (p ContextPolicy) checkRequest(used int, history []message) error {
@@ -89,6 +90,9 @@ func (a *Agent) complete(ctx context.Context, history []message, mode requestMod
 		if mode == summarizing {
 			// This request contains only the older prefix, not the current working set.
 			used = 0
+		} else if mode == reviewing {
+			// The previous request already counted the draft.
+			used += estimateTokens(history[len(history)-1:])
 		} else if n := a.session.projectedLen(); len(history) > n {
 			used += estimateTokens(history[n:])
 		}
@@ -143,7 +147,7 @@ func (a *Agent) sendRequest(ctx context.Context, req modelRequest) (completion, 
 
 	req.diagMode = mode
 
-	if req.mode == summarizing {
+	if req.mode == summarizing || req.mode == reviewing {
 		req.mode = textOnly
 	}
 
@@ -191,10 +195,10 @@ func (a *Agent) request(ctx context.Context, history []message, mode requestMode
 		a.usageMu.Unlock()
 	}
 
-	if err == nil {
+	if err == nil && mode != reviewing {
 		a.record(reply)
-	} else if reply.reported() || reply.streamed || len(reply.prior) > 0 {
-		// A rejected reply was billed but never joined the working context.
+	} else if err == nil || reply.reported() || reply.streamed || len(reply.prior) > 0 {
+		// Reviews and rejected replies are billed but do not replace the working context.
 		a.usageMu.Lock()
 		a.account(reply)
 		a.usageMu.Unlock()

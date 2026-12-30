@@ -226,11 +226,22 @@ Open `/settings` to browse Model, Interface, Cache, Context, and General. Type t
 | --- | --- | --- |
 | Default model | Model | Saves the choice in `<config>.default-model` for future launches. |
 | Reasoning effort | `/settings effort low` | Sets the default for this model only. |
+| Autonomy mode | `/settings autonomy persistent` | Review work against your goal before stopping. |
 | Input limit | `/settings extended off` | Sets `context.extended: false` now and on future launches. |
 | Mouse and Bash display | Mouse or Bash | Saves `ui.mouse` or `ui.show_bash`. |
 | Footer | Status line | Opens the [status line editor](#status-line). |
 
 Use `/model`, `/effort` (or `/reasoning`), `/mouse` and `/bash` for temporary changes. Resumed chats keep their effort override only if the saved default hasn't changed.
+
+Toki uses `persistent` mode by default. After a tool runs, Toki asks the same model to check its proposed answer against the request and tool results. It can accept the answer, continue unfinished work, or report a blocker. Toki skips this check for replies without prior tool use in the turn and when fewer than three requests remain (review, tool batch, final answer). Toki keeps your current goal through context compaction. Extra requests count toward the same turn limit and can increase costs. Use `/settings autonomy normal` to stop at the model’s final answer without a review.
+
+Set the maximum number of continuations in YAML (default: 3; 0 skips reviews):
+
+```yaml
+autonomy:
+  mode: persistent
+  max_continuations: 3
+```
 
 **Before you enable these settings:** `keepalive` can cost money. `environment all` can expose credentials. Existing `allow` and `deny` rules still apply.
 

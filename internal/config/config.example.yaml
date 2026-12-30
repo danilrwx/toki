@@ -17,6 +17,10 @@ default: work
 # context:
 #   image_resolution: auto # fit screenshots within 1920×1080 (portrait: 1080×1920) or use original
 
+# autonomy:
+#   mode: persistent # default; use normal to skip reviews after tool use
+#   max_continuations: 3 # extra reviews still count toward the turn limit
+
 # Per-turn model request limits. Set to 0 to disable a limit.
 # limits:
 #   requests: 128
