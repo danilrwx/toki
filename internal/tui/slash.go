@@ -178,6 +178,13 @@ func (c *chat) execute(text string) tea.Cmd {
 		return c.startHandoff(c.expand(arg))
 	}
 
+	if name == "/cd" {
+		path := c.expand(arg)
+		c.restoreDraft()
+
+		return c.cd(path)
+	}
+
 	if name == "/fork" && arg != "" {
 		c.add("Use /handoff <goal> for a focused draft · 1 model request")
 		c.setInput("/handoff " + arg)
@@ -188,7 +195,7 @@ func (c *chat) execute(text string) tea.Cmd {
 	if name == "/resume" {
 		c.setInput("/resume " + arg)
 
-		if c.browser == nil || len(c.browser.sessions) == 0 {
+		if c.browser == nil {
 			c.restoreDraft()
 			c.add("No saved sessions here")
 		}

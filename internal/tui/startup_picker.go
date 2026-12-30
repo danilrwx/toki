@@ -25,10 +25,6 @@ func PickSession(ctx context.Context, in, out *os.File, base *agent.Session, mou
 		return nil, err
 	}
 
-	if len(list) == 0 {
-		return nil, agent.ErrNoSession
-	}
-
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -105,7 +101,13 @@ func (p *startupPicker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, tea.Quit
 		case tea.KeyEnter:
 			if id := c.selectedID(); id != "" {
-				s, err := c.source.OpenSaved(id)
+				base, err := c.selectedBase()
+				if err != nil {
+					c.panelNotice = singleLine(err.Error())
+					return p, nil
+				}
+
+				s, err := base.OpenSaved(id)
 				if errors.Is(err, agent.ErrSessionBusy) {
 					c.panelNotice = "Session open elsewhere. Choose another or press Esc."
 				} else if err != nil {

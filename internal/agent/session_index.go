@@ -28,6 +28,7 @@ import (
 )
 
 type Summary struct {
+	Project, Directory        string `json:"-"`
 	ImportID                  string `json:"-"`
 	route                     referenceRoute
 	Pinned, Running, Draft    bool
@@ -161,12 +162,17 @@ func (s *Session) List() ([]Summary, error) {
 			title := saved.DisplayTitle()
 
 			item := Summary{
+				Project: s.paths.project, Directory: saved.Directory,
 				ImportID: saved.ImportID, route: s.routeFrom(&saved), dir: saved.dir,
 				ID: dir.Name(), Alias: saved.Alias, Parent: saved.Parent, Updated: updated,
 				Title: title.Text, TitleSource: title.Source, OriginalTitle: saved.originalTitle(),
 				Pinned: saved.Pinned, Running: saved.Running, Draft: saved.DraftOnly,
 				Total: saved.Total, Current: dir.Name() == s.ID(),
 			}
+			if item.Directory == "" {
+				item.Directory = item.Project
+			}
+
 			if d := saved.Digest; d != nil {
 				item.RecapText, item.SuggestedTitle = d.Text, d.listTitle()
 			}

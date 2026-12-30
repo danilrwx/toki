@@ -1474,13 +1474,13 @@ func TestResumeTree(t *testing.T) {
 	c := testChat(t)
 	c.sessions = []agent.Summary{{ID: "child", Parent: "parent"}, {ID: "parent", Parent: "missing"}, {ID: "cycle", Parent: "cycle"}}
 	c.setInput("/resume ")
-	c.key(tea.KeyMsg{Type: tea.KeyTab})
+	c.key(tea.KeyMsg{Type: tea.KeyShiftTab})
 
 	if len(c.browser.menu) != 3 || c.browser.menu[0].value != "parent" || !strings.Contains(c.browser.menu[1].detail, "└─") {
 		t.Fatal(c.browser.menu)
 	}
 
-	c.key(tea.KeyMsg{Type: tea.KeyTab})
+	c.key(tea.KeyMsg{Type: tea.KeyShiftTab})
 
 	if c.browser.menu[0].value != "child" {
 		t.Fatal(c.browser.menu)
@@ -1865,7 +1865,7 @@ func TestResumeTreeBranches(t *testing.T) {
 	c.sessions = []agent.Summary{{ID: "leaf", Title: "Fix", Parent: "left"}, {ID: "left", Title: "API", Parent: "root"}, {ID: "right", Title: "UI", Parent: "root"}, {ID: "root", Title: "Plan"}}
 	c.setInput("/resume ")
 
-	tab := func() { c.key(tea.KeyMsg{Type: tea.KeyTab}) }
+	tab := func() { c.key(tea.KeyMsg{Type: tea.KeyShiftTab}) }
 	tab()
 
 	for i, label := range []string{"Plan", "├─ API", "│  └─ Fix", "└─ UI"} {
@@ -1896,7 +1896,7 @@ func TestTreeTitleAndIDFit(t *testing.T) {
 	c := testChat(t)
 	c.sessions = []agent.Summary{{ID: "session12345", Title: strings.Repeat("界", 30) + " конец"}}
 	c.setInput("/resume ")
-	c.key(tea.KeyMsg{Type: tea.KeyTab})
+	c.key(tea.KeyMsg{Type: tea.KeyShiftTab})
 
 	for _, width := range []int{32, 48, 96, 120} {
 		c.Update(tea.WindowSizeMsg{Width: width, Height: 16})
@@ -1925,7 +1925,7 @@ func TestTreeRootColumns(t *testing.T) {
 	updated := time.Date(2026, time.March, 9, 15, 4, 0, 0, time.Local)
 	c.sessions = []agent.Summary{{ID: "10181", Title: "hi", Current: true, Updated: updated, Alias: "main"}, {ID: "29278", Title: "ф /status", Alias: "модель界", Updated: updated}, {ID: "97837", Title: "test", Pinned: true, Alias: "other", Updated: updated}}
 	c.setInput("/resume ")
-	c.key(tea.KeyMsg{Type: tea.KeyTab})
+	c.key(tea.KeyMsg{Type: tea.KeyShiftTab})
 
 	c.browser.selected = 1
 	for _, width := range []int{189, 80, 40} {
@@ -2030,7 +2030,7 @@ func TestSessionBrowserHosts(t *testing.T) {
 	p := newStartupPicker(t.Context(), c.agent.Session(), c.sessions, "")
 	p.Update(tea.WindowSizeMsg{Width: c.width, Height: c.height})
 
-	for _, msg := range []tea.KeyMsg{{Type: tea.KeyCtrlN}, {Type: tea.KeyTab}, {Type: tea.KeyCtrlP}, {Type: tea.KeyPgDown}, {Type: tea.KeyCtrlT}, {Type: tea.KeyRunes, Runes: []rune("title")}, {Type: tea.KeyEsc}, {Type: tea.KeyRunes, Runes: []rune("two")}, {Type: tea.KeyCtrlU}, {Type: tea.KeySpace}, {Type: tea.KeyCtrlN}, {Type: tea.KeyEsc}} {
+	for _, msg := range []tea.KeyMsg{{Type: tea.KeyCtrlN}, {Type: tea.KeyShiftTab}, {Type: tea.KeyCtrlP}, {Type: tea.KeyPgDown}, {Type: tea.KeyCtrlT}, {Type: tea.KeyRunes, Runes: []rune("title")}, {Type: tea.KeyEsc}, {Type: tea.KeyRunes, Runes: []rune("two")}, {Type: tea.KeyCtrlU}, {Type: tea.KeySpace}, {Type: tea.KeyCtrlN}, {Type: tea.KeyEsc}} {
 		c.key(msg)
 		p.Update(msg)
 
@@ -2294,7 +2294,7 @@ func TestResumeImportedConversation(t *testing.T) {
 
 	c.agent = a
 	for _, key := range []tea.KeyType{tea.KeyEsc, tea.KeyEnter} {
-		if err := c.resume(id, ""); err != nil {
+		if err := c.resumeFrom(c.agent.Session(), id, ""); err != nil {
 			t.Fatal(err)
 		}
 

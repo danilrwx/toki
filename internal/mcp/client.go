@@ -70,6 +70,7 @@ func (s Server) connect(ctx context.Context, name string, login sdkauth.OAuthHan
 
 	if s.Command != "" {
 		cmd := exec.Command(s.Command, s.Args...)
+		cmd.Dir = s.dir
 
 		cmd.Env = proxyenv.Append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LANG=C.UTF-8"})
 

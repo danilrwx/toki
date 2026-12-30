@@ -5,6 +5,7 @@ package tui
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -20,6 +21,8 @@ type sessionBrowser struct {
 	screenSize
 	choiceList
 	sessions             []agent.Summary
+	byKey                map[string]*agent.Summary
+	allProjects          bool
 	today                time.Time
 	resumeTree           bool
 	renameID, renameText string
@@ -30,7 +33,20 @@ type sessionBrowser struct {
 }
 
 func newSessionBrowser(ctx context.Context, source *agent.Session, list []agent.Summary, size screenSize) *sessionBrowser {
-	return &sessionBrowser{ctx: ctx, source: source, sessions: list, screenSize: size}
+	b := &sessionBrowser{ctx: ctx, source: source, screenSize: size}
+	b.setSessions(list)
+
+	return b
+}
+
+func (c *sessionBrowser) setSessions(list []agent.Summary) {
+	c.sessions = list
+
+	c.byKey = make(map[string]*agent.Summary, len(list))
+	for i := range list {
+		s := &list[i]
+		c.byKey[sessionKey(s.Project, s.ID)] = s
+	}
 }
 
 func (c *sessionBrowser) view(status string) string {
@@ -62,12 +78,37 @@ func (c *sessionBrowser) filter(query string) {
 	c.selected = 0
 }
 
-func (c *sessionBrowser) selectedID() string {
+func (c *sessionBrowser) selectedKey() string {
 	if len(c.menu) == 0 {
 		return ""
 	}
 
 	return c.menu[c.selected].value
+}
+
+func (c *sessionBrowser) selectedID() string {
+	if s := c.byKey[c.selectedKey()]; s != nil {
+		return s.ID
+	}
+
+	return ""
+}
+
+func (c *sessionBrowser) selectedProject() string {
+	if s := c.byKey[c.selectedKey()]; s != nil {
+		return s.Project
+	}
+
+	return ""
+}
+
+func (c *sessionBrowser) selectedBase() (*agent.Session, error) {
+	project := c.selectedProject()
+	if project == "" || project == c.source.ProjectDirectory() {
+		return c.source, nil
+	}
+
+	return c.source.ProjectBase(project)
 }
 
 func (c *sessionBrowser) key(k tea.KeyMsg) (tea.Cmd, bool) {
@@ -105,9 +146,12 @@ func (c *sessionBrowser) key(k tea.KeyMsg) (tea.Cmd, bool) {
 			c.filter(string(r[:len(r)-1]))
 		}
 	case tea.KeyTab:
+		c.reload(!c.allProjects)
+	case tea.KeyShiftTab:
+		key := c.selectedKey()
 		c.resumeTree = !c.resumeTree
 		c.filter(c.query)
-		c.selectSession(id)
+		c.selectSession(key)
 	case tea.KeyCtrlR:
 		return c.previewSession(), true
 	case tea.KeySpace:
@@ -119,15 +163,16 @@ func (c *sessionBrowser) key(k tea.KeyMsg) (tea.Cmd, bool) {
 		return c.previewSession(), true
 	case tea.KeyCtrlF:
 		if id != "" {
-			c.refreshListing(id, c.source.TogglePin(id))
+			base, err := c.selectedBase()
+			if err == nil {
+				err = base.TogglePin(id)
+			}
+
+			c.refreshListing(err)
 		}
 	case tea.KeyCtrlT:
-		c.renameID, c.renameText = id, ""
-		for _, s := range c.sessions {
-			if s.ID == id {
-				c.renameText = editableTitle(s.Title, s.TitleSource)
-				break
-			}
+		if s := c.byKey[c.selectedKey()]; s != nil {
+			c.renameID, c.renameText = id, editableTitle(s.Title, s.TitleSource)
 		}
 	case tea.KeyUp, tea.KeyCtrlP, tea.KeyDown, tea.KeyCtrlN:
 		step := 1
@@ -223,40 +268,54 @@ func sessionTitle(s agent.Summary) string {
 	return title
 }
 
+func pathLabel(path string, width int) string {
+	if len(path) == 64 && !filepath.IsAbs(path) {
+		path = "Unknown folder · " + path[:8]
+	}
+
+	path = singleLine(path)
+	if n := ansi.StringWidth(path); n > width {
+		return ansi.TruncateLeft(path, n-width+1, "…")
+	}
+
+	return path
+}
+
 func (c *sessionBrowser) sessionLabel(item choice, width int) string {
 	text := singleLine(item.detail)
 
-	id := item.value
-	for _, s := range c.sessions {
-		if s.ID != id {
-			continue
-		}
-
-		if !c.resumeTree {
-			date := ""
-			if !s.Updated.IsZero() {
-				date = s.Updated.Local().Format("15:04")
-				if s.Pinned || s.Updated.Before(c.today.AddDate(0, 0, -1)) {
-					date = s.Updated.Local().Format("02 Jan 15:04")
-				}
-			}
-
-			alias := ansi.Truncate(singleLine(s.Alias), width/3, "…")
-
-			return columns(text, terminal.Dim.Render(strings.TrimSpace(alias+"  "+date)), width)
-		}
-
-		available, meta := treeColumns(s, width)
-		if available < 1 {
-			return text
-		}
-
-		text = ansi.Truncate(text, available, "…")
-
-		return text + strings.Repeat(" ", available-ansi.StringWidth(text)+2) + meta
+	s := c.byKey[item.value]
+	if s == nil {
+		return text
 	}
 
-	return text
+	if c.allProjects {
+		path := pathLabel(s.Project, width/3)
+		return columns(text, terminal.Dim.Render(path), width)
+	}
+
+	if !c.resumeTree {
+		date := ""
+		if !s.Updated.IsZero() {
+			date = s.Updated.Local().Format("15:04")
+			if s.Pinned || s.Updated.Before(c.today.AddDate(0, 0, -1)) {
+				date = s.Updated.Local().Format("02 Jan 15:04")
+			}
+		}
+
+		alias := ansi.Truncate(singleLine(s.Alias), width/3, "…")
+
+		return columns(text, terminal.Dim.Render(strings.TrimSpace(alias+"  "+date)), width)
+	}
+
+	available, meta := treeColumns(*s, width)
+	if available < 1 {
+		return text
+	}
+
+	text = ansi.Truncate(text, available, "…")
+
+	return text + strings.Repeat(" ", available-ansi.StringWidth(text)+2) + meta
 }
 
 func (c *sessionBrowser) treeTitlePreview(s agent.Summary) []string {
@@ -278,39 +337,41 @@ func (c *sessionBrowser) treeTitlePreview(s agent.Summary) []string {
 }
 
 func (c *sessionBrowser) resumeDetails() []string {
-	detail := "Filter by title, recap, model or ID"
+	detail := "Filter by path, title, recap, model or ID"
+	if c.query != "" && len(c.menu) == 0 {
+		detail = c.scopeHint() + " · " + detail
+	}
 
 	var preview []string
 
-	if len(c.menu) > 0 {
-		id := c.menu[c.selected].value
-		for _, s := range c.sessions {
-			if s.ID == id {
-				detail = singleLine(s.Alias) + " · #" + s.ID + " " + usageFooter(s.Total) + " " + costLabel(s.Total)
+	if s := c.byKey[c.selectedKey()]; s != nil {
+		detail = singleLine(s.Alias) + " · #" + s.ID + " " + usageFooter(s.Total) + " " + costLabel(s.Total)
 
-				if c.resumeTree {
-					preview = c.treeTitlePreview(s)
+		if c.resumeTree {
+			preview = c.treeTitlePreview(*s)
 
-					relation := "Root session"
-					if s.Parent != "" {
-						relation = "Parent: #" + shortSessionID(s.Parent)
-						for _, parent := range c.sessions {
-							if parent.ID == s.Parent && parent.Title != "" {
-								relation += " " + singleLine(parent.Title)
-								break
-							}
-						}
-					}
-
-					detail = relation + " · " + s.Updated.Local().Format("02 Jan 15:04") + " · " + detail
+			relation := "Root session"
+			if s.Parent != "" {
+				relation = "Parent: #" + shortSessionID(s.Parent)
+				if parent := c.byKey[sessionKey(s.Project, s.Parent)]; parent != nil && parent.Title != "" {
+					relation += " " + singleLine(parent.Title)
 				}
-
-				if s.RecapText != "" && c.height >= 12 && c.renameID == "" {
-					preview = append(preview, "Recap · "+singleLine(s.RecapText))
-				}
-
-				break
 			}
+
+			detail = relation + " · " + s.Updated.Local().Format("02 Jan 15:04") + " · " + detail
+		}
+
+		inner, body := panelSize(c.width, c.height-1)
+		if s.Project != "" && len(preview) < body-4 {
+			preview = append(preview, pathLabel(s.Project, inner))
+		}
+
+		if s.Directory != "" && s.Directory != s.Project && len(preview) < body-4 {
+			preview = append(preview, "Cwd · "+pathLabel(s.Directory, inner-6))
+		}
+
+		if s.RecapText != "" && c.height >= 12 && c.renameID == "" && len(preview) < body-4 {
+			preview = append(preview, "Recap · "+singleLine(s.RecapText))
 		}
 	}
 
@@ -325,15 +386,30 @@ func (c *sessionBrowser) resumeDetails() []string {
 	return append(preview, detail)
 }
 
+func (c *sessionBrowser) scopeHint() string {
+	if c.allProjects {
+		return "Tab Current project"
+	}
+
+	return "Tab All projects"
+}
+
 func (c *sessionBrowser) resumeView() string {
 	inner, _ := panelSize(c.width, c.height-1)
 
-	title, toggle := "Resume session", "Tab Tree"
-	if c.resumeTree {
-		title, toggle = "Resume session · Tree", "Tab List"
+	title := "Resume session · Current project"
+	if c.allProjects {
+		title = "Resume session · All projects"
 	}
 
-	hint := toggle + " · Enter Resume · Ctrl+R Preview · Ctrl+F Pin · Ctrl+T Rename · Esc Back"
+	toggle := "Shift+Tab Tree"
+
+	if c.resumeTree {
+		title += " · Tree"
+		toggle = "Shift+Tab List"
+	}
+
+	hint := c.scopeHint() + " · " + toggle + " · Enter Resume · Ctrl+R Preview · Ctrl+F Pin · Ctrl+T Rename · Esc Back"
 
 	if c.renameID != "" {
 		hint = "Enter Rename · Ctrl+U Clear · Esc Cancel"
@@ -342,26 +418,41 @@ func (c *sessionBrowser) resumeView() string {
 	return c.choicePanel(c.screenSize, title, c.query, hint, c.resumeDetails(), func(item choice) string { return c.sessionLabel(item, inner-selectionWidth) })
 }
 
-func (c *sessionBrowser) refreshListing(id string, err error) {
+func (c *sessionBrowser) refreshListing(err error) {
 	if err != nil {
 		c.panelNotice = singleLine(err.Error())
 		return
 	}
 
-	list, err := c.source.List()
-	if err != nil {
-		c.panelNotice = singleLine(err.Error())
-		return
-	}
-
-	c.sessions = list
-	c.filter(c.query)
-	c.selectSession(id)
+	c.reload(c.allProjects)
 }
 
-func (c *sessionBrowser) selectSession(id string) {
+func (c *sessionBrowser) reload(all bool) {
+	load := c.source.List
+	if all {
+		load = c.source.ListAll
+	}
+
+	list, err := load()
+	if err != nil {
+		c.panelNotice = singleLine(err.Error())
+		return
+	}
+
+	key := c.selectedKey()
+	c.allProjects = all
+	c.setSessions(list)
+	c.filter(c.query)
+	c.selectSession(key)
+
+	if key != c.selectedKey() {
+		c.renameID, c.renameText = "", ""
+	}
+}
+
+func (c *sessionBrowser) selectSession(key string) {
 	for i, item := range c.menu {
-		if item.value == id {
+		if item.value == key {
 			c.selected = i
 			break
 		}
@@ -396,7 +487,13 @@ func (c *sessionBrowser) renameKey(k tea.KeyMsg) {
 	case tea.KeyEnter:
 		id, title := c.renameID, c.renameText
 		c.renameID, c.renameText = "", ""
-		c.refreshListing(id, c.source.RenameSaved(id, title))
+
+		base, err := c.selectedBase()
+		if err == nil {
+			err = base.RenameSaved(id, title)
+		}
+
+		c.refreshListing(err)
 	case tea.KeyBackspace:
 		if text := []rune(c.renameText); len(text) > 0 {
 			c.renameText = string(text[:len(text)-1])

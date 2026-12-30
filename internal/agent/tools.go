@@ -133,6 +133,10 @@ func parseBash(arguments string) (string, error) {
 }
 
 func (a *Agent) SetServers(servers mcp.Servers) {
+	if a.session != nil {
+		servers = servers.InDirectory(a.session.paths.cwd)
+	}
+
 	a.newTools = func() tools { return mcp.New(servers) }
 	a.remote = a.newTools()
 }

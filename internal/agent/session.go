@@ -42,7 +42,8 @@ type Session struct {
 	stored           int
 	cacheKey         string
 	Messages         []message `json:"messages,omitempty"`
-	root             string    // Fixed to the canonical working directory at OpenSession.
+	primaryRoot      string    // Destination for a pre-grouping worktree selection.
+	root             string    // Storage for the canonical project, shared by linked worktrees.
 	dir              string
 	lock             *os.File
 	selectionErr     error
@@ -52,6 +53,8 @@ type Session struct {
 // sessionMeta is the on-disk contract. Journal messages, writer state,
 // selection reservations and locks never enter session.json.
 type sessionMeta struct {
+	Directory           string            `json:"directory,omitempty"`
+	DirectoryStart      int               `json:"directory_start,omitempty"`
 	Child               *ChildInfo        `json:"agent,omitempty"`
 	ActiveGroup         []string          `json:"active_group,omitempty"`
 	Digest              *recapDigest      `json:"recap,omitempty"`
@@ -93,7 +96,10 @@ type sessionMeta struct {
 	Endpoint            string            `json:"endpoint_hash"`
 }
 
-type projectPaths struct{ cwd, home string }
+type projectPaths struct {
+	cwd, home, project string
+	fallback           bool
+}
 
 // OpenSessionAt binds a session to a project without changing process cwd.
 func OpenSessionAt(home, cwd string, resume bool) (*Session, error) {
@@ -102,14 +108,27 @@ func OpenSessionAt(home, cwd string, resume bool) (*Session, error) {
 		return nil, err
 	}
 
-	cwd, err = filepath.EvalSymlinks(cwd)
+	cwd, err = directory(cwd)
 	if err != nil {
 		return nil, err
 	}
 
-	root := filepath.Join(home, ".local", "share", "toki", "sessions", fmt.Sprintf("%x", sha256.Sum256([]byte(cwd))))
+	project := projectDirectory(cwd)
+	root := projectRoot(home, project)
 
-	base := &Session{root: root, paths: projectPaths{cwd: cwd, home: home}}
+	base := &Session{root: root, paths: projectPaths{cwd: cwd, home: home, project: project}}
+	if info, err := os.Lstat(root); err == nil && info.IsDir() {
+		_ = base.rememberProject()
+	}
+
+	if cwd != project {
+		old := projectRoot(home, cwd)
+		if info, err := os.Lstat(old); err == nil && info.IsDir() {
+			legacy := Session{root: old, paths: projectPaths{project: cwd}}
+			_ = legacy.rememberProject()
+		}
+	}
+
 	if !resume {
 		return base, nil
 	}
@@ -176,11 +195,23 @@ func (current *Session) OpenSaved(name string) (*Session, error) {
 		return nil, errors.New("invalid saved session")
 	}
 
+	if current.primaryRoot != "" {
+		target := Session{root: current.primaryRoot, paths: current.paths}
+		if err := s.moveTo(&target); err != nil {
+			s.Close()
+			return nil, err
+		}
+		// The old worktree's activity order is not comparable with the primary's.
+		_ = os.Remove(filepath.Join(s.dir, "selected"))
+		_ = os.Remove(filepath.Join(s.dir, ".activity-link"))
+	}
+
+	s.restoreDirectory()
 	s.restoreCommands()
 
 	// Capture activity before any explicit selection for the
 	// local welcome-back view, including journals without prompt timestamps.
-	s.previousActivity, _ = sessionUpdated(dir)
+	s.previousActivity, _ = sessionUpdated(s.dir)
 
 	return s, nil
 }
@@ -386,6 +417,12 @@ func (s *Session) create() error {
 
 		return s.acquire()
 	}
+
+	if err := s.rememberProject(); err != nil {
+		return err
+	}
+
+	s.Directory = s.paths.cwd
 
 	dir, err := os.MkdirTemp(s.root, "chat-")
 	if err != nil {

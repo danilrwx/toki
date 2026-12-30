@@ -442,7 +442,11 @@ Toki reads Codex `event_msg` user and agent messages or Pi and Claude user and a
 
 On resume, the transcript shows saved turn errors and warnings about commands that may have run. These local diagnostics are not sent to the model. Toki stores recognized error codes or a generic failure category, not raw server errors.
 
-Sessions belong to the exact working directory, not the Git root. Subdirectories have separate histories; symlinks to the same directory share one.
+Sessions normally belong to the exact working directory. Subdirectories have separate histories; symlinks to the same directory share one. Linked Git worktrees share the primary checkout’s session list. Each chat remembers its own working directory, including subdirectories in a linked worktree. If the linked worktree is removed, Toki warns you and opens the chat in the primary checkout.
+
+Use `/cd PATH` to change the current chat’s working directory permanently, without a fork or a model call. Use an absolute path, a relative path, or `~/...`. Spaces are literal; do not add shell quotes. `/cd` alone shows the directory. Finish running jobs and agents first. The chat keeps its ID and history and moves to the destination project’s list. Toki reloads project instructions and skills. `!cd` only affects a single Bash command.
+
+In `/resume` or `tk -r`, press **Tab** to see all projects, even if the current folder has no chats. Enter opens the chat in its saved directory, not the directory where you started Toki. Older versions only stored a hash of the directory. You can preview these chats under “Unknown folder”. Start Toki once in the original directory to register its path before resuming the chat. For an older linked worktree, select the chat in All projects before removing the worktree. Toki moves the selected chat into the primary checkout’s session list.
 
 - `tk -r` (`--resume`) opens the session picker. Esc exits without creating a chat. Use `--session ID` to open a specific chat. With `--print` or without an interactive terminal, `-r` still resumes the latest saved chat for compatibility.
 - `tk -c` (`--continue`) opens the last active chat or starts a new one. If the chat is locked, Toki opens the picker. With a prompt or `--print`, it reports the lock instead.
@@ -456,7 +460,7 @@ Opening, previewing or closing a chat does not change the default selection. Nei
 
 If the `latest` file is lost, Toki uses numbered activity markers to recover your selection. Background saves and clock differences don't affect the order.
 
-On exit, Toki prints the exact command to reopen the chat, including any custom `--config`. Run it from the same directory.
+On exit, Toki prints the exact command to reopen the chat, including any custom `--config`. The command includes `cd` when needed.
 
 ```sh
 tk --session chat-1234567890      # example ID; use the one printed on exit
@@ -505,11 +509,11 @@ After at least five completed turns and 2,000 characters of new text, Toki sends
 
 ### Session picker
 
-`/session` shows the title, its source, the full ID, model, message count and recap status. If you renamed the chat, it also shows the automatic title.
+`/session` shows the title, its source, working directory, full ID, model, message count and recap status. If you renamed the chat, it also shows the automatic title.
 
 The status line, `/session` and `/resume` use the manual title first, then the saved recap title (the first sentence for older recaps), then a local title from the first prompt, and finally the session ID. Renaming and resetting do not change the ID or send a model request. A new recap updates the automatic title even while a manual title is in use.
 
-`/resume` searches the displayed title, original prompt title, recap title and text, model name and ID. Browsing makes no model requests. To generate a new recap and title, open the chat and run `/recap`.
+`/resume` searches the project and working directory paths, displayed title, original prompt title, recap title and text, model name and ID. Browsing makes no model requests. To generate a new recap and title, open the chat and run `/recap`.
 
 | Key | Action |
 | --- | --- |
@@ -517,7 +521,8 @@ The status line, `/session` and `/resume` use the manual title first, then the s
 | Ctrl+T | Edit the displayed title. Ctrl+U clears it, Enter saves and Esc cancels. |
 | Space | Preview a chat in the unfiltered list |
 | Ctrl+R | Preview the saved recap, last prompt, reply, recent tool calls and usage. Times out after 15 seconds |
-| Tab | Switch between recent chats and the branch tree |
+| Tab | Switch between this project and all projects |
+| Shift+Tab | Switch between recent chats and the branch tree |
 | Esc | Return to the same selection |
 
 In the tree, `├─` and `└─` connect branches to their parent. `↳` means the parent is outside the visible tree. Roots have no marker. `●` marks the current chat and `★` marks pinned chats. The footer names the parent. Wide terminals also show the model and local update time.

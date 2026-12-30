@@ -28,7 +28,7 @@ func (a *Agent) AddSkill(text string) {
 	}
 
 	for i, msg := range a.session.Messages {
-		if msg.Role == "system" && (msg.Content == text || i == 0 && strings.TrimPrefix(msg.Content, prompt) == text) {
+		if i >= a.session.DirectoryStart && msg.Role == "system" && (msg.Content == text || i == 0 && strings.TrimPrefix(msg.Content, prompt) == text) {
 			return
 		}
 	}

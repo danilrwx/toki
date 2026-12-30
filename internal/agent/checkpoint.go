@@ -38,6 +38,8 @@ type checkpointEntry struct {
 
 func (s *Session) inheritCheckpoint(parent *Session) {
 	s.ContextPaused = parent.ContextPaused
+
+	s.DirectoryStart = min(parent.DirectoryStart, len(s.Messages))
 	if parent.summaryEnd() <= len(s.Messages) {
 		s.Summary = parent.Summary
 	}
@@ -146,7 +148,20 @@ func (s *Session) projectionCandidate() Session {
 func (s *Session) projection() []message {
 	// A summary already owns its shortened slice. Apply only checkpoints
 	// in the retained suffix, translating their original journal indexes.
-	history := s.summarized(s.Messages)
+	messages := s.Messages
+	// Keep old workspace instructions in the journal, not in the active prompt.
+	if s.DirectoryStart > 0 && len(messages) > 0 {
+		messages = slices.Clone(messages)
+
+		messages[0].Content = prompt + "\nThe working directory changed. Earlier file and tool observations may no longer apply. Check the current workspace before making changes."
+		for i := 1; i < min(s.DirectoryStart, len(messages)); i++ {
+			if messages[i].Role == "system" {
+				messages[i].Content = "[Previous workspace instructions omitted.]"
+			}
+		}
+	}
+
+	history := s.summarized(messages)
 	end := s.summaryEnd()
 	shift := len(s.Messages) - len(history)
 

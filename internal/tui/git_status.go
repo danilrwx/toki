@@ -17,6 +17,11 @@ import (
 	"github.com/danilrwx/toki/internal/config"
 )
 
+type gitResult struct {
+	dir    string
+	status gitStatus
+}
+
 type gitStatus struct{ branch, worktree, dirty, diff, sync string }
 
 func (c *chat) refreshGit() tea.Cmd {
@@ -34,7 +39,7 @@ func (c *chat) refreshGit() tea.Cmd {
 		ctx, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
 
-		return readGitWidgets(ctx, dir, s)
+		return gitResult{dir, readGitWidgets(ctx, dir, s)}
 	}
 }
 

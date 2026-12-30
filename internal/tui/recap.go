@@ -99,8 +99,7 @@ func (c *chat) endRecap() {
 		} else if job.update.Text() != "" {
 			c.sessions = nil
 			if c.browser != nil {
-				c.browser.refreshListing(c.browser.selectedID(), nil)
-				c.sessions = c.browser.sessions
+				c.browser.reload(c.browser.allProjects)
 			}
 		}
 	}
@@ -118,16 +117,7 @@ type recapResult struct {
 type previewTimeout struct{ panel *sessionPreview }
 
 func (c *sessionBrowser) previewSession() tea.Cmd {
-	if len(c.menu) == 0 {
-		return nil
-	}
-
-	id := c.selectedID()
-	for _, s := range c.sessions {
-		if s.ID != id {
-			continue
-		}
-
+	if s := c.byKey[c.selectedKey()]; s != nil {
 		if c.preview != nil {
 			c.preview.stopRecap()
 		}

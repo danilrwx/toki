@@ -30,6 +30,7 @@ import (
 )
 
 type Server struct {
+	dir         string
 	proxy       string
 	transport   http.RoundTripper
 	authDir     string
@@ -44,6 +45,20 @@ type Server struct {
 	Source      string            `yaml:"-"`
 }
 type Servers map[string]Server
+
+func (servers Servers) InDirectory(dir string) Servers {
+	if dir == "" || len(servers) == 0 {
+		return servers
+	}
+
+	scoped := make(Servers, len(servers))
+	for name, s := range servers {
+		s.dir = dir
+		scoped[name] = s
+	}
+
+	return scoped
+}
 
 func (s Server) WithProxy(proxy string, tr http.RoundTripper) Server {
 	s.proxy, s.transport = proxy, tr

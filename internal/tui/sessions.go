@@ -127,7 +127,19 @@ func (c *chat) showHistory() {
 }
 
 func (c *chat) startAgent(s *agent.Session, model agent.Model, alias string, names []string) (*agent.Agent, error) {
-	instructions, err := c.workspace.Startup(names)
+	w := c.workspace
+
+	changed := s.WorkingDirectory() != c.cfg.Paths.Project
+	if changed {
+		var err error
+
+		w, err = c.prepareDirectory(s.WorkingDirectory())
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	instructions, err := w.Startup(names)
 	if err != nil {
 		return nil, err
 	}
@@ -137,17 +149,21 @@ func (c *chat) startAgent(s *agent.Session, model agent.Model, alias string, nam
 		return nil, err
 	}
 
+	if changed {
+		c.useDirectory(s.WorkingDirectory(), w)
+	}
+
 	c.startupSkills = names
 
 	return a, nil
 }
 
-func (c *chat) resume(id, chosen string) error {
+func (c *chat) resumeFrom(base *agent.Session, id, chosen string) error {
 	if err := c.saveDraft(); err != nil {
 		return err
 	}
 
-	next, err := c.agent.Session().OpenSaved(id)
+	next, err := base.OpenSaved(id)
 	if err != nil {
 		return err
 	}
@@ -161,6 +177,7 @@ func (c *chat) resume(id, chosen string) error {
 		next.Close()
 		c.setInput("/model ")
 		c.importChatID = id
+		c.importProject = next.ProjectDirectory()
 
 		return nil
 	}
@@ -185,7 +202,18 @@ func (c *chat) resume(id, chosen string) error {
 		return err
 	}
 
+	changed := next.WorkingDirectory() != c.agent.Session().WorkingDirectory()
 	c.open(a)
+
+	if changed || next.DirectoryFallback() {
+		label := "Directory · "
+		if next.DirectoryFallback() {
+			label = "Worktree unavailable · using "
+		}
+
+		c.add(label + singleLine(next.WorkingDirectory()))
+	}
+
 	c.resumeRecap(time.Now())
 
 	return nil
@@ -214,11 +242,19 @@ func (c *chat) browserKey(k tea.KeyMsg) tea.Cmd {
 		}
 
 		if id := b.selectedID(); id != "" {
+			base, err := b.selectedBase()
+			if err != nil {
+				b.panelNotice = singleLine(err.Error())
+				return nil
+			}
+
 			c.recordSlashUsage("/resume", time.Now())
 			c.restoreDraft()
 
-			if err := c.resume(id, ""); err != nil {
+			if err := c.resumeFrom(base, id, ""); err != nil {
 				c.add("! " + err.Error())
+			} else {
+				return c.refreshGit()
 			}
 		}
 	}
@@ -267,7 +303,7 @@ func (c *chat) showSession() {
 	s := c.agent.Session()
 	title := s.DisplayTitle()
 
-	info := fmt.Sprintf("Title       %s\nSource      %s", singleLine(title.Text), title.Source)
+	info := fmt.Sprintf("Title       %s\nSource      %s\nDirectory   %s", singleLine(title.Text), title.Source, singleLine(s.WorkingDirectory()))
 	if title.Source == agent.TitleManual {
 		auto := s.AutoTitle()
 		info += fmt.Sprintf("\nAuto title  %s (%s)", singleLine(auto.Text), auto.Source)

@@ -76,9 +76,15 @@ func (c *chat) selectModel(arg string) tea.Cmd {
 			return nil
 		}
 
+		project := c.importProject
 		c.restoreDraft()
 
-		if err := c.resume(id, alias); err != nil {
+		base, err := c.agent.Session().ProjectBase(project)
+		if err == nil {
+			err = c.resumeFrom(base, id, alias)
+		}
+
+		if err != nil {
 			c.add("! " + err.Error())
 		}
 

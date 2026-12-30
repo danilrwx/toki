@@ -44,7 +44,8 @@ var commands = []choice{
 	{"/logout", "Remove a saved credential"},
 	{"/skills", "Attach or toggle a skill"},
 	{"/mcp", "MCP servers and sign-in"},
-	{"/resume", "Choose a saved session"},
+	{"/resume", "Choose a saved session · Tab for all projects"},
+	{"/cd", "Show or change this session’s working directory"},
 	{"/prompts", "Browse reusable prompts"},
 	{"/export", "Save conversation as Markdown or HTML"},
 	{"/session", "Current session and model"},
@@ -122,6 +123,7 @@ func (c *chat) suggest() {
 
 	if !c.modelMenu() {
 		c.importChatID = ""
+		c.importProject = ""
 	}
 
 	if !strings.HasPrefix(text, "/skills ") {

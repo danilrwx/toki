@@ -226,13 +226,22 @@ func sessionRank(s agent.Summary, query string) int {
 		return best
 	}
 
-	for _, field := range []string{s.Alias, s.ID, "#" + shortSessionID(s.ID), s.Updated.Local().Format("02 Jan 15:04"), s.RecapText, s.SuggestedTitle, s.OriginalTitle} {
+	for _, field := range []string{s.Alias, s.ID, "#" + shortSessionID(s.ID), s.Updated.Local().Format("02 Jan 15:04"), s.RecapText, s.SuggestedTitle, s.OriginalTitle, s.Project, s.Directory} {
 		if n := rank(field, query); n >= 0 && (best < 0 || n < best) {
 			best = n
 		}
 	}
 
 	return best
+}
+
+// Menu keys are private to the browser. Saved IDs and @@ references stay local.
+func sessionKey(project, id string) string {
+	if project == "" || id == "" {
+		return id
+	}
+
+	return project + "\x00" + id
 }
 
 func sessionChoices(list []agent.Summary, query string, tree, reference bool) []choice {
@@ -259,8 +268,12 @@ func sessionChoices(list []agent.Summary, query string, tree, reference bool) []
 	}
 
 	for _, s := range list {
-		if reference && s.Current {
-			continue
+		if reference {
+			if s.Current {
+				continue
+			}
+			// @@ completion is local; a path match would include every chat here.
+			s.Project, s.Directory = "", ""
 		}
 
 		score := sessionRank(s, query)
@@ -278,7 +291,7 @@ func sessionChoices(list []agent.Summary, query string, tree, reference bool) []
 			title = singleLine(label + s.Title)
 		}
 
-		matches[score] = append(matches[score], choice{s.ID, title})
+		matches[score] = append(matches[score], choice{sessionKey(s.Project, s.ID), title})
 	}
 
 	return slices.Concat(matches[:]...)
@@ -296,8 +309,9 @@ func sessionTree(list []agent.Summary, query string) []choice {
 			continue
 		}
 
-		visible[s.ID] = true
-		children[s.Parent] = append(children[s.Parent], s)
+		visible[sessionKey(s.Project, s.ID)] = true
+		parent := sessionKey(s.Project, s.Parent)
+		children[parent] = append(children[parent], s)
 	}
 
 	rows := make([]choice, 0, len(visible))
@@ -306,11 +320,12 @@ func sessionTree(list []agent.Summary, query string) []choice {
 	var walk func(agent.Summary, string, string)
 
 	walk = func(s agent.Summary, connector, indent string) {
-		if seen[s.ID] {
+		key := sessionKey(s.Project, s.ID)
+		if seen[key] {
 			return
 		}
 
-		seen[s.ID] = true
+		seen[key] = true
 
 		title := singleLine(s.Title)
 		if title == "" {
@@ -331,14 +346,14 @@ func sessionTree(list []agent.Summary, query string) []choice {
 			title += " · Draft"
 		}
 
-		rows = append(rows, choice{s.ID, connector + title})
+		rows = append(rows, choice{key, connector + title})
 
 		// Keep the nearest ancestor guides visible on deeply nested branches.
 		if utf8.RuneCountInString(indent) > 18 {
 			indent = "…  " + string([]rune(indent)[6:])
 		}
 
-		kids := children[s.ID]
+		kids := children[key]
 		for i, kid := range kids {
 			if i == len(kids)-1 {
 				walk(kid, indent+"└─ ", indent+"   ")
@@ -348,7 +363,7 @@ func sessionTree(list []agent.Summary, query string) []choice {
 		}
 	}
 	for _, s := range list {
-		if visible[s.ID] && !visible[s.Parent] {
+		if visible[sessionKey(s.Project, s.ID)] && !visible[sessionKey(s.Project, s.Parent)] {
 			marker := ""
 			if s.Parent != "" {
 				marker = "↳ "
@@ -359,7 +374,8 @@ func sessionTree(list []agent.Summary, query string) []choice {
 	}
 	// Retain imported cycles without visiting a session twice.
 	for _, s := range list {
-		if visible[s.ID] && !seen[s.ID] {
+		key := sessionKey(s.Project, s.ID)
+		if visible[key] && !seen[key] {
 			walk(s, "↳ ", "")
 		}
 	}
@@ -367,24 +383,29 @@ func sessionTree(list []agent.Summary, query string) []choice {
 	return rows
 }
 
-func (c *choiceList) groupSessions(list []agent.Summary, now time.Time, pins bool, query string) time.Time {
+func (c *choiceList) groupSessions(list []agent.Summary, now time.Time, browser bool, query string) time.Time {
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	yesterday := today.AddDate(0, 0, -1)
 	week := today.AddDate(0, 0, -7)
 
 	groups := make(map[string]string, len(list))
 	for _, s := range list {
+		key := s.ID
+		if browser {
+			key = sessionKey(s.Project, s.ID)
+		}
+
 		switch {
-		case pins && s.Pinned:
-			groups[s.ID] = "Pinned"
+		case browser && s.Pinned:
+			groups[key] = "Pinned"
 		case !s.Updated.Before(today):
-			groups[s.ID] = "Today"
+			groups[key] = "Today"
 		case !s.Updated.Before(yesterday):
-			groups[s.ID] = "Yesterday"
+			groups[key] = "Yesterday"
 		case !s.Updated.Before(week):
-			groups[s.ID] = "2–7 days ago"
+			groups[key] = "2–7 days ago"
 		default:
-			groups[s.ID] = "Older"
+			groups[key] = "Older"
 		}
 	}
 

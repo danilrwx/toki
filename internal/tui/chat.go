@@ -117,6 +117,7 @@ type chat struct {
 	statsPanel        *statsPanel
 	lastAnswer        string
 	importChatID      string
+	importProject     string
 	nextModel         *modelChoice
 	nextEffort        *string
 	nextTitle         *string
@@ -556,9 +557,16 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.lastActive = time.Now()
 		c.notices.focusKnown = true
 		c.notices.focused = false
-	case gitStatus:
+	case gitResult:
 		checked := c.checkingGit
-		c.git, c.checkingGit = m, nil
+
+		c.checkingGit = nil
+		if m.dir != c.cfg.Paths.Project {
+			cmd = c.refreshGit()
+			break
+		}
+
+		c.git = m.status
 		// A widget enabled during a Git check may need data that was not requested.
 		if checked != nil {
 			current := c.displayStatusline()

@@ -58,7 +58,7 @@ func (c *chat) mcpMenu(arg string) tea.Cmd {
 	}
 
 	if action == "tools" {
-		ctx, servers := c.ctx, c.cfg.Servers
+		ctx, servers := c.ctx, c.cfg.Servers.InDirectory(c.agent.Session().WorkingDirectory())
 
 		return func() tea.Msg {
 			var b strings.Builder

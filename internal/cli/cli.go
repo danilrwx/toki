@@ -123,7 +123,7 @@ func (r sessionRequest) open(ctx context.Context, paths appPaths, in, out *os.Fi
 }
 
 func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *os.File) error {
-	home, cwd, root := paths.Home, paths.Project, paths.Config
+	home, root := paths.Home, paths.Config
 	out, log := c.Writer, c.ErrWriter
 	print := c.Bool("print")
 	alias, sessionID, names := c.String("model"), c.String("session"), c.StringSlice("skill")
@@ -144,8 +144,6 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 	}
 
 	cfg.NoColor = c.Bool("no-color") || os.Getenv("NO_COLOR") != ""
-	workspace := skills.Discover(filepath.Join(root, "skills"), home, cwd)
-	workspace.Usage = skills.UsageStore{Path: filepath.Join(paths.Cache, "toki", "skill-usage.json")}
 
 	info, err := in.Stat()
 	if err != nil {
@@ -189,7 +187,13 @@ func (paths appPaths) conversation(ctx context.Context, c *command.Command, in *
 		return err
 	}
 
-	workspace.Usage.Chat = session.ID()
+	cfg.Paths.Project = session.WorkingDirectory()
+	workspace := skills.Discover(filepath.Join(root, "skills"), home, cfg.Paths.Project)
+
+	workspace.Usage = skills.UsageStore{Path: filepath.Join(paths.Cache, "toki", "skill-usage.json"), Chat: session.ID()}
+	if session.DirectoryFallback() {
+		fmt.Fprintf(log, "Worktree unavailable · using %s\n", cfg.Paths.Project)
+	}
 
 	resume := session.Saved()
 	defer session.Close()
@@ -414,7 +418,20 @@ func printResume(w io.Writer, s *agent.Session, config string) {
 		return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
 	}
 
-	command := quote(bin) + " --session " + s.ID()
+	prefix := ""
+	if cwd, err := os.Getwd(); err == nil && cwd != s.ProjectDirectory() && s.ProjectDirectory() != "" {
+		prefix = "cd -- " + quote(s.ProjectDirectory()) + " && "
+
+		if strings.ContainsRune(bin, filepath.Separator) && !filepath.IsAbs(bin) {
+			bin = filepath.Join(cwd, bin)
+		}
+
+		if config != "" && !filepath.IsAbs(config) {
+			config = filepath.Join(cwd, config)
+		}
+	}
+
+	command := prefix + quote(bin) + " --session " + s.ID()
 	if config != "" {
 		command += " --config " + quote(config)
 	}

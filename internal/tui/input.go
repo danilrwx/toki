@@ -107,7 +107,12 @@ func (c *chat) filesMenu(text string) {
 	if c.files == nil {
 		c.files = []choice{}
 
-		err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		root := c.agent.Session().WorkingDirectory()
+		if root == "" {
+			root = "."
+		}
+
+		err := fs.WalkDir(os.DirFS(root), ".", func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				if path == "." {
 					return err
