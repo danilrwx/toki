@@ -418,3 +418,18 @@ func TestScrollLinesSetting(t *testing.T) {
 		t.Fatalf("one wheel event scrolled %d rows, want 1", moved)
 	}
 }
+
+func TestRecapSetting(t *testing.T) {
+	c := testChat(t)
+
+	c.cfg.Recap.Enabled = true
+	for _, on := range []bool{false, true} {
+		c.setInput("/settings recap " + onOff(on))
+		c.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+		saved, err := c.cfg.Paths.Inspect(c.cfg.Path)
+		if err != nil || saved.Recap.Enabled != on || c.cfg.Recap.Enabled != on {
+			t.Fatal(err, c.View())
+		}
+	}
+}

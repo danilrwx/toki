@@ -33,7 +33,7 @@ func (c *chat) startRecap(force bool) tea.Cmd {
 	if force {
 		switch {
 		case !c.cfg.Recap.Enabled:
-			return c.showNotice("Set recap.enabled to true to use /recap")
+			return c.showNotice("Enable recaps with /settings recap on")
 		case c.cancel != nil:
 			return c.showNotice("Wait for the current operation to finish")
 		case c.recapJob != nil:

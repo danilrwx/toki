@@ -45,3 +45,31 @@ func TestRecapRouting(t *testing.T) {
 		t.Fatal("missing explicit model")
 	}
 }
+
+func TestRecapDefaults(t *testing.T) {
+	active := agent.Model{ID: "current", Provider: "work", URL: "https://example.test", KeyEnv: "TEST_KEY"}
+
+	for _, doc := range []string{"{}", "recap: {interval: 2}"} {
+		cfg, err := (File{}).decode("fixture", []byte(doc))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if m, ok := cfg.RecapModel(active); !ok || m.ID != active.ID || m.URL != active.URL || m.KeyEnv != active.KeyEnv || cfg.Recap.AllowOtherConnection {
+			t.Fatal("default recap must stay on the active connection")
+		}
+
+		if m, ok := cfg.RecapModel(agent.Model{ID: "test", ChatGPT: true, Provider: "sub"}); !ok || m.ID != "gpt-6-luna" || m.Provider != "sub" {
+			t.Fatal("subscription recap route")
+		}
+	}
+
+	cfg, err := (File{}).decode("fixture", []byte("recap: {enabled: false}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := cfg.RecapModel(active); ok {
+		t.Fatal("explicit opt-out ignored")
+	}
+}

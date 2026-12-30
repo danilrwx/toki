@@ -171,6 +171,7 @@ const MaxScrollLines = 10
 
 func (cfg File) decode(config string, data []byte) (File, error) {
 	cfg.Agents = agent.DefaultDelegation()
+	cfg.Recap.Enabled = true
 	cfg.UI.BackgroundOnSteer = true
 	cfg.UI.ScrollLines = 3
 	dec := yaml.NewDecoder(bytes.NewReader(data))

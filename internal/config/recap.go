@@ -36,7 +36,7 @@ func (cfg File) RecapModel(active agent.Model) (agent.Model, bool) {
 	}
 
 	if cfg.Recap.Model == "" {
-		return agent.Model{}, false
+		return active, active.ID != ""
 	}
 
 	m, _, err := cfg.SelectModel(cfg.Recap.Model)

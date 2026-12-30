@@ -17,6 +17,11 @@ default: work
 # context:
 #   image_resolution: auto # fit screenshots within 1920×1080 (portrait: 1080×1920) or use original
 
+# recap:
+#   enabled: true # background recaps and short titles in the TUI use model quota
+#   interval: 5 # completed turns, with at least 2,000 new characters
+#   allow_other_connection: false
+
 # autonomy:
 #   mode: persistent # default; use normal to skip reviews after tool use
 #   max_continuations: 3 # extra reviews still count toward the turn limit

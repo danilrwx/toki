@@ -31,6 +31,7 @@ const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
 	"autonomy":                "Autonomy mode",
+	"recap":                   "Recaps and titles",
 	"scroll_lines":            "Scroll lines",
 	"image_resolution":        "Image resolution",
 	"agent_max_cost_usd":      "Agent cost (USD)",
@@ -134,6 +135,7 @@ func (c *chat) settingsMenu(query string) {
 		{"extended", onOff(c.cfg.Context.AllowsExtended())},
 		{"image_resolution", cmp.Or(c.cfg.Context.ImageResolution, "auto")},
 		{"autonomy", autonomy},
+		{"recap", onOff(c.cfg.Recap.Enabled)},
 		{"resume", onOff(c.cfg.UI.ResumeLastViewed)},
 		{"discovery", cmp.Or(c.cfg.Skills.Discovery, "compact")},
 		{"environment", inherit},
@@ -190,6 +192,9 @@ func (c *chat) settingsMenu(query string) {
 		case "model", "effort":
 			c.commandChoices("/"+name, q, prefix)
 			return
+		case "recap":
+			current = onOff(c.cfg.Recap.Enabled)
+			items = []choice{{"on", "Refresh the recap and title · may cost money"}, {"off", "Disable manual and background recaps"}}
 		case "autonomy":
 			current = autonomy
 			items = []choice{{"normal", "Stop at the final answer"}, {"persistent", "Review work against your goal and continue if needed"}}
@@ -214,7 +219,7 @@ func (c *chat) settingsMenu(query string) {
 			items = []choice{{"auto", "Provider default"}, {"in-memory", "Request in-memory caching"}, {"24h", "Request extended retention"}}
 		case "keepalive":
 			current = keep
-			items = []choice{{"off", "No background requests"}, {"on", "Smart · may use quota or incur charges"}}
+			items = []choice{{"off", "No background cache refreshes"}, {"on", "Smart · may use quota or incur charges"}}
 		case "after":
 			current = delay
 
@@ -450,6 +455,16 @@ func (c *chat) settings(arg string) tea.Cmd {
 		}
 	} else {
 		switch name {
+		case "recap":
+			enabled := value == "on"
+			if !save("recap", "enabled", enabled) {
+				return nil
+			}
+
+			c.cfg.Recap.Enabled = enabled
+			if !enabled {
+				c.endRecap()
+			}
 		case "autonomy":
 			if c.cancel != nil {
 				c.settingNotice("Wait for the active turn to finish")

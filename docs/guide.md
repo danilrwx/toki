@@ -493,18 +493,18 @@ After 30 minutes away, resuming a session or returning to an idle chat shows a s
 
 Run `/recap` to refresh and display the recap immediately, even after one completed turn. It uses the same model and budget as automatic updates. If an update is running, the command shows its result without a second request.
 
-To enable manual and background recaps, opt in at the top level of the config:
+Manual and background recaps are enabled by default in interactive chats. Each recap generates a short title in the same request, without replacing a manual title. These requests use quota and can cost money. Use `/settings recap off` to disable both, or `/settings recap on` to re-enable them. To adjust the defaults:
 
 ```yaml
 recap:
   enabled: true
-  model: mini
+  # model: mini  # optional same-connection alias for API chats
   interval: 5
   max_input_tokens: 1000
   max_output_tokens: 150
 ```
 
-By default, ChatGPT and Codex subscriptions use `gpt-6-luna` on the active account. Other connections require an explicit model alias or ID on the same connection. Set `recap.allow_other_connection: true` to send recap excerpts from all chats, including subscription chats, to the provider selected by `recap.model`. That provider can charge for these requests. Toki does not switch providers on failure. A new operation cancels a pending recap.
+By default, ChatGPT and Codex subscriptions use `gpt-6-luna` on the active account. Other connections use the active chat model unless you specify `recap.model` on the same connection. Set `recap.allow_other_connection: true` to send recap excerpts from all chats, including subscription chats, to the provider selected by `recap.model`. That provider can charge for these requests. Toki does not switch providers on failure. A new operation cancels a pending recap.
 
 After at least five completed turns and 2,000 characters of new text, Toki sends the previous recap and excerpts from the latest five prompts and final answers. The interval is configurable. The request excludes tool calls, tool results, images and the main system prompt. The input budget uses an estimate of four characters per token. On Codex the output budget is a prompt instruction, not a hard API limit. The recap stays in local session metadata, outside the conversation. On return Toki shows the saved recap and, if newer, the last answer. Without a saved recap it shows the local exchange.
 
@@ -773,7 +773,7 @@ limits:
 
 cache:
   retention: auto      # default: omit the field; optional: in-memory or 24h
-  keepalive: true      # default: smart refresh; false disables background model requests
+  keepalive: true      # default: smart refresh; false disables background cache refreshes
   # after: 4m          # override refresh delay (1m to <24h)
   # max_idle: 30m      # stop refreshing this long after the last user turn
   # warn_after: 0s     # disable local reminders

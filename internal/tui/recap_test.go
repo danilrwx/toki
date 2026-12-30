@@ -252,3 +252,52 @@ func TestEditLongPromptTitle(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestAutomaticTitleWithoutRecapConfig(t *testing.T) {
+	var calls atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) <= 5 {
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}]}`)
+			return
+		}
+
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), "Title:") || !strings.Contains(string(body), `"model":"active"`) {
+			t.Error("missing title request or wrong model")
+		}
+
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"Title: `+strings.Repeat("я", 60)+`\nКраткое описание"},"finish_reason":"stop"}]}`)
+	}))
+	defer server.Close()
+
+	c := localChat(t)
+
+	cfg, err := c.cfg.Paths.Inspect(c.cfg.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c.cfg.Recap = cfg.Recap
+	if err := c.agent.ApproveConnection("main", agent.Model{ID: "active", URL: server.URL, NoAuth: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 5 {
+		if _, err := c.agent.Turn(t.Context(), strings.Repeat("задача ", 65)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cmd := c.startRecap(false)
+	if cmd == nil {
+		t.Fatal("automatic recap not scheduled")
+	}
+
+	c.Update(cmd())
+
+	title := c.agent.Session().DisplayTitle()
+	if title.Source != agent.TitleRecap || title.Text != strings.Repeat("я", 50) || calls.Load() != 6 {
+		t.Fatal(title, calls.Load())
+	}
+}
