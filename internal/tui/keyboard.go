@@ -117,8 +117,19 @@ func (c *chat) shortcutLabel(fallback string, actions ...string) string {
 	return strings.Join(keys, "/")
 }
 
+func (c *chat) queueShortcut() string {
+	queue := c.shortcutLabel("", config.Queue, config.SendOrQueue)
+	if c.cfg.UI.KeymapName() == "codex" {
+		queue = strings.TrimSuffix("Tab/"+queue, "/")
+	} else if queue == "" {
+		queue = "/queue"
+	}
+
+	return queue
+}
+
 func (c *chat) queueShortcutHint() string {
-	return c.shortcutLabel("/steer", config.SendOrSteer) + " Redirect this task · " + c.shortcutLabel("/queue", config.Queue, config.SendOrQueue) + " Queue next task"
+	return c.shortcutLabel("/steer", config.SendOrSteer) + " Redirect this task · " + c.queueShortcut() + " Queue next task"
 }
 
 func (c *chat) newlineHint() string {
@@ -200,13 +211,6 @@ func (c *chat) keyboardBack(key string) {
 
 func (c *chat) keyboardSetting(value string) {
 	key, action, sub := strings.Cut(value, " ")
-	next := c.cfg
-
-	next.UI.Keybindings = maps.Clone(c.cfg.UI.Keybindings)
-	if next.UI.Keybindings == nil {
-		next.UI.Keybindings = make(config.Keybindings)
-	}
-
 	switch key {
 	case "test":
 		c.keyboardBack(key)
@@ -214,32 +218,35 @@ func (c *chat) keyboardSetting(value string) {
 
 		return
 	case "reset":
-		var defaults config.File
-		for _, k := range config.ComposerKeys {
-			next.UI.Keybindings[k] = defaults.KeyAction(k)
-		}
-	default:
-		if !sub {
-			c.setInput(keyboardPrefix + key + " ")
+		if err := c.cfg.ResetKeybindings(); err != nil {
+			c.panelNotice = "Not saved: " + singleLine(err.Error())
 			return
 		}
 
-		next.UI.Keybindings[key] = action
+		c.keyboardBack(key)
+
+		return
 	}
 
+	if !sub {
+		c.setInput(keyboardPrefix + key + " ")
+		return
+	}
+
+	next := c.cfg
+
+	next.UI.Keybindings = maps.Clone(c.cfg.UI.Keybindings)
+	if next.UI.Keybindings == nil {
+		next.UI.Keybindings = make(config.Keybindings)
+	}
+
+	next.UI.Keybindings[key] = action
 	if err := next.ValidateKeybindings(); err != nil {
 		c.panelNotice = err.Error()
 		return
 	}
 
-	var err error
-	if key == "reset" {
-		err = c.cfg.SaveSetting("ui", "keybindings", next.UI.Keybindings)
-	} else {
-		err = c.cfg.SaveSetting("ui.keybindings", key, action)
-	}
-
-	if err != nil {
+	if err := c.cfg.SaveSetting("ui.keybindings", key, action); err != nil {
 		c.panelNotice = "Not saved: " + singleLine(err.Error())
 		return
 	}
@@ -260,17 +267,93 @@ func (c *chat) testShortcut(k tea.KeyMsg) {
 
 	if key := composerBinding(k); key != "" {
 		c.keyboardTest = keyNames[key] + " · " + actionNames[c.cfg.KeyAction(key)]
-	} else if k.Type == tea.KeyRunes {
-		c.keyboardTest = "Text input · not a message shortcut"
+	} else if k.String() == "shift+tab" && c.cfg.UI.KeymapName() == "pi" {
+		c.keyboardTest = "Shift+Tab · Cycle reasoning"
+	} else if k.String() == "tab" && c.cfg.UI.KeymapName() == "codex" {
+		c.keyboardTest = "Tab · Queue while answering"
 	} else {
-		c.keyboardTest = k.String() + " · not a message shortcut"
+		switch c.profileKey(k).String() {
+		case "alt+c":
+			c.keyboardTest = k.String() + " · Copy last answer"
+		case "alt+pgup", "alt+pgdown":
+			c.keyboardTest = k.String() + " · Jump between prompts"
+		case "ctrl+p":
+			c.keyboardTest = k.String() + " · Models"
+		case "ctrl+o":
+			c.keyboardTest = k.String() + " · Tool calls"
+		case "up", "down":
+			c.keyboardTest = k.String() + " · History"
+		default:
+			if k.Type == tea.KeyRunes {
+				c.keyboardTest = "Text input · not a message shortcut"
+			} else {
+				c.keyboardTest = k.String() + " · not a message shortcut"
+			}
+		}
 	}
 }
 
+// Translate draft shortcuts to the existing Toki handlers, never inside a menu.
+func (c *chat) profileKey(k tea.KeyMsg) tea.KeyMsg {
+	profile := c.cfg.UI.KeymapName()
+	switch profile {
+	case "pi":
+		switch k.String() {
+		case "ctrl+l":
+			return tea.KeyMsg{Type: tea.KeyCtrlP}
+		case "ctrl+x":
+			return tea.KeyMsg{Type: tea.KeyRunes, Alt: true, Runes: []rune{'c'}}
+		case "ctrl+shift+up":
+			return tea.KeyMsg{Type: tea.KeyPgUp, Alt: true}
+		case "ctrl+shift+down":
+			return tea.KeyMsg{Type: tea.KeyPgDown, Alt: true}
+		}
+	case "codex", "claude":
+		switch k.String() {
+		case "alt+m":
+			return tea.KeyMsg{Type: tea.KeyCtrlP}
+		case "ctrl+p":
+			return tea.KeyMsg{Type: tea.KeyUp}
+		case "ctrl+n":
+			return tea.KeyMsg{Type: tea.KeyDown}
+		case "ctrl+t":
+			if profile == "codex" {
+				return tea.KeyMsg{Type: tea.KeyCtrlO}
+			}
+		}
+	}
+
+	return k
+}
+
+func (c *chat) modelShortcut() string {
+	switch c.cfg.UI.KeymapName() {
+	case "pi":
+		return "Ctrl+L"
+	case "codex", "claude":
+		return "Alt+M"
+	default:
+		return "Ctrl+P"
+	}
+}
+
+func (c *chat) keymapHelp() string {
+	tools, history := "Ctrl+O", "↑↓"
+
+	switch c.cfg.UI.KeymapName() {
+	case "codex":
+		tools, history = "Ctrl+T/Ctrl+O", "Ctrl+P/N"
+	case "claude":
+		history = "Ctrl+P/N"
+	}
+
+	return c.modelShortcut() + " models · " + tools + " tools · " + history + " history"
+}
+
 func (c *chat) keyboardView() string {
-	title := "Settings / Keyboard"
+	title := "Settings / Keyboard · " + c.cfg.UI.KeymapName()
 	query := strings.TrimPrefix(c.editor.Value(), keyboardPrefix)
-	help := "Enter always confirms menus and commands."
+	help := c.keymapHelp()
 
 	if key, q, sub := strings.Cut(query, " "); sub {
 		title += " / " + keyNames[key]

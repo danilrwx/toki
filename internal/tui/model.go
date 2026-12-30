@@ -229,6 +229,45 @@ func (c *chat) modelLevel(alias string) string {
 	return "default"
 }
 
+// Cycle the active model's effort without consuming the draft. During a
+// reply, the session writer owns the current settings until the turn ends.
+func (c *chat) cycleDraftEffort() tea.Cmd {
+	if c.agent.Session().Alias == "" || c.cancel != nil && c.operation != answering {
+		return nil
+	}
+
+	levels, current := c.efforts(), c.currentEffort()
+	if c.nextModel != nil {
+		levels = effortLevels(c.nextModel.model)
+		current = c.nextModel.model.Reasoning
+	}
+
+	if c.nextEffort != nil {
+		current = *c.nextEffort
+	}
+
+	if len(levels) < 2 {
+		return c.showNotice("No reasoning levels available")
+	}
+
+	label := levels[(max(0, slices.Index(levels, current))+1)%len(levels)]
+	if c.cancel != nil {
+		c.nextEffort = &label
+		return c.showNotice("Next reasoning · " + label)
+	}
+
+	effort := label
+	if effort == "default" {
+		effort = ""
+	}
+
+	if err := c.agent.SetEffort(effort); err != nil {
+		return c.showNotice("Reasoning not saved · " + singleLine(err.Error()))
+	}
+
+	return c.showNotice("Reasoning · " + label)
+}
+
 func (c *chat) cycleEffort(step int) {
 	alias := strings.TrimPrefix(c.menu[c.selected].value, "/model ")
 	levels := effortLevels(c.cfg.Models[alias])

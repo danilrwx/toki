@@ -17,10 +17,11 @@ package tui
 import (
 	"context"
 	"errors"
-	"io"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,8 +29,21 @@ import (
 )
 
 func TestIdleCacheRefresh(t *testing.T) {
+	for _, cached := range []int{9500, 0} {
+		t.Run(fmt.Sprint(cached), func(t *testing.T) { checkIdleCacheRefresh(t, cached) })
+	}
+}
+
+func checkIdleCacheRefresh(t *testing.T, cached int) {
+	var calls atomic.Int32
+
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":10000,"input_tokens_details":{"cached_tokens":9500},"output_tokens":10}}}`+"\n\n")
+		read := 9500
+		if calls.Add(1) > 1 {
+			read = cached
+		}
+
+		_, _ = fmt.Fprintf(w, `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":10000,"input_tokens_details":{"cached_tokens":%d},"output_tokens":10}}}`+"\n\n", read)
 	}))
 	defer srv.Close()
 
@@ -59,13 +73,28 @@ func TestIdleCacheRefresh(t *testing.T) {
 		t.Fatal("missing or overlapping refresh")
 	}
 
-	c.Update(cmd())
+	result := cmd()
+
+	c.Update(tick{})
+	c.Update(result)
 
 	if c.operation == refreshingCache || c.cancel != nil || c.refreshIdle(now.Add(23*time.Hour)) != nil {
 		t.Fatal("rearmed refresh")
 	}
 
 	report := c.cacheReport()
+	if cached == 0 {
+		if len(c.thread) != 1 || !strings.Contains(c.thread[0].text, "Cache miss (keepalive)") || !strings.Contains(report, "Cached 9500 → 0 · gap 23h") || !strings.Contains(report, "Changed: tool choice") {
+			t.Fatal(c.thread, report)
+		}
+
+		return
+	}
+
+	if len(c.thread) != 0 {
+		t.Fatal(c.thread)
+	}
+
 	for _, want := range []string{"24h requested", "20020 total", "1020 without cache read", "Of which refreshes · 1 requests"} {
 		if !strings.Contains(report, want) {
 			t.Fatal(report)
@@ -92,14 +121,22 @@ func TestCacheRefreshMessages(t *testing.T) {
 
 func TestCacheAlertDiagnosis(t *testing.T) {
 	p := agent.PrefixReport{Known: true, Model: true, Tools: true, Key: true, Instructions: true, AppendOnly: true}
-	if got := prefixChanges(p); got != "Local prefix stable · cause unknown" {
+	if got := cacheDiagnosis(agent.CacheAlert{Prefix: p}); got != "Local prefix stable · likely provider-side" {
+		t.Fatal(got)
+	}
+
+	if got := cacheDiagnosis(agent.CacheAlert{Prefix: p, LongGap: true}); got != "Local prefix stable · cache likely expired" {
+		t.Fatal(got)
+	}
+
+	if got := cacheDiagnosis(agent.CacheAlert{Prefix: agent.PrefixReport{Known: true, First: true}, LongGap: true}); got != "Previous prefix unavailable · cause unknown" {
 		t.Fatal(got)
 	}
 
 	p.AppendOnly = false
 
 	p.Compacted = true
-	if got := prefixChanges(p); got != "Changed: history (context compacted)" {
+	if got := cacheDiagnosis(agent.CacheAlert{Prefix: p, LongGap: true}); got != "Changed: history (context compacted)" {
 		t.Fatal(got)
 	}
 
@@ -108,7 +145,7 @@ func TestCacheAlertDiagnosis(t *testing.T) {
 	p.Tools = false
 
 	p.Added = []string{"tool_call"}
-	if got := prefixChanges(p); got != "Changed: tools +tool_call" {
+	if got := cacheDiagnosis(agent.CacheAlert{Prefix: p, LongGap: true}); got != "Changed: tools +tool_call" {
 		t.Fatal(got)
 	}
 }

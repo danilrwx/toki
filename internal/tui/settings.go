@@ -47,6 +47,7 @@ var settingLabels = map[string]string{
 	"agent_timeout":           "Agent timeout",
 
 	"discovery":           "Skill discovery",
+	"profile":             "Profiles",
 	"appearance":          "Appearance",
 	"ibis_shortcut":       "Toki game shortcut",
 	"keyboard":            "Keyboard",
@@ -127,6 +128,7 @@ func (c *chat) settingsMenu(query string) {
 		{"transparent_background", onOff(c.cfg.UI.TransparentBackground)},
 		{"statusline", "→"},
 		{"appearance", "→"},
+		{"profile", c.cfg.UI.ProfileName()},
 		{"retention", retention},
 		{"keepalive", keepLabel},
 		{"after", delayLabel},
@@ -317,6 +319,9 @@ func (c *chat) settings(arg string) tea.Cmd {
 			}
 
 			c.cfg.UI.ResumeLastViewed = !c.cfg.UI.ResumeLastViewed
+		case "profile":
+			c.restoreDraft()
+			return c.profileCommand("/profile", "")
 		case "appearance":
 			c.restoreDraft()
 			c.openAppearance()
@@ -567,7 +572,6 @@ func (c *chat) settings(arg string) tea.Cmd {
 		}
 
 		c.agent.SetCachePolicy(c.cfg.Cache)
-		c.warned = time.Time{}
 	}
 
 	c.settingsBack(name)

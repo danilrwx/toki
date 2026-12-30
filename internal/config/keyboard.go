@@ -23,35 +23,86 @@ var (
 	ComposerActions = []string{SendOrSteer, SendOrQueue, Newline, Queue, Disabled}
 )
 
-// Explicit bindings override the old queue toggles one key at a time.
+// A per-key binding wins over a legacy toggle (including explicit false),
+// which in turn wins over the active profile.
 func (cfg *File) KeyAction(key string) string {
 	if action, ok := cfg.UI.Keybindings[key]; ok {
 		return action
 	}
 
+	profile := cfg.UI.KeymapName()
+
 	switch key {
 	case "enter":
-		return SendOrSteer
-	case "ctrl_enter":
-		if cfg.UI.QueueCtrlEnter == nil || *cfg.UI.QueueCtrlEnter {
+		if profile == "claude" {
 			return SendOrQueue
 		}
-	case "alt_enter":
-		if cfg.UI.QueueAltEnter != nil && *cfg.UI.QueueAltEnter {
-			return Queue
-		}
-	case "ctrl_q":
-		if cfg.UI.QueueCtrlQ != nil && !*cfg.UI.QueueCtrlQ {
-			return Disabled
+
+		return SendOrSteer
+	case "ctrl_enter":
+		if enabled := cfg.UI.QueueCtrlEnter; enabled != nil {
+			if *enabled {
+				return SendOrQueue
+			}
+
+			return Newline
 		}
 
-		return Queue
+		if profile == "claude" {
+			return SendOrSteer
+		}
+
+		return SendOrQueue
+	case "alt_enter":
+		if enabled := cfg.UI.QueueAltEnter; enabled != nil {
+			if *enabled {
+				return Queue
+			}
+
+			return Newline
+		}
+
+		if profile == "pi" {
+			return SendOrQueue
+		}
+	case "ctrl_q":
+		enabled := cfg.UI.QueueCtrlQ
+		if enabled == nil && profile == "toki" || enabled != nil && *enabled {
+			return Queue
+		}
+
+		return Disabled
 	case "ctrl_j", "shift_enter":
 	default:
 		return ""
 	}
 
 	return Newline
+}
+
+// Reset shortcuts without pinning the current profile's defaults as overrides.
+func (cfg *File) ResetKeybindings() error {
+	changes := []setting{{"keybindings", Keybindings{}}}
+	if cfg.UI.QueueCtrlEnter != nil {
+		changes = append(changes, setting{"queue_ctrl_enter", nil})
+	}
+
+	if cfg.UI.QueueAltEnter != nil {
+		changes = append(changes, setting{"queue_alt_enter", nil})
+	}
+
+	if cfg.UI.QueueCtrlQ != nil {
+		changes = append(changes, setting{"queue_ctrl_q", nil})
+	}
+
+	if err := cfg.saveSettings("ui", changes...); err != nil {
+		return err
+	}
+
+	cfg.UI.Keybindings = nil
+	cfg.UI.QueueCtrlEnter, cfg.UI.QueueAltEnter, cfg.UI.QueueCtrlQ = nil, nil, nil
+
+	return nil
 }
 
 func (cfg File) ValidateKeybindings() error {

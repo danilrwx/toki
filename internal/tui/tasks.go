@@ -352,9 +352,9 @@ func (c *chat) taskMouse(m tea.MouseMsg) tea.Cmd {
 		}
 
 		if c.drag != nil {
-			if c.drag.scroll(m, step) {
-				h := c.drag.history
-				p.offset = max(0, len(h.rows)-h.height-h.offset)
+			c.drag.auto = nil
+			if c.drag.history != nil {
+				c.moveSelection(m, step)
 
 				return nil
 			}

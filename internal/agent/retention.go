@@ -70,6 +70,22 @@ func (a *Agent) Retention() string {
 	return a.policy.Retention
 }
 
+func (a *Agent) CacheWarningDelay() time.Duration {
+	if d := a.model.CacheWarnAfter; d != nil {
+		return *d
+	}
+
+	if d := a.policy.WarnAfter; d != nil {
+		return *d
+	}
+
+	if a.Retention() == "24h" {
+		return 24 * time.Hour
+	}
+
+	return 5 * time.Minute
+}
+
 func (p CachePolicy) DefaultDelay() time.Duration {
 	if p.Retention == "24h" {
 		return 23 * time.Hour
@@ -112,10 +128,12 @@ type CacheDecision struct {
 // A single future cold request sets the budget for the entire idle period.
 // This state is not persisted: merely opening a chat must not start requests.
 type idleBudget struct {
-	ready   bool
-	first   CacheSample
-	spent   Usage
-	stopped CacheReason
+	ready                bool
+	persistent, delegate bool
+	before               int
+	first                CacheSample
+	spent                Usage
+	stopped              CacheReason
 }
 
 func (a *Agent) CachePlan(now time.Time) (bool, CacheDecision) {
@@ -222,7 +240,14 @@ func (a *Agent) RefreshCache(ctx context.Context) (Usage, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	reply, err := a.complete(ctx, a.context("Reply only OK."), cacheRefresh, a.definitions(a.turnTools()), nil)
+	history := a.context("Reply only OK.")
+	if a.idle.persistent {
+		history = a.session.persistentHistory(history, a.idle.before)
+	}
+
+	remote := a.turnTools()
+	defs := a.turnDefinitions(remote, a.idle.delegate)
+	reply, err := a.complete(ctx, history, cacheRefresh, defs, nil)
 
 	var u Usage
 	if reply.reported() || err == nil {

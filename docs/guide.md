@@ -144,6 +144,7 @@ Toki uses your terminal colors by default. It highlights code blocks tagged with
 | Inspect MCP servers, tools and OAuth logins | `/mcp` |
 | Sign in / forget a local login | `/login` / `/logout` |
 | Open quick settings | `/settings` |
+| Preview appearance and keyboard profiles | `/profile` or `/settings profile` |
 | Customize the chat layout and icons | `/appearance` |
 | Preview and save a theme | `/theme` |
 | Customize the status line | `/statusline` |
@@ -160,9 +161,34 @@ Toki uses your terminal colors by default. It highlights code blocks tagged with
 | Cancel the active turn / quit while idle | Esc / Ctrl+D to save a draft and exit, or `/exit` or `/q` (during a response, exits after it finishes; repeat to cancel) |
 | Suspend Toki and resume from the shell | Ctrl+Z, then `fg` |
 
+### UI and keyboard profiles
+
+Open `/profile` to [preview profiles](screenshots/terminal-profile.png) without sending a request. Use ↑/↓ to select **Profile**, **Appearance** or **Keymap** and ←/→ to change it. **R** resets the selected row. **P** switches between the demo and the current chat, **V** expands the preview. Enter saves all three choices. Esc leaves the preview or cancels the changes.
+
+These are Toki presets inspired by familiar terminal workflows, not exact emulations. They do not change the provider, model, tools, agent instructions or permissions. Enter sends when idle in every preset. During a reply:
+
+| Profile | Appearance | Redirect | Queue | Models | Tool detail |
+|---|---|---|---|---|---|
+| `toki` (default) | Standard chat, turn statistics | Enter | Ctrl+Enter or Ctrl+Q | Ctrl+P | Ctrl+O |
+| `pi` | Ruled input, compact replies, usage in status line | Enter | Alt+Enter or Ctrl+Enter | Ctrl+L | Ctrl+O |
+| `codex` | Padded input, compact context indicator | Enter | Tab or Ctrl+Enter | Alt+M | Ctrl+T or Ctrl+O |
+| `claude` | Ruled input, detailed tool calls | Ctrl+Enter | Enter | Alt+M | Ctrl+O |
+
+Codex and Claude also use Ctrl+P/N for prompt history. Menus and completions keep their own keys. In Pi, Shift+Tab cycles reasoning effort, Ctrl+X copies the last answer, and Ctrl+Shift+↑/↓ jumps between prompts. Use `/clear` to clear the screen. Use `/help` to see current shortcuts. The rest of this guide assumes Toki defaults.
+
+`/profile pi` switches the base profile. `/appearance codex` and `/keymap claude` set independent overrides. Use `/appearance default` or `/keymap default` to follow the base again. `/appearance` without an argument still opens the detailed editor. Explicit settings such as individual keys, appearance fields and status line sides take priority. For example:
+
+```yaml
+ui:
+  profile: pi
+  keymap: claude
+  keybindings:
+    shift_enter: newline
+```
+
 ### Message shortcuts
 
-Open `/settings keyboard`, select a key, then select an action. Changes take effect immediately and persist in the config. **Reset to defaults** restores all six shortcuts. Enter still confirms menus, slash commands and local `!` or `!!` commands, regardless of its message binding.
+Open `/settings keyboard`, select a key, then select an action. Changes take effect immediately and persist in the config. **Reset to defaults** restores the active keymap’s six message shortcuts. Enter still confirms menus, slash commands and local `!` or `!!` commands, regardless of its message binding.
 
 | Action | Idle | During a reply | Default keys |
 |---|---|---|---|
@@ -256,7 +282,7 @@ Input, sent messages, replies and code have separate controls for backgrounds, t
 
 ![Appearance editor and live preview](screenshots/terminal-appearance.png)
 
-Use `/theme` to preview built-in and valid custom themes in the chat. Type to filter, move with ↑/↓, press Space to toggle the code background, Tab to shade sent messages, or Shift+Tab to shade the input field. Enter saves the theme and all three switches. Esc cancels the preview. You can also toggle **Code background**, **Prompt background** and **Input background** independently in `/settings`. Choose `ansi` to restore terminal colors. `--no-color` and `NO_COLOR` disable the color preview.
+Use `/theme` to preview built-in and valid custom themes in the chat. Type to filter, move with ↑/↓, press Space to toggle the code background, Tab to shade sent messages, or Shift+Tab to shade the input field. Enter saves the theme and any switches you changed. Esc cancels the preview. You can also toggle **Code background**, **Prompt background** and **Input background** independently in `/settings`. Choose `ansi` to restore terminal colors. `--no-color` and `NO_COLOR` disable the color preview.
 
 The default `ui.theme: ansi` keeps the terminal palette. Toki requests the background color at startup and when the terminal regains focus (OSC 11) and uses `COLORFGBG` as a fallback. It lightens dark backgrounds and darkens light ones for shaded blocks. If neither source is available, set **Fill color** to a hex color in `/appearance`. Select a built-in Base16 palette in the config:
 
@@ -312,7 +338,7 @@ Open `/statusline` to [preview and edit the status line](screenshots/terminal-st
 
 The preview reads usage and cost from the current session without sending a model request. It shows zero before the first request in a new chat, `…` while checking Git or subscription limits, and `—` when a value is unavailable. If the provider omits cache counts, **Usage** shows total input and output without splitting the input. If the line is too narrow, select an enabled widget to see its value above the shortcuts.
 
-You can also edit `ui.statusline` in `config.yaml` and run `/reload`. The default layout is:
+You can also edit `ui.statusline` in `config.yaml` and run `/reload`. The default Toki layout is:
 
 ```yaml
 ui:
@@ -350,7 +376,7 @@ After 15 seconds of work Toki notifies the terminal once per completed queue. Fa
 
 **Mermaid diagrams.** In chat, Toki draws simple `mermaid` fences starting with `flowchart` or `graph` as terminal diagrams. It supports `LR`, `RL`, `TD`, `TB`, `BT`, labeled arrows, and one level of `subgraph`. Branches can repeat a shared node. Links between groups appear below the groups using node IDs. `Copy` copies the original Mermaid text. Unsupported diagrams or paths that cannot fit the terminal appear as source code. Rendering is local and requires no external tools.
 
-**Code copy and quotes.** Click `⧉ Copy` at the bottom left of a code block to copy the original code. Left drag copies the selection. Right drag appends it to the draft as a Markdown quote without sending it. A double-click copies (left) or quotes (right) the whole line and briefly highlights it. You can scroll with the wheel while holding either button; the selection stays anchored to the transcript.
+**Code copy and quotes.** Click `⧉ Copy` at the bottom left of a code block to copy the original code. Left drag copies the selection. Right drag appends it to the draft as a Markdown quote without sending it. A double-click copies (left) or quotes (right) the whole line and briefly highlights it. Hold either button and drag to the top or bottom row of the transcript to scroll automatically. Move back inside to stop scrolling, or use the wheel. The selection stays anchored until you release the button.
 
 **Mouse copy.** Release the left button to copy the selection. In chat prose, copying and quoting omit the gutter and undo visual wrapping while preserving explicit line breaks and paragraphs. Toki tries a local clipboard writer first, using `xclip` or `xsel` first on Xorg and `wl-copy` first on Wayland or headless Box, then sends OSC 52 to the terminal. The terminal or SSH bridge must allow clipboard writes. In Box, enable `clipboard_write: true` only for trusted targets; inside tmux, `set-clipboard` must allow applications to copy. If the terminal takes over mouse selection (for example with Shift held), its own copy behavior applies instead.
 
@@ -760,11 +786,15 @@ For exact counts, run `tk usage --period week --json`. Choose `today`, `week`, `
 `prices` are USD per million tokens. Estimates need reported usage and [known rates](providers.md#token-prices). The price beside a reply covers the whole turn. The footer shows the session estimate if it fits. These estimates include cached input at its own rate, not subscription charges.
 
 ### Prompt cache
-`/cache` shows the last measured hit rate, alerts and changes to the start of the request. Missing data is not a cache miss. The provider does not explain misses. `/btw`, `/handoff` and summaries count toward usage but do not reset the comparison.
+`/cache` shows the last measured hit rate, alerts and changes to the start of the request. Missing data is not a cache miss. The provider does not explain misses. `/btw`, `/handoff`, completion reviews, recaps and summaries count toward usage but do not reset the comparison.
 
 OpenAI Responses uses a stable `prompt_cache_key` across resume, forks and edits on the same connection. New chats get a new key. Each branch has separate `session-id` and `x-client-request-id` headers. Matching identifiers do not guarantee reuse: the prompt prefix (including tool definitions) must also match, and the provider controls routing and expiration.
 
-For inputs of at least 4,000 tokens, Toki warns if reuse goes from nonzero to zero, or drops by at least 35 percentage points to below 50%. Comparisons use consecutive requests, not turn averages. The global `cache` section in `~/.config/toki/config.yaml` controls retention and idle refreshes:
+For inputs of at least 4,000 tokens, Toki records a miss when reuse goes from nonzero to zero. A partial drop must lose at least 2,048 cached tokens **and** fall by at least 35 percentage points to below 50%. Adding a large tool result alone does not count. Toki compares consecutive main requests and refreshes, not turn averages. Missing counters break the comparison.
+
+`/cache` shows the last loss, cached counts before and after, and the gap from the previous response to the next request when available. Local changes take precedence. With a stable prefix, Toki shows `cache likely expired` if the gap reached the idle threshold at the time of the request, or `likely provider-side` otherwise. Neither is a confirmed cause. Setting the threshold to `0s` disables the expiration guess as well as the idle indicator. After reopening a chat, Toki may have counts but no previous prefix to compare. Known changes to instructions, model or effort, context compaction and `/cd` suppress chat alerts. Switching models or connections resets the comparison.
+
+The global `cache` section in `~/.config/toki/config.yaml` controls retention and idle refreshes:
 
 ```yaml
 limits:
@@ -776,10 +806,10 @@ cache:
   keepalive: true      # default: smart refresh; false disables background cache refreshes
   # after: 4m          # override refresh delay (1m to <24h)
   # max_idle: 30m      # stop refreshing this long after the last user turn
-  # warn_after: 0s     # disable local reminders
+  # warn_after: 0s     # disable the idle indicator
 ```
 
-OpenAI Responses (including ChatGPT) omits `prompt_cache_retention` unless `24h` or `in-memory` is selected. This is a request, not a confirmed TTL. Extended retention may affect data handling. If a model rejects it, use `auto`; Toki does not silently retry. Local warnings default to 24h for extended retention and 5m otherwise. A model's `cache_warn_after` overrides `warn_after`.
+OpenAI Responses (including ChatGPT) omits `prompt_cache_retention` unless `24h` or `in-memory` is selected. This is a request, not a confirmed TTL. Extended retention may affect data handling. If a model rejects it, use `auto`; Toki does not silently retry. After a hit on at least 4,000 input tokens, the default status line marks the last hit rate as `idle` after 24h for extended retention or 5m otherwise. On custom layouts, enable the `cache` widget. The indicator does not mean the cache has expired and does not add a chat message. A model's `cache_warn_after` overrides `warn_after`.
 
 ### Keepalive
 
@@ -788,7 +818,7 @@ OpenAI Responses (including ChatGPT) omits `prompt_cache_retention` unless `24h`
 - Interval: 23 hours for `24h` retention, otherwise 4 minutes.
 - Idle limit: 30 minutes or one interval plus a minute, whichever is longer. Maximum: 24 hours. Refreshes do not reset the timer.
 - Active work and drafts block refreshes. If the one-minute window passes, Toki waits for another turn. Resuming a chat alone never triggers a request.
-- Esc cancels a refresh. A miss, error, cancellation or missing usage stops further refreshes.
+- Esc cancels a refresh. A miss, error, cancellation or missing usage stops further refreshes. Successful refreshes without a significant drop appear only in statistics.
 
 Toki considers a refresh only after a cache hit on at least 4,000 input tokens. It compares one future uncached request with reuse of the last cached portion. Estimated savings must exceed twice the cost of all refreshes since the last user turn, including the proposed refresh.
 

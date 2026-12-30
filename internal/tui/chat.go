@@ -157,7 +157,6 @@ type chat struct {
 	queue         []queuedInput
 	queueID       uint64
 	queuePicker   *queuePicker
-	warned        time.Time
 	startupSkills []string
 	sessions      []agent.Summary
 	browser       *sessionBrowser
@@ -309,7 +308,6 @@ func Run(ctx context.Context, in, out *os.File, s *agent.Session, cfg config.Fil
 
 func (c *chat) Init() tea.Cmd {
 	focus := tea.Batch(c.requestShade(), c.editor.Focus(), checkIdle(), c.autoUpdate(), c.pollLimits(time.Now(), 5*time.Minute), c.refreshGit(), c.listenTasks(), c.listenChildren())
-	c.warnIdle(time.Now())
 
 	if IsSlashCommand(c.initial) {
 		c.recoverDraft()
@@ -687,16 +685,10 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(checkIdle(), c.pollLimits(time.Time(m), 5*time.Minute), c.refreshGit())
 		if refresh := c.refreshIdle(time.Time(m)); refresh != nil {
 			cmd = tea.Batch(cmd, refresh)
-		} else {
-			c.warnIdle(time.Time(m))
 		}
 	case refreshResult:
 		c.finish()
-		c.cacheAlerts()
-
-		if m.err != nil || !c.appearance.HideRefresh {
-			c.message("stats", m.label())
-		}
+		c.finishRefresh(m)
 
 		cmd = c.continueWork(m.err == nil)
 	case *recapJob:
@@ -839,8 +831,12 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 
-			c.cacheAlerts()
+			if c.operation != refreshingCache {
+				c.cacheAlerts()
+			}
 		}
+	case *selectionScroll:
+		cmd = c.scrollSelection(m)
 	case tea.MouseMsg:
 		c.lastActive = time.Now()
 		if c.ibis != nil && m.Button != tea.MouseButtonWheelUp && m.Button != tea.MouseButtonWheelDown {

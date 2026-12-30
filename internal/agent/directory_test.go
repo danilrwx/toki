@@ -22,6 +22,7 @@ func TestMoveSessionDirectory(t *testing.T) {
 	a := persistedAgent(t, home)
 	s := a.Session()
 	old, id := s.dir, s.ID()
+	s.Cache = CacheSample{Input: 5000, Read: 4500}
 
 	target, err := s.DirectoryBase("~/other project")
 	if err != nil {
@@ -29,7 +30,7 @@ func TestMoveSessionDirectory(t *testing.T) {
 	}
 
 	s.store = failingStore{}
-	if err := a.ChangeDirectory(target, "new rules"); err == nil || s.dir != old || !s.Saved() || s.WorkingDirectory() != home {
+	if err := a.ChangeDirectory(target, "new rules"); err == nil || s.Cache.DirectoryChanged || s.dir != old || !s.Saved() || s.WorkingDirectory() != home {
 		t.Fatal(err, s.dir)
 	}
 
@@ -79,7 +80,7 @@ func TestMoveSessionDirectory(t *testing.T) {
 	}
 	defer resumed.Close()
 
-	if resumed.ID() != id || resumed.WorkingDirectory() != dest || len(resumed.Messages) != len(s.Messages) {
+	if !resumed.Cache.DirectoryChanged || resumed.ID() != id || resumed.WorkingDirectory() != dest || len(resumed.Messages) != len(s.Messages) {
 		t.Fatal(resumed.ID(), resumed.WorkingDirectory())
 	}
 }

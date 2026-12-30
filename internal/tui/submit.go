@@ -36,7 +36,7 @@ func (c *chat) submit(value string) tea.Cmd {
 	}
 
 	if c.agent.Session().Alias == "" {
-		c.add("Choose a model with Ctrl+P or /login first")
+		c.add("Choose a model with " + c.modelShortcut() + " or /login first")
 		return nil
 	}
 

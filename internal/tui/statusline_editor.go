@@ -4,6 +4,7 @@
 package tui
 
 import (
+	"reflect"
 	"slices"
 	"time"
 
@@ -25,13 +26,14 @@ type statuslineItem struct {
 
 // Keep the toggled row in place until focus leaves it.
 type statuslineEditor struct {
+	initial      config.Statusline
 	groups       [3][]statuslineItem
 	group, index int
 	problem      string
 }
 
 func newStatuslineEditor(layout config.Statusline) *statuslineEditor {
-	e := &statuslineEditor{}
+	e := &statuslineEditor{initial: layout}
 
 	left, right := layout.Widgets()
 	for side, widgets := range [][]config.Widget{left, right} {
@@ -54,7 +56,8 @@ func newStatuslineEditor(layout config.Statusline) *statuslineEditor {
 }
 
 func (e *statuslineEditor) layout() config.Statusline {
-	s := config.Statusline{Left: []config.Widget{}, Right: []config.Widget{}}
+	s := e.initial
+	s.Left, s.Right = []config.Widget{}, []config.Widget{}
 
 	for side, items := range e.groups {
 		for _, item := range items {
@@ -152,7 +155,10 @@ func (c *chat) statuslineKey(key string) tea.Cmd {
 	case "enter":
 		return c.saveStatusline()
 	case "r", "R":
-		c.statuslineEdit = newStatuslineEditor(config.Statusline{})
+		layout := e.initial
+		layout.Left, layout.Right = nil, nil
+		c.statuslineEdit = newStatuslineEditor(layout)
+
 		return c.refreshPreview()
 	case "tab", "pgdown":
 		e.nextGroup(1, false)
@@ -223,7 +229,14 @@ func (c *chat) refreshPreviewWidget(w config.Widget) tea.Cmd {
 }
 
 func (c *chat) saveStatusline() tea.Cmd {
-	edit := c.statuslineEdit.layout()
+	e := c.statuslineEdit
+	edit := e.layout()
+
+	l, r := e.initial.Widgets()
+	if slices.Equal(l, edit.Left) && slices.Equal(r, edit.Right) {
+		edit = e.initial
+	}
+
 	if c.look != nil {
 		c.look.cfg.UI.Statusline = edit
 		c.statuslineEdit = nil
@@ -231,11 +244,13 @@ func (c *chat) saveStatusline() tea.Cmd {
 		return nil
 	}
 
-	l, r := c.cfg.UI.Statusline.Widgets()
-	changed := !slices.Equal(l, edit.Left) || !slices.Equal(r, edit.Right)
+	changed := !reflect.DeepEqual(edit, c.cfg.UI.Statusline)
 
 	if changed {
-		if err := c.cfg.SaveSetting("ui", "statusline", edit); err != nil {
+		next := c.cfg
+
+		next.UI.Statusline = edit
+		if err := next.SaveAppearance(c.cfg); err != nil {
 			c.statuslineEdit.problem = "Status line not saved: " + singleLine(err.Error())
 			return nil
 		}

@@ -119,7 +119,7 @@ func (paths appPaths) commandTree(version string, in *os.File, out, log io.Write
 	stop := 1
 	root := &command.Command{
 		Name: "tk", Usage: "Terminal coding agent", ShellComplete: completeNames,
-		Description: "Chat: / commands · Tab complete · Ctrl+P models · Esc cancel\nBash and MCP run without confirmation or sandbox",
+		Description: "Chat: / commands · Tab complete · /model models · /profile UI and keys · Esc cancel\nBash and MCP run without confirmation or sandbox",
 		ArgsUsage:   "[prompt]", Version: version, HideVersion: true,
 		Flags: rootFlags(), Writer: out, ErrWriter: log,
 		HideHelpCommand: true, DisableSliceFlagSeparator: true,

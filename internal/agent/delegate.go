@@ -87,6 +87,14 @@ func (a *Agent) agentBackground() bool {
 	return a.delegation.Background && a.session.children != nil && a.interactive
 }
 
+func (a *Agent) turnDefinitions(remote tools, delegate bool) []mcp.Definition {
+	if !delegate {
+		return remote.Definitions()
+	}
+
+	return a.definitions(remote)
+}
+
 func (a *Agent) definitions(remote tools) []mcp.Definition {
 	defs := remote.Definitions()
 	if !a.delegation.Enabled || a.session.children == nil {

@@ -33,55 +33,44 @@ func checkIdle() tea.Cmd {
 	return tea.Tick(15*time.Second, func(now time.Time) tea.Msg { return idleCheck(now) })
 }
 
-func (c *chat) warnIdle(now time.Time) {
-	if c.appearance.HideCacheAlerts {
-		return
+func (c *chat) cacheIdle(now time.Time) bool {
+	if c.appearance.HideCacheAlerts || c.cancel != nil {
+		return false
 	}
 
-	if c.cancel != nil {
-		return
-	}
-
-	last := c.agent.Stats().Cache
-
-	after := 5 * time.Minute
-	if c.agent.Retention() == "24h" {
-		after = 24 * time.Hour
-	}
-
-	if d := c.cfg.Cache.WarnAfter; d != nil {
-		after = *d
-	}
-
-	if d := c.cfg.Models[c.agent.Session().Alias].CacheWarnAfter; d != nil {
-		after = *d
-	}
-
-	if last.At.Equal(c.warned) || !last.IdleWarning(now, after) {
-		return
-	}
-
-	c.warned = last.At
-	_, plan := c.agent.CachePlan(now)
-
-	reason := planStatus(plan, now)
-	if c.hasDraft() && (plan.Reason == agent.CacheLate || plan.Reason == agent.CacheScheduled) {
-		reason = "draft pending"
-	}
-
-	status := "keepalive skipped: " + reason
-	if plan.Reason == agent.CacheScheduled && !c.hasDraft() {
-		status = "keepalive " + reason
-	}
-
-	c.message("!", fmt.Sprintf("Cache may have expired · idle %s · last hit %.0f%% · %s", now.Sub(last.At).Truncate(time.Second), 100*last.Hit(), status))
+	return c.agent.Stats().Cache.IdleWarning(now, c.agent.CacheWarningDelay())
 }
 
 func (c *chat) cacheAlerts() {
 	for _, event := range c.agent.CacheAlerts() {
-		if !c.appearance.HideCacheAlerts {
+		if !c.appearance.HideCacheAlerts && !event.ExpectedChange() {
 			c.message("!", cacheAlertLabel(event))
 		}
+	}
+}
+
+func (c *chat) finishRefresh(m refreshResult) {
+	// Drain refresh alerts only once the final error and counters are known.
+	events := c.agent.CacheAlerts()
+
+	u := m.usage
+	if m.err != nil || !u.Complete || !u.CacheKnown || u.Input == 0 {
+		if m.err != nil || !c.appearance.HideRefresh {
+			c.message("stats", m.label())
+		}
+
+		return
+	}
+
+	for _, e := range events {
+		if !c.appearance.HideCacheAlerts && !e.ExpectedChange() {
+			c.message("!", cacheAlertLabel(e))
+			return
+		}
+	}
+
+	if u.Cached == 0 && !c.appearance.HideRefresh {
+		c.message("stats", m.label())
 	}
 }
 
@@ -97,15 +86,41 @@ func cacheAlertLabel(event agent.CacheAlert) string {
 		label += " (keepalive)"
 	}
 
-	return fmt.Sprintf("%s #%d · %.1f%% → %.1f%% · ↑%s/%s\n%s", label, event.Request, 100*event.Before.Hit(), 100*s.Hit(), terminal.TokenCount(s.Input-s.Read), terminal.TokenCount(s.Input), prefixChanges(event.Prefix))
-}
-
-func prefixChanges(p agent.PrefixReport) string {
-	if !p.Known || p.First {
-		return "No previous prefix to compare"
+	gap := ""
+	if event.Gap > 0 {
+		gap = " · gap " + event.Gap.Round(time.Second).String()
 	}
 
+	if event.Before.Refresh {
+		gap += " · previous: keepalive"
+	}
+
+	if event.Refresh && s.Read == 0 {
+		label += " · stopped"
+	}
+
+	return fmt.Sprintf("%s #%d · %.1f%% → %.1f%% · %s uncached\nCached %d → %d%s · %s", label, event.Request, 100*event.Before.Hit(), 100*s.Hit(), terminal.TokenCount(s.Input-s.Read), event.Before.Read, s.Read, gap, cacheDiagnosis(event))
+}
+
+func cacheDiagnosis(event agent.CacheAlert) string {
+	p := event.Prefix
+
 	var changes []string
+	if p.DirectoryChanged {
+		changes = append(changes, "working directory")
+	}
+
+	if p.Compacted {
+		changes = append(changes, "history (context compacted)")
+	}
+
+	if !p.Known || p.First {
+		if len(changes) > 0 {
+			return "Changed: " + strings.Join(changes, ", ") + " · prefix unavailable"
+		}
+
+		return "Previous prefix unavailable · cause unknown"
+	}
 
 	if !p.Tools {
 		names := []string{}
@@ -117,7 +132,15 @@ func prefixChanges(p agent.PrefixReport) string {
 			names = append(names, "-"+name)
 		}
 
-		changes = append(changes, strings.TrimSpace("tools "+strings.Join(names, " ")))
+		if len(names) == 0 {
+			changes = append(changes, "tool definitions or order")
+		} else {
+			changes = append(changes, "tools "+strings.Join(names, " "))
+		}
+	}
+
+	if p.ChoiceChanged {
+		changes = append(changes, "tool choice")
 	}
 
 	if !p.Model {
@@ -132,14 +155,16 @@ func prefixChanges(p agent.PrefixReport) string {
 		changes = append(changes, "cache key")
 	}
 
-	if p.Compacted {
-		changes = append(changes, "history (context compacted)")
-	} else if !p.AppendOnly {
+	if !p.Compacted && !p.AppendOnly {
 		changes = append(changes, "history")
 	}
 
 	if len(changes) == 0 {
-		return "Local prefix stable · cause unknown"
+		if event.LongGap {
+			return "Local prefix stable · cache likely expired"
+		}
+
+		return "Local prefix stable · likely provider-side"
 	}
 
 	return "Changed: " + strings.Join(changes, ", ")
@@ -182,7 +207,7 @@ func (c *chat) cacheReport() string {
 		}
 	}
 
-	lines := []string{terminal.Dim.Render("Retention · ") + retention, terminal.Dim.Render("Keepalive · ") + info, last, terminal.Dim.Render("Age · ") + age(s.At) + terminal.Dim.Render(" · last hit · ") + age(stats.LastHit)}
+	lines := []string{terminal.Dim.Render("Retention · ") + retention + " · expiration unknown", terminal.Dim.Render("Keepalive · ") + info, last, terminal.Dim.Render("Age · ") + age(s.At) + terminal.Dim.Render(" · last hit · ") + age(stats.LastHit)}
 	for _, row := range []struct {
 		name  string
 		usage agent.Usage
@@ -209,10 +234,10 @@ func (c *chat) cacheReport() string {
 		lines = append(lines, text)
 	}
 
-	lines = append(lines, fmt.Sprintf("Session alerts · %d misses · %d drops", u.Misses, u.Drops), prefixLabel(stats.Prefix))
+	lines = append(lines, fmt.Sprintf("Cache losses · %d misses · %d drops", u.Misses, u.Drops), prefixLabel(stats.Prefix))
 
 	if stats.LastAlert != nil {
-		lines = append(lines, "Last alert · "+age(stats.LastAlert.After.At), cacheAlertLabel(*stats.LastAlert))
+		lines = append(lines, "Last cache loss · "+age(stats.LastAlert.After.At), cacheAlertLabel(*stats.LastAlert))
 	}
 
 	return strings.TrimSpace(strings.Join(lines, "\n"))
@@ -314,6 +339,10 @@ func prefixLabel(p agent.PrefixReport) string {
 	mode := "changed"
 	if p.AppendOnly {
 		mode = "append-only"
+	}
+
+	if p.ChoiceChanged {
+		mode += "\nChanged: tool choice"
 	}
 
 	return "Prefix · model " + state(p.Model) + " · instructions " + state(p.Instructions) + " · tools " + state(p.Tools) + " · key " + state(p.Key) + " · history " + mode

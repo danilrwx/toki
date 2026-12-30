@@ -39,7 +39,11 @@ type setting struct {
 }
 
 func (cfg File) SaveTheme(name string, code, prompts, input bool) error {
-	return cfg.saveSettings("ui", setting{"theme", name}, setting{"code_background", code}, setting{"prompt_background", prompts}, setting{"input_background", input})
+	next := cfg
+	next.UI.Theme = name
+	next.UI.CodeBackground, next.UI.PromptBackground, next.UI.InputBackground = code, prompts, input
+
+	return next.SaveAppearance(cfg)
 }
 
 func (cfg File) saveSettings(section string, settings ...setting) error {
@@ -69,8 +73,14 @@ func (cfg File) saveSettings(section string, settings ...setting) error {
 	}
 
 	data := raw
+
 	for _, s := range settings {
-		data, err = editSetting(data, section, s.key, s.value)
+		group, key := section, s.key
+		if i := strings.LastIndexByte(key, '.'); section == "ui" && i >= 0 {
+			group, key = group+"."+key[:i], key[i+1:]
+		}
+
+		data, err = editSetting(data, group, key, s.value)
 		if err != nil {
 			return err
 		}
@@ -179,14 +189,24 @@ func (cfg File) SaveAppearance(previous File) error {
 			changes = append(changes, setting{key, after})
 		}
 	}
-	change("appearance", old.Appearance, u.Appearance)
+	change("profile", old.Profile, u.Profile)
+	change("appearance_preset", old.AppearancePreset, u.AppearancePreset)
+	change("keymap", old.Keymap, u.Keymap)
+	old = previous.WithProfile(u.Profile, u.AppearancePreset, u.Keymap).UI
+	visualChanges(&old, &u, func(key string, _, after reflect.Value) {
+		changes = append(changes, setting{key, after.Interface()})
+	})
 	change("theme", old.Theme, u.Theme)
-	change("transparent_background", old.TransparentBackground, u.TransparentBackground)
-	change("code_background", old.CodeBackground, u.CodeBackground)
-	change("prompt_background", old.PromptBackground, u.PromptBackground)
-	change("input_background", old.InputBackground, u.InputBackground)
-	change("show_bash", old.ShowBash, u.ShowBash)
-	change("statusline", old.Statusline, u.Statusline)
+	// YAML encodes a nil slice as []; use null for inherited sides.
+	side := func(widgets []Widget) any {
+		if widgets == nil {
+			return nil
+		}
+
+		return widgets
+	}
+	change("statusline.left", side(old.Statusline.Left), side(u.Statusline.Left))
+	change("statusline.right", side(old.Statusline.Right), side(u.Statusline.Right))
 	change("notifications", old.Notifications, u.Notifications)
 
 	if len(changes) == 0 {

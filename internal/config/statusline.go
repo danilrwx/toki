@@ -37,24 +37,40 @@ const (
 )
 
 type Statusline struct {
-	Left  []Widget `yaml:"left" json:"left"`
-	Right []Widget `yaml:"right" json:"right"`
+	preset string
+	Left   []Widget `yaml:"left" json:"left"`
+	Right  []Widget `yaml:"right" json:"right"`
 }
 
 func StatuslineWidgets() []Widget {
 	return []Widget{WidgetModel, WidgetEffort, WidgetContext, WidgetUsage, WidgetCost, WidgetLimits, WidgetGit, WidgetCWD, WidgetCache, WidgetFresh, WidgetDuration, WidgetGitDiff, WidgetGitDirty, WidgetQueue, WidgetTurnCost, WidgetGitSync, WidgetSpeed, WidgetSession, WidgetSessionID}
 }
 
+func (s Statusline) defaults() ([]Widget, []Widget) {
+	switch s.preset {
+	case "pi":
+		return []Widget{WidgetCWD, WidgetGit}, []Widget{WidgetUsage, WidgetCost, WidgetContext, WidgetModel, WidgetEffort}
+	case "codex":
+		return []Widget{WidgetModel, WidgetEffort, WidgetCWD}, []Widget{WidgetContext}
+	case "claude":
+		return []Widget{WidgetCWD, WidgetGit}, []Widget{WidgetModel, WidgetContext}
+	default:
+		return []Widget{WidgetModel, WidgetEffort, WidgetGit}, []Widget{WidgetContext, WidgetCost, WidgetLimits}
+	}
+}
+
 func (s Statusline) Widgets() (left, right []Widget) {
-	left, right = s.Left, s.Right
-	if left == nil {
-		left = []Widget{WidgetModel, WidgetEffort, WidgetGit}
-		left = slices.DeleteFunc(left, func(w Widget) bool { return slices.Contains(s.Right, w) })
+	if s.Left != nil && s.Right != nil {
+		return s.Left, s.Right
 	}
 
-	if right == nil {
-		right = []Widget{WidgetContext, WidgetCost, WidgetLimits}
-		right = slices.DeleteFunc(right, func(w Widget) bool { return slices.Contains(s.Left, w) })
+	left, right = s.defaults()
+	if s.Left != nil {
+		left = s.Left
+		right = slices.DeleteFunc(right, func(w Widget) bool { return slices.Contains(left, w) })
+	} else if s.Right != nil {
+		right = s.Right
+		left = slices.DeleteFunc(left, func(w Widget) bool { return slices.Contains(right, w) })
 	}
 
 	return left, right

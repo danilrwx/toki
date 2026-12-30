@@ -228,6 +228,21 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 		return nil
 	}
 
+	value := c.editor.Value()
+	if c.picker == "" && len(c.menu) == 0 && c.mention == "" && !IsSlashCommand(value) {
+		k = c.profileKey(k)
+		if k.String() == "shift+tab" && c.cfg.UI.KeymapName() == "pi" {
+			return c.cycleDraftEffort()
+		}
+		// Handle queueing before clearing a possible repeat-to-confirm warning.
+		if k.Type == tea.KeyTab && !k.Alt && c.operation == answering && c.cfg.UI.KeymapName() == "codex" {
+			text := strings.TrimSpace(value)
+			if !strings.HasPrefix(value, "!") && !IsSlashCommand(text) && (text != "" || len(c.images) > 0) {
+				return c.messageShortcut(value, config.Queue)
+			}
+		}
+	}
+
 	key := k.String()
 	binding := composerBinding(k)
 
@@ -354,8 +369,6 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 
 		return nil
 	}
-
-	value := c.editor.Value()
 
 	if key == " " && c.settingsPanel() && value == settingsPrefix && len(c.menu) > 0 {
 		switch strings.TrimPrefix(c.menu[c.selected].value, settingsPrefix) {
@@ -485,19 +498,7 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 			return tea.Quit
 		}
 	case "ctrl+p":
-		if c.pasting || c.cancel != nil && c.operation != answering {
-			return nil
-		}
-
-		if c.editIndex == 0 {
-			if !IsSlashCommand(value) {
-				c.stashDraft()
-			}
-
-			return c.executePicker("/model")
-		}
-
-		return nil
+		return c.openModelPicker()
 	case "up", "down":
 		step := 1
 		if key == "up" {
@@ -606,6 +607,18 @@ func (c *chat) composerKey(k tea.KeyMsg, previousEscape time.Time) tea.Cmd {
 	}
 
 	return cmd
+}
+
+func (c *chat) openModelPicker() tea.Cmd {
+	if c.pasting || c.editIndex != 0 || c.cancel != nil && c.operation != answering {
+		return nil
+	}
+
+	if !IsSlashCommand(c.editor.Value()) {
+		c.stashDraft()
+	}
+
+	return c.executePicker("/model")
 }
 
 func (c *chat) cycleTools() tea.Cmd {

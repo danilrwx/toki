@@ -19,6 +19,7 @@ import (
 // The editor stages a value copy. Padding and notification pointers are
 // replaced, never written through: Esc must also discard those changes.
 type appearanceEditor struct {
+	profiles                        bool
 	cfg                             config.File
 	palettes                        map[string]*theme.Palette
 	themes                          []string
@@ -101,6 +102,10 @@ func cycle(values []string, current string, step int) string {
 }
 
 func (e *appearanceEditor) rows() []appearanceRow {
+	if e.profiles {
+		return e.profileRows()
+	}
+
 	var rows []appearanceRow
 
 	u := &e.cfg.UI
@@ -307,7 +312,7 @@ func (c *chat) changeAppearance(row appearanceRow, step int) {
 
 	if row.change == nil {
 		if step == 0 {
-			e.cfg.UI.Statusline = config.Statusline{}
+			e.cfg.UI.Statusline.Left, e.cfg.UI.Statusline.Right = nil, nil
 		} else {
 			c.statuslineEdit = newStatuslineEditor(e.cfg.UI.Statusline)
 		}
@@ -334,7 +339,20 @@ func (c *chat) appearanceKey(k tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 
-	if !e.searching && e.hex == "" && !k.Paste && k.Type == tea.KeyRunes && len(k.Runes) > 1 && k.Runes[0] == '/' {
+	if e.profiles {
+		if k.Paste {
+			return nil
+		}
+
+		switch key {
+		case "enter", "ctrl+s":
+			return c.applyProfile(e.cfg)
+		case "/":
+			return nil
+		}
+	}
+
+	if !e.profiles && !e.searching && e.hex == "" && !k.Paste && k.Type == tea.KeyRunes && len(k.Runes) > 1 && k.Runes[0] == '/' {
 		e.searching = true
 		e.query = ""
 		e.selected = 0

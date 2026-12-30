@@ -77,7 +77,7 @@ func (c *chat) mascot(height int) string {
 	}
 
 	if c.editor.Value() == "" && c.width >= 48 && len(lines)+len(labels)+2 <= height {
-		labels = append(labels, terminal.Dim.Render("/ Commands · @ Files · ! Shell · Ctrl+P Models"))
+		labels = append(labels, terminal.Dim.Render("/ Commands · @ Files · ! Shell · "+c.modelShortcut()+" Models"))
 	}
 
 	lines = append(lines, "")

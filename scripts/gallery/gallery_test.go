@@ -114,7 +114,7 @@ func TestGallery(t *testing.T) {
 		capture(t, server.URL, queue, frames)
 	}
 
-	for _, name := range []string{"chat", "settings", "appearance", "queue", "cache", "status", "statusline"} {
+	for _, name := range []string{"chat", "settings", "appearance", "profile", "queue", "cache", "status", "statusline"} {
 		checkArtifact(t, filepath.Join(out, "terminal-"+name+".png"), render(t, frames[name]))
 	}
 
@@ -303,13 +303,17 @@ providers:
 	wait("┃", "gpt-5.4 · medium")
 	keys("C-o", "C-l")
 	resize(90, 15)
-	keys("/settings", "Enter", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down")
+	keys("/settings", "Enter", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down")
 
 	frames["settings"] = wait("❯ Cache retention", "Keepalive delay")
 
 	keys("Escape")
 	resize(106, 28)
 	wait("gpt-5.4 · medium")
+	keys("/profile", "Enter", "Right")
+	frames["profile"] = wait("Profiles · toki", "default (pi)", "Ctrl+L models")
+	keys("Escape")
+	wait("┃", "gpt-5.4 · medium")
 	keys("/appearance", "Enter")
 	frames["appearance"] = wait("Preview · Demo", "Customize", "Handle empty input.")
 	keys("Escape")
@@ -317,7 +321,7 @@ providers:
 	wait("gpt-5.4 · medium")
 	keys("/cache", "Enter")
 
-	frames["cache"] = wait("Retention · provider default", "Session alerts", "key stable · history append-only")
+	frames["cache"] = wait("Retention · provider default", "expiration unknown", "Cache losses", "key stable · history append-only")
 	keys("Escape")
 	wait("gpt-5.4 · medium")
 	keys("C-l")

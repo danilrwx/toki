@@ -232,6 +232,10 @@ func (c *chat) execute(text string) tea.Cmd {
 		return nil
 	}
 
+	if name == "/profile" || name == "/keymap" || name == "/appearance" && arg != "" {
+		return c.profileCommand(name, arg)
+	}
+
 	if arg != "" && name != "/skills" && name != "/effort" {
 		c.add("Unexpected argument for " + name)
 		return nil
@@ -307,10 +311,10 @@ func (c *chat) execute(text string) tea.Cmd {
 	case "/help":
 		var lines []string
 		for _, item := range commands {
-			lines = append(lines, item.value+"  "+item.detail)
+			lines = append(lines, item.value+"  "+c.commandDetail(item))
 		}
 
-		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\n" + c.shortcutLabel("", config.SendOrSteer, config.SendOrQueue) + " Send" + c.newlineHint() + "\n" + c.queueShortcutHint() + " · Alt+↑ manage queue · Ctrl+End latest · Shift+drag select\n/settings keyboard · Ctrl+P models · Tab complete · ↑↓ history · PgUp/PgDn scroll · Alt+PgUp/PgDn jump between prompts · Esc cancel · Ctrl+D save draft and quit · Ctrl+Z suspend\n!cmd adds output to context · !!cmd stays local\nBash and MCP run without confirmation.")
+		c.add(strings.Join(lines, "\n") + "\n\n@ file · @@ chat · Ctrl+R history · Ctrl+G editor · Tab edit past prompt\n" + c.shortcutLabel("", config.SendOrSteer, config.SendOrQueue) + " Send" + c.newlineHint() + "\n" + c.queueShortcutHint() + " · Alt+↑ manage queue · Ctrl+End latest · Shift+drag select\n/settings keyboard · " + c.keymapHelp() + " · Tab complete · PgUp/PgDn scroll · Alt+PgUp/PgDn jump between prompts · Esc cancel · Ctrl+D save draft and quit · Ctrl+Z suspend\n!cmd adds output to context · !!cmd stays local\nBash and MCP run without confirmation.")
 	case "/session":
 		c.showSession()
 	case "/skills":

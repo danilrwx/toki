@@ -482,12 +482,8 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 			}
 		}
 
-		var defs []mcp.Definition
-		if delegated >= a.delegation.PerTurn {
-			defs = remote.Definitions()
-		} else {
-			defs = a.definitions(remote)
-		}
+		delegate := delegated < a.delegation.PerTurn
+		defs := a.turnDefinitions(remote, delegate)
 
 		if persistent {
 			history = s.persistentHistory(history, before)
@@ -550,7 +546,7 @@ func (a *Agent) turn(ctx context.Context, inputs []Input, takeSteering func() []
 
 		if len(reply.Calls) == 0 {
 			if !final && reply.measured {
-				a.idle.ready = true
+				a.idle = idleBudget{ready: true, persistent: persistent, before: before, delegate: delegate}
 			}
 
 			stats := a.Stats()

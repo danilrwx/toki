@@ -54,23 +54,76 @@ type selection struct {
 	moved      bool
 	button     *terminal.Button
 	history    *selectionHistory
+	auto       *selectionScroll
 }
 
 // A drag starting in the transcript can scroll its frozen history. Once the
-// wheel moves, Y coordinates refer to transcript rows, not terminal rows.
+// history scrolls, Y coordinates refer to transcript rows, not terminal rows.
 type selectionHistory struct {
 	content               string
 	prose                 map[int]proseRow
 	rows                  []string
 	offset, height, width int
+	maxOffset             int
 	footer                string
 }
 
-func (s *selection) scroll(m tea.MouseMsg, delta int) bool {
-	h := s.history
-	if h == nil {
-		return false
+// One timer per continuous stay at an edge. A queued tick cannot restart a
+// drag after release, wheel input, or movement back inside the transcript.
+type selectionScroll struct{ cursor tea.MouseMsg }
+
+func (t *selectionScroll) tick(delay time.Duration) tea.Cmd {
+	return tea.Tick(delay, func(time.Time) tea.Msg { return t })
+}
+
+func (h *selectionHistory) edgeStep(y int) int {
+	switch {
+	case y <= 0 && h.offset > 0:
+		return -1
+	case y > 0 && y >= h.height-1 && h.offset < h.maxOffset:
+		return min(4, y-h.height+2)
+	default:
+		return 0
 	}
+}
+
+func (s *selection) followEdge(m tea.MouseMsg) tea.Cmd {
+	if !s.moved || s.history == nil || s.history.edgeStep(m.Y) == 0 {
+		s.auto = nil
+		return nil
+	}
+
+	if s.auto != nil {
+		s.auto.cursor = m
+		return nil
+	}
+
+	s.auto = &selectionScroll{cursor: m}
+
+	return s.auto.tick(120 * time.Millisecond)
+}
+
+func (c *chat) scrollSelection(t *selectionScroll) tea.Cmd {
+	s := c.drag
+	if s == nil || s.auto != t {
+		return nil
+	}
+
+	h := s.history
+	step := h.edgeStep(t.cursor.Y)
+	c.moveSelection(t.cursor, step)
+
+	if h.edgeStep(t.cursor.Y) == 0 {
+		s.auto = nil
+		return nil
+	}
+
+	return t.tick(60 * time.Millisecond)
+}
+
+func (c *chat) moveSelection(m tea.MouseMsg, delta int) {
+	s := c.drag
+	h := s.history
 
 	if h.rows == nil {
 		h.rows = strings.Split(h.content, "\n")
@@ -84,17 +137,28 @@ func (s *selection) scroll(m tea.MouseMsg, delta int) bool {
 		s.start.Y += h.offset
 	}
 
-	h.offset = max(0, min(h.offset+delta, len(h.rows)-h.height))
+	h.offset = max(0, min(h.offset+delta, h.maxOffset))
 
 	s.track(m)
 	s.moved = true
 
-	return true
+	if c.taskPanel != nil {
+		c.taskPanel.offset = h.maxOffset - h.offset
+	} else {
+		c.view.SetYOffset(h.offset)
+	}
 }
 
 func (s *selection) track(m tea.MouseMsg) {
-	if h := s.history; h != nil && h.rows != nil {
-		m.Y = h.offset + max(0, min(m.Y, h.height-1))
+	if h := s.history; h != nil {
+		if m.Action == tea.MouseActionMotion && (m.Y < 0 || m.Y >= h.height) {
+			s.moved = true
+		}
+
+		m.Y = max(0, min(m.Y, h.height-1))
+		if h.rows != nil {
+			m.Y += h.offset
+		}
 	}
 
 	s.end = m
@@ -115,7 +179,7 @@ func (c *chat) selectHistoryText(m tea.MouseMsg, history *transcript, readOnly b
 
 		height := history.visibleRows()
 		if m.Y >= 0 && m.Y < height && history.content != "" {
-			drag.history = &selectionHistory{content: history.content, prose: history.prose, offset: history.view.YOffset, height: height, width: history.view.Width}
+			drag.history = &selectionHistory{content: history.content, prose: history.prose, offset: history.view.YOffset, height: height, width: history.view.Width, maxOffset: history.view.TotalLineCount() - history.padding - height}
 		}
 
 		if m.Button == tea.MouseButtonLeft && m.Y >= 0 && m.Y < height {
@@ -165,7 +229,7 @@ func (c *chat) selectHistoryText(m tea.MouseMsg, history *transcript, readOnly b
 	}
 
 	if m.Action != tea.MouseActionRelease {
-		return nil
+		return c.drag.followEdge(m)
 	}
 
 	drag := c.drag
@@ -430,8 +494,9 @@ func (c *chat) mouse(m tea.MouseMsg) tea.Cmd {
 				delta = -delta
 			}
 
-			if c.drag.scroll(m, delta) {
-				c.view.SetYOffset(c.drag.history.offset)
+			c.drag.auto = nil
+			if c.drag.history != nil {
+				c.moveSelection(m, delta)
 				return nil
 			}
 

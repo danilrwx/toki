@@ -24,15 +24,15 @@ import (
 
 // Retain only digests of the previous wire prefix, never request bodies.
 type prefixState struct {
-	names                                    []string
-	model, tools, instructions, key, history [32]byte
-	size                                     int
-	compactions                              int
+	names                                            []string
+	model, tools, instructions, key, history, choice [32]byte
+	size                                             int
 }
 
 func digest(v any) [32]byte { data, _ := json.Marshal(v); return sha256.Sum256(data) }
 
 type PrefixReport struct {
+	DirectoryChanged, ChoiceChanged                           bool `json:",omitempty"`
 	Compacted                                                 bool `json:",omitempty"`
 	Known, First, Model, Tools, Instructions, Key, AppendOnly bool
 	Added, Removed                                            []string `json:",omitempty"`
@@ -94,15 +94,29 @@ func wireHistory(wire []byte) []byte {
 	return nil
 }
 
-func trace(prev prefixState, body map[string]any, history []message, wire []byte) (prefixState, PrefixReport) {
+func trace(req modelRequest, body map[string]any, wire []byte) (prefixState, PrefixReport) {
+	prev := req.prefix
+
 	data := wireHistory(wire)
 	if data == nil {
 		return prev, PrefixReport{}
 	}
 
+	// The refresh-only user message is never replayed. Compare the shared
+	// wire history so the next real question is not reported as a rewrite.
+	if req.mode == cacheRefresh {
+		items, _ := body["input"].([]any)
+		if len(items) > 1 {
+			last, err := json.Marshal(items[len(items)-1])
+			if err == nil {
+				data = bytes.TrimSuffix(data, append([]byte{','}, last...))
+			}
+		}
+	}
+
 	var instructions []string
 
-	for _, m := range history {
+	for _, m := range req.history {
 		if m.Role == "system" {
 			instructions = append(instructions, m.Content)
 		}
@@ -110,10 +124,12 @@ func trace(prev prefixState, body map[string]any, history []message, wire []byte
 
 	next := prefixState{model: digest([]any{body["model"], body["reasoning"], body["reasoning_effort"]}), tools: digest(body["tools"]), instructions: digest(instructions), key: digest(body["prompt_cache_key"]), history: sha256.Sum256(data), size: len(data)}
 
+	next.choice = digest(body["tool_choice"])
 	next.names = toolNames(body["tools"])
 
 	report := PrefixReport{
-		Known: true, First: prev.size == 0, Model: prev.model == next.model, Tools: prev.tools == next.tools,
+		ChoiceChanged: prev.size != 0 && prev.choice != next.choice,
+		Known:         true, First: prev.size == 0, Model: prev.model == next.model, Tools: prev.tools == next.tools,
 		Instructions: prev.instructions == next.instructions, Key: prev.key == next.key,
 		AppendOnly: len(data) >= prev.size && sha256.Sum256(data[:prev.size]) == prev.history,
 	}

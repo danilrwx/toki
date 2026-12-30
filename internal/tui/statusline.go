@@ -147,6 +147,10 @@ func (c *chat) widgetValue(w config.Widget) widgetText {
 
 			pct := fmt.Sprintf("%.0f%%", 100*float64(sample.Read)/float64(sample.Input))
 
+			if c.cacheIdle(time.Now()) {
+				return widgetText{pct + " cached · idle", pct + " idle"}
+			}
+
 			return widgetText{pct + " cached", pct}
 		}
 	case config.WidgetSpeed, config.WidgetTurnCost:
@@ -182,7 +186,7 @@ func (c *chat) widgetValue(w config.Widget) widgetText {
 		}
 
 		if alias == "" {
-			return widgetText{full: "Select a model · Ctrl+P · /login"}
+			return widgetText{full: "Select a model · " + c.modelShortcut() + " · /login"}
 		}
 
 		m := c.cfg.Models[alias]
@@ -237,6 +241,10 @@ func widgetColor(w config.Widget) lipgloss.ANSIColor {
 func (c *chat) colorWidget(w config.Widget, text widgetText) widgetText {
 	color := widgetColor(w)
 	switch w {
+	case config.WidgetCache:
+		if c.cacheIdle(time.Now()) {
+			color = gold
+		}
 	case config.WidgetContext:
 		if limit, _ := c.contextWindow(); limit > 0 {
 			used, _ := c.agent.ContextSize()
@@ -280,7 +288,13 @@ func (c *chat) statusAt(x int) (string, config.Widget) {
 }
 
 func (c *chat) statusWithin(x, width int) (string, config.Widget) {
-	left, right := c.displayStatusline().Widgets()
+	layout := c.displayStatusline()
+
+	left, right := layout.Widgets()
+	if c.statuslineEdit == nil && layout.Left == nil && layout.Right == nil && c.cacheIdle(time.Now()) {
+		right = append(right, config.WidgetCache)
+	}
+
 	labels := make(map[config.Widget]widgetText, len(left)+len(right))
 
 	for _, side := range [][]config.Widget{left, right} {
@@ -458,7 +472,7 @@ func (c *chat) clickWidget(x int) tea.Cmd {
 	_, id := c.statusAt(x)
 	switch id {
 	case config.WidgetModel:
-		return c.key(tea.KeyMsg{Type: tea.KeyCtrlP})
+		return c.openModelPicker()
 	case config.WidgetQueue:
 		return c.key(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
 	}

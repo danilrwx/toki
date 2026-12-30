@@ -189,6 +189,7 @@ var settingInfo = map[string]struct{ group, help string }{
 	"ibis_shortcut":          {"Interface", "Show ↓ Toki while the agent is working. /ibis still works when this shortcut is off."},
 	"keyboard":               {"Interface", "Choose message shortcuts or test what your terminal sends."},
 	"welcome":                {"Interface", "Show the animated ibis in new chats."},
+	"profile":                {"Interface", "Preview a profile or combine appearance and keyboard shortcuts."},
 	"appearance":             {"Interface", "Preview layout, icons, colors, code, stats and notifications."},
 	"statusline":             {"Interface", "Choose widgets and preview the layout before saving."},
 	"retention":              {"Cache", "Requested prompt cache lifetime. Auto uses the provider default."},

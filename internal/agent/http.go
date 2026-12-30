@@ -210,7 +210,6 @@ func (input modelRequest) body(m provider) map[string]any {
 
 func (h *httpModel) Complete(ctx context.Context, input modelRequest) (out completion, err error) {
 	m := h.provider
-	history := input.history
 
 	key, err := h.token(ctx)
 	if err != nil {
@@ -230,7 +229,7 @@ func (h *httpModel) Complete(ctx context.Context, input modelRequest) (out compl
 		return completion{}, err
 	}
 
-	prefix, report := trace(input.prefix, body, history, data)
+	prefix, report := trace(input, body, data)
 	defer func() {
 		out.prefix, out.report = prefix, report
 		for i := range out.prior {

@@ -64,13 +64,14 @@ func (m Model) provider() provider {
 }
 
 type generation struct {
+	CacheWarnAfter  *time.Duration
 	ID, Reasoning   string
 	Prices          *Prices
 	MaxOutputTokens int
 }
 
 func (m Model) generation() generation {
-	return generation{m.ID, m.Reasoning, m.Prices, m.MaxOutputTokens}
+	return generation{m.CacheWarnAfter, m.ID, m.Reasoning, m.Prices, m.MaxOutputTokens}
 }
 
 func endpointID(model Model) string {
@@ -261,5 +262,5 @@ func (a *Agent) ReloadModel(model Model) error {
 
 func (a *Agent) config() Model {
 	p := a.provider
-	return Model{URL: p.URL, KeyEnv: p.KeyEnv, Provider: p.Provider, NoAuth: p.NoAuth, ChatGPT: p.ChatGPT, Responses: p.Responses, Anthropic: p.Anthropic, AnthropicBearer: p.AnthropicBearer, MaxOutputTokens: a.model.MaxOutputTokens, ID: a.model.ID, Reasoning: a.model.Reasoning, Prices: a.model.Prices}
+	return Model{CacheWarnAfter: a.model.CacheWarnAfter, URL: p.URL, KeyEnv: p.KeyEnv, Provider: p.Provider, NoAuth: p.NoAuth, ChatGPT: p.ChatGPT, Responses: p.Responses, Anthropic: p.Anthropic, AnthropicBearer: p.AnthropicBearer, MaxOutputTokens: a.model.MaxOutputTokens, ID: a.model.ID, Reasoning: a.model.Reasoning, Prices: a.model.Prices}
 }

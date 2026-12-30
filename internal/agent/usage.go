@@ -197,9 +197,12 @@ func (a *Agent) resetUsage() {
 	a.alerts = nil
 }
 
-func (a *Agent) account(reply completion) {
+func (a *Agent) account(reply completion, compareCache bool) {
 	u := measure(reply, a.model.Prices)
-	a.observeCache(reply, &u)
+	if compareCache {
+		a.observeCache(reply, &u)
+	}
+
 	a.lastRequest = u
 	a.requestUsage = append(a.requestUsage, u)
 	a.usage.add(u)
@@ -211,7 +214,7 @@ func (a *Agent) record(reply completion) {
 	a.usageMu.Lock()
 	defer a.usageMu.Unlock()
 
-	a.account(reply)
+	a.account(reply, true)
 	// Estimate only missing counters. Never bill an estimate.
 	input, output := reply.promptTokens, reply.completionTokens
 	if !reply.measured {

@@ -42,6 +42,9 @@ aliases:
 
 # Default layout. Use [] to clear a side.
 # ui:
+#   profile: toki          # toki, pi, codex or claude
+#   appearance_preset: pi  # optional; defaults to profile
+#   keymap: codex          # optional; defaults to profile
 #   theme: ansi             # built-in theme or themes/<name>.yaml
 #   code_background: false # shade code blocks with a named theme
 #   transparent_background: false # keep the terminal background

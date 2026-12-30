@@ -14,6 +14,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/danilrwx/toki/internal/agent"
+	"github.com/danilrwx/toki/internal/config"
 	"github.com/danilrwx/toki/internal/terminal"
 )
 
@@ -91,11 +92,11 @@ func (c *chat) appearancePreview(group string, w, h int) []string {
 		}
 
 		if !d.appearance.HideCacheAlerts {
-			lines = append(lines, margin+"! Cache may have expired")
+			lines = append(lines, margin+"! Cache miss · 95.7% → 0%")
 		}
 
 		if !d.appearance.HideRefresh {
-			lines = append(lines, "  Cache refresh · 95.7% hit")
+			lines = append(lines, "  Cache refresh missed · stopped")
 		}
 	}
 
@@ -189,6 +190,10 @@ func (c *chat) appearanceView() string {
 	}
 
 	title := "Appearance · " + group
+	if e.profiles {
+		title = "Profiles · " + strings.Join(config.ProfileNames, " / ")
+	}
+
 	if e.searching || e.query != "" {
 		title = "Appearance / " + e.query
 		if e.searching {
@@ -217,6 +222,11 @@ func (c *chat) appearanceView() string {
 	label := "Preview · Demo"
 	if e.current {
 		label = "Preview · Chat"
+	}
+
+	if e.profiles {
+		demo := chat{cfg: e.cfg}
+		label += " · " + demo.keymapHelp()
 	}
 
 	if previewH > 0 {
@@ -267,7 +277,11 @@ func (c *chat) appearanceView() string {
 		}
 
 		help := "R Reset · P Demo/chat · PgUp/PgDn Scroll preview · V Full preview"
-		if group == "Status line" {
+
+		if e.profiles {
+			demo := chat{cfg: e.cfg}
+			help = demo.queueShortcutHint()
+		} else if group == "Status line" {
 			help = "Enter Configure widgets · Apply here, then Ctrl+S to save"
 		} else if len(rows) > 0 && rows[e.selected].color != nil {
 			help = "Enter Custom #RRGGBB · ←→ Palette · R Reset"
@@ -283,6 +297,10 @@ func (c *chat) appearanceView() string {
 	hint := "↑↓ Move · ←→ Change · Ctrl+S Save · Esc Cancel · / Search · Tab Section · V Preview"
 	if c.width < 65 {
 		hint = "Ctrl+S Save · Esc Back · V Preview · / Search"
+	}
+
+	if e.profiles {
+		hint = "↑↓ Move · ←→ Change · Enter Save · Esc Cancel · R Reset · V Preview"
 	}
 
 	if e.previewOnly {

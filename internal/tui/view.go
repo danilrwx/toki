@@ -657,7 +657,7 @@ func (c *chat) editorHint() string {
 			}
 
 			if c.operation == answering {
-				label += " · " + c.shortcutLabel("/steer", config.SendOrSteer) + " Redirect · " + c.shortcutLabel("/queue", config.Queue, config.SendOrQueue) + " Queue"
+				label += " · " + c.shortcutLabel("/steer", config.SendOrSteer) + " Redirect · " + c.queueShortcut() + " Queue"
 			} else {
 				label += " · " + c.sendHint()
 			}

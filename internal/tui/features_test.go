@@ -261,17 +261,16 @@ func TestMarkdownAnswers(t *testing.T) {
 func TestIdleCacheNotification(t *testing.T) {
 	c := testChat(t)
 	now := time.Now()
-	c.agent.Session().Cache = agent.CacheSample{At: now, Input: 5000, Read: 4500}
-	c.warnIdle(now.Add(299 * time.Second))
 
-	if len(c.thread) != 0 {
-		t.Fatal("early")
+	c.agent.Session().Cache = agent.CacheSample{At: now, Input: 5000, Read: 4500}
+	if c.cacheIdle(now.Add(299*time.Second)) || !c.cacheIdle(now.Add(5*time.Minute)) {
+		t.Fatal("wrong threshold")
 	}
 
-	c.warnIdle(now.Add(5 * time.Minute))
-	c.warnIdle(now.Add(6 * time.Minute))
+	c.agent.Session().Cache.At = now.Add(-6 * time.Minute)
+	c.Update(idleCheck(now))
 
-	if len(c.thread) != 1 || !strings.Contains(c.View(), "may have expired") {
+	if len(c.thread) != 0 || !strings.Contains(ansi.Strip(c.status()), "90% cached · idle") {
 		t.Fatal(c.View())
 	}
 
@@ -289,10 +288,10 @@ func TestIdleCacheNotification(t *testing.T) {
 	}
 
 	c.cfg = cfg
-	c.warned = time.Time{}
-	c.warnIdle(now.Add(time.Hour))
+	c.agent = agent.New(cfg.Models["main"], nil, "")
 
-	if len(c.thread) != 1 {
+	c.agent.Session().Cache = agent.CacheSample{At: now.Add(-6 * time.Minute), Input: 5000, Read: 4500}
+	if c.cacheIdle(now.Add(time.Hour)) || strings.Contains(c.status(), "idle") {
 		t.Fatal("disabled")
 	}
 }
@@ -936,8 +935,8 @@ func TestDragWrappedPartialScrollback(t *testing.T) {
 
 		end := tea.MouseMsg{X: 4, Y: 0}
 		if scroll {
-			c.drag.scroll(end, -1)
-			c.drag.scroll(end, 1)
+			c.moveSelection(end, -1)
+			c.moveSelection(end, 1)
 		} else {
 			c.drag.track(end)
 		}
@@ -987,5 +986,123 @@ func TestDragKeepsSpacesAtSoftWrap(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestDragAutoScroll(t *testing.T) {
+	for _, up := range []bool{false, true} {
+		c := testChat(t)
+		c.view.MouseWheelEnabled = true
+
+		lines := make([]string, 60)
+		for i := range lines {
+			lines[i] = fmt.Sprintf("line%02d", i)
+		}
+
+		c.message("stats", strings.Join(lines, "\n"))
+		c.view.GotoTop()
+
+		start := tea.MouseMsg{Button: tea.MouseButtonLeft, X: 2, Y: 0}
+
+		end := tea.MouseMsg{Button: tea.MouseButtonLeft, X: 7, Y: c.height - 1}
+		if up {
+			c.view.GotoBottom()
+
+			start, end = end, start
+			start.Y = c.visibleRows() - 1
+		}
+
+		var copied string
+
+		c.copyText = func(text string) error { copied = text; return nil }
+		start.Action = tea.MouseActionPress
+		c.Update(start)
+
+		end.Action = tea.MouseActionMotion
+
+		_, cmd := c.Update(end)
+		if cmd == nil || c.drag.auto == nil {
+			t.Fatal("edge did not start scrolling")
+		}
+
+		tick := c.drag.auto
+		for i := 0; cmd != nil && i < len(lines); i++ {
+			_, cmd = c.Update(tick)
+		}
+
+		if cmd != nil || c.drag.auto != nil || copied != "" || up && !c.view.AtTop() || !up && !c.view.AtBottom() {
+			t.Fatal("scroll did not stop at transcript boundary", c.view.YOffset)
+		}
+
+		c.message("stats", "output during drag")
+
+		end.Action = tea.MouseActionRelease
+		end.Button = tea.MouseButtonNone
+
+		_, cmd = c.Update(end)
+		if cmd == nil {
+			t.Fatal("release did not copy")
+		}
+
+		cmd()
+
+		if copied != strings.Join(lines, "\n  ") {
+			t.Fatalf("copied %q", copied)
+		}
+	}
+}
+
+func TestDragAutoScrollStops(t *testing.T) {
+	c := testChat(t)
+	c.view.MouseWheelEnabled = true
+	c.message("stats", strings.Repeat("text\n", 60))
+	c.view.GotoTop()
+	edge := c.visibleRows() - 1
+	mouse := func(action tea.MouseAction, y int) tea.Cmd {
+		_, cmd := c.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: action, X: 3, Y: y})
+		return cmd
+	}
+	mouse(tea.MouseActionPress, edge)
+	mouse(tea.MouseActionMotion, edge+1)
+
+	first := c.drag.auto
+	if first == nil || mouse(tea.MouseActionMotion, edge+2) != nil {
+		t.Fatal("expected a single timer")
+	}
+
+	c.Update(first)
+
+	offset := c.view.YOffset
+	if offset == 0 {
+		t.Fatal("did not advance")
+	}
+
+	mouse(tea.MouseActionMotion, 2)
+	c.Update(first)
+
+	if c.view.YOffset != offset {
+		t.Fatal("scrolled inside transcript")
+	}
+
+	mouse(tea.MouseActionMotion, edge)
+
+	next := c.drag.auto
+	if next == nil || next == first {
+		t.Fatal("timer not restarted")
+	}
+
+	mouse(tea.MouseActionRelease, edge)
+	mouse(tea.MouseActionPress, 0)
+	mouse(tea.MouseActionMotion, edge)
+	c.Update(next)
+
+	if c.view.YOffset != offset {
+		t.Fatal("stale tick moved new selection")
+	}
+
+	c.Update(tea.MouseMsg{Action: tea.MouseActionPress, Button: tea.MouseButtonWheelUp})
+
+	if c.drag.auto != nil {
+		t.Fatal("wheel did not stop timer")
 	}
 }

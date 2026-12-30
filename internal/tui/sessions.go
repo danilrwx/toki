@@ -89,7 +89,7 @@ func (c *chat) open(a *agent.Agent) {
 	c.sessions = nil
 	c.panelNotice = ""
 	c.closeBrowser()
-	c.warned = time.Time{}
+
 	c.lastActive = time.Now()
 	c.recapShown = false
 	c.queue, c.queuePicker = nil, nil

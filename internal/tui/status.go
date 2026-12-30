@@ -54,7 +54,7 @@ func (c *chat) statusSnapshot() *statusCard {
 	}
 
 	if name == "" {
-		name = "Select a model · Ctrl+P"
+		name = "Select a model · " + c.modelShortcut()
 	}
 
 	used, estimated := c.agent.ContextSize()

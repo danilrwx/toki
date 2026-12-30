@@ -61,6 +61,8 @@ func TestRetentionAndRefresh(t *testing.T) {
 	s := a.session
 	s.cacheKey = "session"
 
+	a.SetAutonomy(Autonomy{Mode: "persistent"})
+
 	if _, err := a.Turn(t.Context(), "task"); err != nil {
 		t.Fatal(err)
 	}
@@ -85,6 +87,10 @@ func TestRetentionAndRefresh(t *testing.T) {
 
 	if _, err := a.RefreshCache(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+
+	if p := a.Stats().Prefix; !p.Instructions || !p.AppendOnly || !p.Tools || !p.ChoiceChanged {
+		t.Fatal(p)
 	}
 
 	if s.Total.Requests != 2 || s.Refreshes.Requests != 1 || a.Usage() != last || len(s.Messages) != 3 {

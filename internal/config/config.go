@@ -86,6 +86,37 @@ func (cfg *File) BindSkills(dir string, load agent.SkillLoader) (tool, command b
 	return cfg.LoadSkills != nil, cfg.Bash.SkillCommand != nil
 }
 
+type UI struct {
+	Profile               string           `yaml:"profile"`
+	AppearancePreset      string           `yaml:"appearance_preset"`
+	Keymap                string           `yaml:"keymap"`
+	Appearance            theme.Appearance `yaml:"appearance"`
+	Theme                 string           `yaml:"theme"`
+	CodeBackground        bool             `yaml:"code_background"`
+	TransparentBackground bool             `yaml:"transparent_background"`
+	InputBackground       bool             `yaml:"input_background"`
+	PromptBackground      bool             `yaml:"prompt_background"`
+	ResumeLastViewed      bool             `yaml:"resume_last_viewed"`
+	Mouse                 *bool            `yaml:"mouse"`
+	ScrollLines           int              `yaml:"scroll_lines"`
+	ShowBash              bool             `yaml:"show_bash"`
+	Welcome               *bool            `yaml:"welcome"`
+	IbisShortcut          *bool            `yaml:"ibis_shortcut"`
+	Keybindings           Keybindings      `yaml:"keybindings"`
+	QueueCtrlQ            *bool            `yaml:"queue_ctrl_q"`
+	QueueCtrlEnter        *bool            `yaml:"queue_ctrl_enter"`
+	QueueAltEnter         *bool            `yaml:"queue_alt_enter"`
+	BackgroundOnSteer     bool             `yaml:"background_on_steer"`
+	BackgroundTasks       *bool            `yaml:"background_tasks"`
+	SubscriptionRefresh   *bool            `yaml:"subscription_refresh"`
+	Statusline            Statusline       `yaml:"statusline"`
+	Notifications         struct {
+		Enabled       *bool          `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+		After         *time.Duration `yaml:"after,omitempty" json:"after,omitempty"`
+		OnlyUnfocused *bool          `yaml:"only_unfocused,omitempty" json:"only_unfocused,omitempty"`
+	} `yaml:"notifications"`
+}
+
 type File struct {
 	LoadSkills agent.SkillLoader `yaml:"-"`
 	Agents     agent.Delegation  `yaml:"agents"`
@@ -102,34 +133,9 @@ type File struct {
 	Palette             *theme.Palette      `yaml:"-"`
 	Paths               Paths               `yaml:"-"`
 	Context             agent.ContextPolicy `yaml:"context"`
-	UI                  struct {
-		Appearance            theme.Appearance `yaml:"appearance"`
-		Theme                 string           `yaml:"theme"`
-		CodeBackground        bool             `yaml:"code_background"`
-		TransparentBackground bool             `yaml:"transparent_background"`
-		InputBackground       bool             `yaml:"input_background"`
-		PromptBackground      bool             `yaml:"prompt_background"`
-		ResumeLastViewed      bool             `yaml:"resume_last_viewed"`
-		Mouse                 *bool            `yaml:"mouse"`
-		ScrollLines           int              `yaml:"scroll_lines"`
-		ShowBash              bool             `yaml:"show_bash"`
-		Welcome               *bool            `yaml:"welcome"`
-		IbisShortcut          *bool            `yaml:"ibis_shortcut"`
-		Keybindings           Keybindings      `yaml:"keybindings"`
-		QueueCtrlQ            *bool            `yaml:"queue_ctrl_q"`
-		QueueCtrlEnter        *bool            `yaml:"queue_ctrl_enter"`
-		QueueAltEnter         *bool            `yaml:"queue_alt_enter"`
-		BackgroundOnSteer     bool             `yaml:"background_on_steer"`
-		BackgroundTasks       *bool            `yaml:"background_tasks"`
-		SubscriptionRefresh   *bool            `yaml:"subscription_refresh"`
-		Statusline            Statusline       `yaml:"statusline"`
-		Notifications         struct {
-			Enabled       *bool          `yaml:"enabled,omitempty" json:"enabled,omitempty"`
-			After         *time.Duration `yaml:"after,omitempty" json:"after,omitempty"`
-			OnlyUnfocused *bool          `yaml:"only_unfocused,omitempty" json:"only_unfocused,omitempty"`
-		} `yaml:"notifications"`
-	} `yaml:"ui"`
-	Update struct {
+	UI                  UI                  `yaml:"ui"`
+	profileFields       map[string]bool
+	Update              struct {
 		Automatic *bool `yaml:"automatic"`
 	} `yaml:"update"`
 	Version   string                 `yaml:"-"`
@@ -170,6 +176,10 @@ func (paths Paths) ThemeDir() string {
 const MaxScrollLines = 10
 
 func (cfg File) decode(config string, data []byte) (File, error) {
+	if err := cfg.initProfile(data); err != nil {
+		return cfg, fmt.Errorf("%s: %w", config, err)
+	}
+
 	cfg.Agents = agent.DefaultDelegation()
 	cfg.Recap.Enabled = true
 	cfg.UI.BackgroundOnSteer = true

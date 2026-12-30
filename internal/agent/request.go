@@ -17,6 +17,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/danilrwx/toki/internal/diag"
 
@@ -25,6 +26,7 @@ import (
 
 // A rejected completion may still carry billable counters, never executable calls.
 type completion struct {
+	started    time.Time
 	prior      []completion // Failed stream attempts, in wire order.
 	streamed   bool         // A response stream started, even if it reported no usage.
 	permanent  bool
@@ -162,7 +164,9 @@ func (a *Agent) sendRequest(ctx context.Context, req modelRequest) (completion, 
 	protocol := a.diagProtocol()
 	a.emitDiag(diag.Event{Code: diag.RequestStart, Turn: turn, Request: req.diagRequest, Mode: mode, Protocol: protocol, Tools: len(req.tools)})
 
+	started := a.clock()
 	reply, err := a.backend.Complete(ctx, req)
+	reply.started = started
 
 	outcome, reason := diagFailure(err)
 
@@ -190,7 +194,7 @@ func (a *Agent) request(ctx context.Context, history []message, mode requestMode
 	if len(reply.prior) > 0 {
 		a.usageMu.Lock()
 		for _, attempt := range reply.prior {
-			a.account(attempt)
+			a.account(attempt, mode != reviewing)
 		}
 		a.usageMu.Unlock()
 	}
@@ -200,7 +204,7 @@ func (a *Agent) request(ctx context.Context, history []message, mode requestMode
 	} else if err == nil || reply.reported() || reply.streamed || len(reply.prior) > 0 {
 		// Reviews and rejected replies are billed but do not replace the working context.
 		a.usageMu.Lock()
-		a.account(reply)
+		a.account(reply, mode != reviewing)
 		a.usageMu.Unlock()
 	}
 

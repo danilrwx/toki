@@ -212,6 +212,7 @@ func (a *Agent) ChangeDirectory(target *Session, instructions string) error {
 
 	a.retry = nil
 	a.idle = idleBudget{}
+
 	a.pendingSkills = nil
 	a.ReloadInstructions(instructions)
 
@@ -266,6 +267,9 @@ func (s *Session) moveTo(target *Session) error {
 	next.Directory = target.paths.cwd
 	if target.paths.cwd != s.paths.cwd {
 		next.DirectoryStart = len(s.Messages)
+		if next.Cache.Input > 0 {
+			next.Cache.DirectoryChanged = true
+		}
 	}
 
 	if err := s.changePreference(next); err != nil {

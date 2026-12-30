@@ -272,6 +272,8 @@ func TestPreferencesJSONAndYAML(t *testing.T) {
 	yamlPath := writeCfg(t, dir, "config.yaml", "ui:\n  # keep me\n  theme: ansi\nmodels:\n  m: {id: x}\n")
 
 	cfg.Path = yamlPath
+
+	cfg.UI.PromptBackground = true
 	if err := cfg.SaveTheme("github-light", true, false, true); err != nil {
 		t.Fatal(err)
 	}
@@ -809,5 +811,19 @@ func TestAutonomyConfig(t *testing.T) {
 		if _, err := (File{}).decode("fixture.yaml", []byte("autonomy: {"+bad+"}")); err == nil {
 			t.Fatalf("accepted autonomy: %s", bad)
 		}
+	}
+}
+
+func TestDottedEffortSetting(t *testing.T) {
+	path := writeCfg(t, t.TempDir(), "config.yaml", "ui: {profile: pi}\n")
+
+	cfg := File{Path: path}
+	if err := cfg.SaveSetting("effort", "vendor/model.v1", "high"); err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err := (Paths{}).Inspect(path)
+	if err != nil || saved.Effort["vendor/model.v1"] != "high" {
+		t.Fatal(err, saved.Effort)
 	}
 }

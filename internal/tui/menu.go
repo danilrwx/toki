@@ -24,6 +24,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/danilrwx/toki/internal/config"
 	"github.com/danilrwx/toki/internal/diag"
 	"github.com/danilrwx/toki/internal/terminal"
 )
@@ -38,7 +39,9 @@ var commands = []choice{
 	{"/models", "Choose or mark a default model"},
 	{"/settings", "Model, UI, shortcuts, cache and Bash environment"},
 	{"/theme", "Preview and save a color theme"},
-	{"/appearance", "Customize the chat with a live preview"},
+	{"/profile", "Preview UI and shortcuts · toki, pi, codex, claude"},
+	{"/keymap", "Choose shortcuts independently of appearance"},
+	{"/appearance", "Customize the chat or choose an appearance preset"},
 	{"/statusline", "Choose and reorder status line widgets"},
 	{"/login", "Sign in to a provider"},
 	{"/logout", "Remove a saved credential"},
@@ -76,6 +79,27 @@ var commands = []choice{
 	{"/copy", "Copy the last answer as Markdown · Alt+C"},
 	{"/exit", "Quit"},
 	{"/q", "Quit · same as /exit"},
+}
+
+func (c *chat) commandDetail(item choice) string {
+	switch item.value {
+	case "/copy":
+		if c.cfg.UI.KeymapName() == "pi" {
+			return item.detail + " / Ctrl+X"
+		}
+	case "/reasoning":
+		if c.cfg.UI.KeymapName() == "pi" {
+			return item.detail + " · Shift+Tab cycles"
+		}
+	case "/clear":
+		if c.cfg.UI.KeymapName() == "pi" {
+			return "Clear screen, keep scrollback"
+		}
+	case "/steer":
+		return "During this turn · " + c.shortcutLabel("/steer", config.SendOrSteer)
+	}
+
+	return item.detail
 }
 
 func init() {
@@ -174,6 +198,7 @@ func (c *chat) suggest() {
 			}
 
 			if rank(item.value, name) >= 0 {
+				item.detail = c.commandDetail(item)
 				c.menu = append(c.menu, item)
 			}
 		}
@@ -232,6 +257,15 @@ func (c *chat) commandChoices(name, q, prefix string) {
 		choices = append(choices, choice{"", "Session and limits"}, choice{"savings", "Tool output and cache savings"})
 		for _, p := range terminal.Periods {
 			choices = append(choices, choice{p.ID, p.Label})
+		}
+	case "/profile", "/keymap", "/appearance":
+		for _, id := range profileChoices(name) {
+			detail := ""
+			if id == "default" {
+				detail = "Follow profile · " + c.cfg.UI.ProfileName()
+			}
+
+			choices = append(choices, choice{id, detail})
 		}
 	case "/theme":
 		choices = c.themeChoices()
@@ -349,7 +383,7 @@ func (c *chat) commandChoices(name, q, prefix string) {
 		return
 	}
 
-	if name != "/effort" {
+	if name != "/effort" && name != "/profile" && name != "/appearance" && name != "/keymap" {
 		priority := func(value string) int {
 			switch name {
 			case "/login", "/logout":
@@ -396,6 +430,16 @@ func (c *chat) commandChoices(name, q, prefix string) {
 	selected := strings.TrimSpace(prefix + q)
 	if q == "" {
 		switch name {
+		case "/profile":
+			selected = prefix + c.cfg.UI.ProfileName()
+		case "/appearance":
+			if c.cfg.UI.AppearancePreset != "" {
+				selected = prefix + c.cfg.UI.AppearanceName()
+			}
+		case "/keymap":
+			if c.cfg.UI.Keymap != "" {
+				selected = prefix + c.cfg.UI.KeymapName()
+			}
 		case "/theme":
 			selected = prefix + c.currentTheme()
 		case "/model":
