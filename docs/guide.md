@@ -228,6 +228,7 @@ Open `/settings` to browse Model, Interface, Cache, Context, and General. Type t
 | Reasoning effort | `/settings effort low` | Sets the default for this model only. |
 | Autonomy mode | `/settings autonomy persistent` | Review work against your goal before stopping. |
 | Input limit | `/settings extended off` | Sets `context.extended: false` now and on future launches. |
+| Scroll lines | `/settings scroll_lines 1` | Saves `ui.scroll_lines` (1–10, default 3). Each terminal wheel event moves this many rows. Try 1 if a single notch sends several events. |
 | Mouse and Bash display | Mouse or Bash | Saves `ui.mouse` or `ui.show_bash`. |
 | Footer | Status line | Opens the [status line editor](#status-line). |
 

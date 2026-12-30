@@ -111,6 +111,7 @@ type File struct {
 		PromptBackground      bool             `yaml:"prompt_background"`
 		ResumeLastViewed      bool             `yaml:"resume_last_viewed"`
 		Mouse                 *bool            `yaml:"mouse"`
+		ScrollLines           int              `yaml:"scroll_lines"`
 		ShowBash              bool             `yaml:"show_bash"`
 		Welcome               *bool            `yaml:"welcome"`
 		IbisShortcut          *bool            `yaml:"ibis_shortcut"`
@@ -166,9 +167,12 @@ func (paths Paths) ThemeDir() string {
 	return filepath.Join(paths.Config, "themes")
 }
 
+const MaxScrollLines = 10
+
 func (cfg File) decode(config string, data []byte) (File, error) {
 	cfg.Agents = agent.DefaultDelegation()
 	cfg.UI.BackgroundOnSteer = true
+	cfg.UI.ScrollLines = 3
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 
@@ -178,6 +182,10 @@ func (cfg File) decode(config string, data []byte) (File, error) {
 
 	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return cfg, fmt.Errorf("%s: expected one YAML document", config)
+	}
+
+	if cfg.UI.ScrollLines < 1 || cfg.UI.ScrollLines > MaxScrollLines {
+		return cfg, fmt.Errorf("%s: ui.scroll_lines: expected 1 to %d", config, MaxScrollLines)
 	}
 
 	if err := cfg.ValidateKeybindings(); err != nil {

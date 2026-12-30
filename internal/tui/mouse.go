@@ -29,6 +29,11 @@ const (
 	lineFlashDuration   = 200 * time.Millisecond
 )
 
+func (c *chat) applyMouse() {
+	c.view.MouseWheelEnabled = c.cfg.UI.Mouse == nil || *c.cfg.UI.Mouse
+	c.view.MouseWheelDelta = c.cfg.UI.ScrollLines
+}
+
 type lineClick struct {
 	at           time.Time
 	x, y, offset int
@@ -379,7 +384,7 @@ func (c *chat) mouse(m tea.MouseMsg) tea.Cmd {
 
 	if c.browser != nil {
 		if c.view.MouseWheelEnabled {
-			c.browser.mouse(m)
+			c.browser.mouse(m, c.view.MouseWheelDelta)
 		}
 
 		return nil

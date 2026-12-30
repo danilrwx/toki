@@ -197,7 +197,7 @@ func (c *sessionBrowser) key(k tea.KeyMsg) (tea.Cmd, bool) {
 	return nil, true
 }
 
-func (c *sessionBrowser) mouse(m tea.MouseMsg) {
+func (c *sessionBrowser) mouse(m tea.MouseMsg, scrollLines int) {
 	if c.width < 32 || c.height < 8 {
 		return
 	}
@@ -205,9 +205,9 @@ func (c *sessionBrowser) mouse(m tea.MouseMsg) {
 	if c.preview != nil {
 		switch m.Button {
 		case tea.MouseButtonWheelUp:
-			c.preview.offset = max(0, c.preview.offset-3)
+			c.preview.offset = max(0, c.preview.offset-scrollLines)
 		case tea.MouseButtonWheelDown:
-			c.preview.offset += 3
+			c.preview.offset += scrollLines
 		}
 
 		return

@@ -16,10 +16,11 @@ import (
 type startupPicker struct {
 	c            *sessionBrowser
 	mouseEnabled bool
+	scrollLines  int
 	selected     *agent.Session
 }
 
-func PickSession(ctx context.Context, in, out *os.File, base *agent.Session, mouseEnabled bool, notice string) (*agent.Session, error) {
+func PickSession(ctx context.Context, in, out *os.File, base *agent.Session, mouseEnabled bool, scrollLines int, notice string) (*agent.Session, error) {
 	list, err := base.List()
 	if err != nil {
 		return nil, err
@@ -34,6 +35,7 @@ func PickSession(ctx context.Context, in, out *os.File, base *agent.Session, mou
 
 	if mouseEnabled {
 		p.mouseEnabled = true
+		p.scrollLines = scrollLines
 
 		opts = append(opts, tea.WithMouseCellMotion())
 	}
@@ -89,7 +91,7 @@ func (p *startupPicker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.MouseMsg:
 		if p.mouseEnabled {
-			c.mouse(m)
+			c.mouse(m, p.scrollLines)
 		}
 	case tea.KeyMsg:
 		if cmd, handled := c.key(m); handled {

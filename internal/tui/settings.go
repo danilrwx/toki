@@ -23,6 +23,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/danilrwx/toki/internal/config"
 	"github.com/danilrwx/toki/internal/terminal"
 )
 
@@ -30,6 +31,7 @@ const settingsPrefix = "/settings "
 
 var settingLabels = map[string]string{
 	"autonomy":                "Autonomy mode",
+	"scroll_lines":            "Scroll lines",
 	"image_resolution":        "Image resolution",
 	"agent_max_cost_usd":      "Agent cost (USD)",
 	"agent_enabled":           "Enable agents",
@@ -113,6 +115,7 @@ func (c *chat) settingsMenu(query string) {
 		{"model", cmp.Or(c.cfg.Default, "not set")},
 		{"effort", c.configuredEffort()},
 		{"mouse", onOff(c.view.MouseWheelEnabled)},
+		{"scroll_lines", strconv.Itoa(c.view.MouseWheelDelta)},
 		{"bash", onOff(c.expanded)},
 		{"welcome", onOff(c.cfg.WelcomeEnabled())},
 		{"ibis_shortcut", onOff(c.cfg.IbisShortcutEnabled())},
@@ -159,6 +162,13 @@ func (c *chat) settingsMenu(query string) {
 		query = q
 
 		switch name {
+		case "scroll_lines":
+			current = strconv.Itoa(c.view.MouseWheelDelta)
+
+			items = nil
+			for n := 1; n <= config.MaxScrollLines; n++ {
+				items = append(items, choice{strconv.Itoa(n), ""})
+			}
 		case "keyboard":
 			c.keyboardMenu(q)
 			return
@@ -452,6 +462,14 @@ func (c *chat) settings(arg string) tea.Cmd {
 
 			c.cfg.Autonomy.Mode = value
 			c.agent.SetAutonomy(c.cfg.Autonomy)
+		case "scroll_lines":
+			lines, _ := strconv.Atoi(value)
+			if !save("ui", name, lines) {
+				return nil
+			}
+
+			c.cfg.UI.ScrollLines = lines
+			c.view.MouseWheelDelta = lines
 		case "image_resolution":
 			if !save("context", name, value) {
 				return nil
